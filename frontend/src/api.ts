@@ -37,6 +37,16 @@ export interface Account {
   balance: string;
 }
 
+export interface Market {
+  symbol: string;
+  display_name: string;
+  market: string;
+  market_name: string;
+  submarket: string;
+  submarket_name: string;
+  exchange_is_open: boolean;
+}
+
 export interface Trade {
   id: number;
   symbol: string;
@@ -51,4 +61,16 @@ export interface Trade {
   profit: string | null;
   status: string;
   created_at: string;
+}
+
+export interface TradeAnalysis {
+  symbol: string;
+  contract_type: "CALL" | "PUT";
+  probability: string;
+  ev: string;
+  confidence: number;
+  sample_size: number;
+  last_tick: string | null;
+  payout: string;
+  recommendation: "enter" | "wait";
 }

@@ -21,7 +21,10 @@ class DerivConnection:
 
     async def __aenter__(self) -> "DerivConnection":
         uri = f"wss://ws.derivws.com/websockets/v3?app_id={settings.deriv_app_id}"
-        self._socket = await websockets.connect(uri, open_timeout=10, close_timeout=5)
+        try:
+            self._socket = await websockets.connect(uri, open_timeout=10, close_timeout=5)
+        except (OSError, TimeoutError, websockets.WebSocketException) as exc:
+            raise DerivAPIError("Could not connect to Deriv. Check network access and the app ID.") from exc
         return self
 
     async def __aexit__(self, *_: object) -> None:
@@ -44,6 +47,27 @@ class DerivConnection:
     async def authorize(self, token: str) -> dict[str, Any]:
         response = await self.call({"authorize": token})
         return response["authorize"]
+
+    async def active_symbols(self, landing_company: str = "svg") -> list[dict[str, Any]]:
+        response = await self.call({"active_symbols": "brief", "landing_company": landing_company})
+        return response.get("active_symbols", [])
+
+    async def ticks_history(
+        self,
+        symbol: str,
+        count: int = 500,
+    ) -> list[float]:
+        response = await self.call(
+            {
+                "ticks_history": symbol,
+                "end": "latest",
+                "count": count,
+                "style": "ticks",
+            }
+        )
+        history = response.get("history", {})
+        prices = history.get("prices", [])
+        return [float(price) for price in prices]
 
 
 @asynccontextmanager

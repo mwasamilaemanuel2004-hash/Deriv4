@@ -3,7 +3,7 @@ import {
   Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, LogOut, RefreshCw, Shield,
   ShieldAlert, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
-import { api, ApiError, type Account, type Trade, type User } from "./api";
+import { api, ApiError, type Account, type Market, type Trade, type TradeAnalysis, type User } from "./api";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -18,6 +18,8 @@ function durationLabel(value: number, unit: string) {
 export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [trades, setTrades] = useState<Trade[]>([]);
+  const [markets, setMarkets] = useState<Market[]>([]);
+  const [marketsLoading, setMarketsLoading] = useState(true);
   const [token, setToken] = useState("");
   const [accountType, setAccountType] = useState<"demo" | "live">("demo");
   const [symbol, setSymbol] = useState("R_100");
@@ -29,6 +31,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [analysis, setAnalysis] = useState<TradeAnalysis | null>(null);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -55,6 +58,32 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     const timer = window.setInterval(() => void refresh(true), 20_000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    api<Market[]>("/markets")
+      .then((nextMarkets) => {
+        setMarkets(nextMarkets);
+        setSymbol((current) =>
+          nextMarkets.some((market) => market.symbol === current)
+            ? current
+            : nextMarkets.find((market) => market.exchange_is_open)?.symbol
+              ?? nextMarkets[0]?.symbol
+              ?? "R_100"
+        );
+      })
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : "Could not load available markets.");
+      })
+      .finally(() => setMarketsLoading(false));
+  }, []);
+
+  const marketGroups = markets.reduce<Map<string, Map<string, Market[]>>>((groups, market) => {
+    if (!groups.has(market.market_name)) groups.set(market.market_name, new Map());
+    const submarkets = groups.get(market.market_name)!;
+    if (!submarkets.has(market.submarket_name)) submarkets.set(market.submarket_name, []);
+    submarkets.get(market.submarket_name)!.push(market);
+    return groups;
+  }, new Map());
 
   async function connectAccount(event: React.FormEvent) {
     event.preventDefault();
@@ -85,6 +114,65 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
       setNotice("Deriv account disconnected.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not disconnect account.");
+    }
+  }
+
+  async function runAnalysis() {
+    if (!account) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const next = await api<TradeAnalysis>("/trades/analyze", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol,
+          contract_type: contractType,
+          stake: Number(stake),
+          duration: Number(duration),
+          duration_unit: durationUnit,
+        }),
+      });
+      setAnalysis(next);
+      setNotice(
+        next.recommendation === "enter"
+          ? "Smart entry gate passed. Review the EV and place the trade manually."
+          : "Smart entry gate held. Conditions do not meet the current EV threshold.",
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runDemoAutomation() {
+    if (!account) return;
+    if (account.account_type !== "demo") {
+      setError("Demo automation is available only for demo accounts.");
+      return;
+    }
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await api<Trade>("/trades/demo-auto", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol,
+          contract_type: contractType,
+          stake,
+          duration: Number(duration),
+          duration_unit: durationUnit,
+          acknowledge_live_risk: false,
+        }),
+      });
+      setNotice("Demo automation entered a contract because its EV gate passed.");
+      await refresh(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Demo automation was held.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -123,6 +211,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const openCount = trades.filter((trade) => trade.status === "open" || trade.status === "submitting").length;
   const settled = trades.filter((trade) => trade.profit !== null);
   const totalProfit = settled.reduce((sum, trade) => sum + Number(trade.profit), 0);
+  const selectedMarket = markets.find((market) => market.symbol === symbol);
+  const minimumStake = selectedMarket?.market.toLowerCase().includes("crypto") ? "5" : "0.35";
 
   return (
     <div className="app-shell">
@@ -166,10 +256,54 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           <section className="panel trade-panel">
             <div className="panel-heading"><div><div className="eyebrow">NEW CONTRACT</div><h2>Place a trade</h2><p>Choose the contract settings and review them before submitting.</p></div><button className="button subtle small" onClick={() => void disconnectAccount()}><Trash2 size={15} /> Disconnect</button></div>
             {account.account_type === "live" && <div className="live-banner"><ShieldAlert size={17} /><span><strong>Live account.</strong> Trades use real funds and can lose the full stake.</span></div>}
+            {account && (
+              <div className="analysis-actions">
+                <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
+                  <TrendingUp size={15} /> Run smart analysis
+                </button>
+                {account.account_type === "demo" && (
+                  <button type="button" className="button primary" disabled={busy || marketsLoading} onClick={() => void runDemoAutomation()}>
+                    <Shield size={15} /> Run demo EV gate
+                  </button>
+                )}
+              </div>
+            )}
+            {analysis && (
+              <div className={`analysis-card ${analysis.recommendation}`}>
+                <div><span>PROBABILITY</span><strong>{(Number(analysis.probability) * 100).toFixed(1)}%</strong></div>
+                <div><span>EXPECTED VALUE</span><strong>{formatMoney(analysis.ev, account.currency)}</strong></div>
+                <div><span>CONFIDENCE</span><strong>{analysis.confidence}%</strong></div>
+                <div><span>PAYOUT</span><strong>{formatMoney(analysis.payout, account.currency)}</strong></div>
+                <div><span>SAMPLE</span><strong>{analysis.sample_size} ticks</strong></div>
+              </div>
+            )}
             <form className="trade-form" onSubmit={placeTrade}>
-              <label>Market symbol<input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} pattern="[A-Z0-9_]{2,32}" required /></label>
+              <label>
+                Market
+                <select
+                  value={symbol}
+                  onChange={(event) => setSymbol(event.target.value)}
+                  disabled={marketsLoading || markets.length === 0}
+                  required
+                >
+                  {marketsLoading && <option value="">Loading live markets...</option>}
+                  {!marketsLoading && markets.length === 0 && <option value="">No markets available</option>}
+                  {!marketsLoading && Array.from(marketGroups.entries()).map(([marketName, submarkets]) =>
+                    <optgroup key={marketName} label={marketName}>
+                      {Array.from(submarkets.entries()).map(([submarketName, items]) =>
+                        items.map((market) =>
+                          <option key={market.symbol} value={market.symbol}>
+                            {submarketName === marketName ? market.display_name : `${submarketName} · ${market.display_name}`}
+                            {market.exchange_is_open ? "" : " — Closed"}
+                          </option>
+                        )
+                      )}
+                    </optgroup>
+                  )}
+                </select>
+              </label>
               <label>Contract<select value={contractType} onChange={(e) => setContractType(e.target.value as "CALL" | "PUT")}><option value="CALL">Rise (CALL)</option><option value="PUT">Fall (PUT)</option></select></label>
-              <label>Stake ({account.currency})<input type="number" min="0.01" step="0.01" value={stake} onChange={(e) => setStake(e.target.value)} required /></label>
+              <label>Stake ({account.currency})<input type="number" min={minimumStake} step="0.01" value={stake} onChange={(e) => setStake(e.target.value)} required /></label>
               <label>Duration<input type="number" min="1" max="365" value={duration} onChange={(e) => setDuration(e.target.value)} required /></label>
               <label>Unit<select value={durationUnit} onChange={(e) => setDurationUnit(e.target.value)}><option value="t">Ticks</option><option value="s">Seconds</option><option value="m">Minutes</option><option value="h">Hours</option><option value="d">Days</option></select></label>
               <button className="button primary trade-submit" disabled={busy}>{busy ? "Submitting..." : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} /></button>

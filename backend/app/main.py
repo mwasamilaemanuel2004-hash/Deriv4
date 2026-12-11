@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import select
@@ -9,14 +9,17 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import Base, engine, get_db
-from app.deriv import DerivAPIError, authorized_connection
+from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.models import Trade, TradingAccount, User
 from app.schemas import (
     AccountConnect,
     AccountOut,
+    MarketOut,
     Credentials,
     TokenOut,
     TradeCreate,
+    TradeAnalysisOut,
+    TradeAnalysisRequest,
     TradeOut,
     UserOut,
 )
@@ -59,6 +62,32 @@ def account_token(account: TradingAccount) -> str:
 @app.get("/api/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/markets", response_model=list[MarketOut])
+async def list_markets() -> list[MarketOut]:
+    try:
+        async with DerivConnection() as connection:
+            symbols = await connection.active_symbols()
+    except DerivAPIError as exc:
+        raise deriv_http_error(exc) from exc
+
+    markets: list[MarketOut] = []
+    for item in symbols:
+        if not item.get("display_name") or not item.get("symbol"):
+            continue
+        markets.append(
+            MarketOut(
+                symbol=str(item["symbol"]),
+                display_name=str(item["display_name"]),
+                market=str(item.get("market") or "other"),
+                market_name=str(item.get("market_display_name") or item.get("market") or "Other"),
+                submarket=str(item.get("submarket") or "other"),
+                submarket_name=str(item.get("submarket_display_name") or item.get("submarket") or "Other"),
+                exchange_is_open=bool(item.get("exchange_is_open")),
+            )
+        )
+    return sorted(markets, key=lambda market: (market.market_name, market.submarket_name, market.display_name))
 
 
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201)
@@ -182,9 +211,124 @@ async def trade_history(user: CurrentUser, db: DbSession) -> list[Trade]:
     return trades
 
 
+async def build_trade_analysis(
+    account: TradingAccount,
+    body: TradeAnalysisRequest,
+) -> TradeAnalysisOut:
+    try:
+        async with DerivConnection() as connection:
+            symbols = await connection.active_symbols()
+            available_symbol = next(
+                (item for item in symbols if str(item.get("symbol")) == body.symbol),
+                None,
+            )
+            if available_symbol is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="This market symbol is not available for the connected Deriv account.",
+                )
+
+            prices = await connection.ticks_history(body.symbol, 500)
+            proposal_response = await connection.call(
+                {
+                    "proposal": 1,
+                    "amount": float(body.stake),
+                    "basis": "stake",
+                    "contract_type": body.contract_type,
+                    "currency": account.currency,
+                    "duration": body.duration,
+                    "duration_unit": body.duration_unit,
+                    "symbol": body.symbol,
+                }
+            )
+    except DerivAPIError as exc:
+        raise deriv_http_error(exc) from exc
+
+    if len(prices) < 100:
+        probability = Decimal("0.50")
+        confidence = 0
+    else:
+        moves = sum(
+            1
+            for previous, current in zip(prices, prices[1:])
+            if (current - previous) > 0
+        )
+        sample_size = len(prices) - 1
+        up_probability = moves / sample_size
+        probability_float = up_probability if body.contract_type == "CALL" else (1 - up_probability)
+        probability = Decimal(str(round(probability_float, 6)))
+        margin = abs(probability_float - 0.5)
+        confidence = min(99, max(0, round((margin * 200) + min(sample_size, 500) / 25)))
+        sample_size = sample_size
+
+    proposal = proposal_response["proposal"]
+    payout = Decimal(str(proposal.get("payout", "0")))
+    probability_decimal = probability
+    ev = (probability_decimal * payout) - body.stake
+    recommendation: Literal["enter", "wait"]
+    recommendation = "enter" if probability >= Decimal("0.58") and ev > 0 and confidence >= 55 else "wait"
+
+    return TradeAnalysisOut(
+        symbol=body.symbol,
+        contract_type=body.contract_type,
+        probability=probability,
+        ev=ev,
+        confidence=confidence,
+        sample_size=max(0, len(prices) - 1),
+        last_tick=Decimal(str(prices[-1])) if prices else None,
+        payout=payout,
+        recommendation=recommendation,
+    )
+
+
+@app.post("/api/trades/analyze", response_model=TradeAnalysisOut)
+async def analyze_trade(
+    body: TradeAnalysisRequest,
+    user: CurrentUser,
+    db: DbSession,
+) -> TradeAnalysisOut:
+    account = require_account(db, user)
+    return await build_trade_analysis(account, body)
+
+
+@app.post("/api/trades/demo-auto", response_model=TradeOut, status_code=201)
+async def demo_auto_trade(
+    body: TradeCreate,
+    user: CurrentUser,
+    db: DbSession,
+) -> Trade:
+    account = require_account(db, user)
+    if account.account_type != "demo":
+        raise HTTPException(
+            status_code=400,
+            detail="Demo-only automation is disabled for live accounts.",
+        )
+    analysis = await build_trade_analysis(
+        account,
+        TradeAnalysisRequest(
+            symbol=body.symbol,
+            contract_type=body.contract_type,
+            stake=body.stake,
+            duration=body.duration,
+            duration_unit=body.duration_unit,
+        ),
+    )
+    if analysis.recommendation != "enter":
+        raise HTTPException(
+            status_code=422,
+            detail="No positive-expected-value entry passed the demo risk gates.",
+        )
+    return await create_trade(body, user, db)
+
+
 @app.post("/api/trades", response_model=TradeOut, status_code=201)
 async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> Trade:
     account = require_account(db, user)
+    if body.stake < settings.min_trade_stake:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Minimum stake is {settings.min_trade_stake}.",
+        )
     if body.stake > settings.max_trade_stake:
         raise HTTPException(
             status_code=422,
@@ -213,6 +357,27 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
 
     try:
         async with authorized_connection(account_token(account)) as (connection, _):
+            symbols = await connection.active_symbols()
+            available_symbol = next(
+                (item for item in symbols if str(item.get("symbol")) == body.symbol),
+                None,
+            )
+            if available_symbol is None:
+                trade.status = "failed"
+                db.commit()
+                raise HTTPException(
+                    status_code=422,
+                    detail="This market symbol is not available for the connected Deriv account.",
+                )
+            market = str(available_symbol.get("market") or "").lower()
+            crypto_markets = {"cryptocurrency", "crypto", "cryptos"}
+            if market in crypto_markets and body.stake < settings.min_crypto_trade_stake:
+                trade.status = "failed"
+                db.commit()
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Crypto minimum stake is {settings.min_crypto_trade_stake} {account.currency}.",
+                )
             proposal_response = await connection.call(
                 {
                     "proposal": 1,

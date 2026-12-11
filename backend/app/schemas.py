@@ -39,10 +39,20 @@ class AccountOut(BaseModel):
     balance: Decimal
 
 
+class MarketOut(BaseModel):
+    symbol: str
+    display_name: str
+    market: str
+    market_name: str
+    submarket: str
+    submarket_name: str
+    exchange_is_open: bool
+
+
 class TradeCreate(BaseModel):
     symbol: str = Field(pattern=r"^[A-Z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
-    stake: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
     duration: int = Field(ge=1, le=365)
     duration_unit: Literal["t", "s", "m", "h", "d"] = "t"
     acknowledge_live_risk: bool = False
@@ -64,3 +74,23 @@ class TradeOut(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class TradeAnalysisRequest(BaseModel):
+    symbol: str = Field(pattern=r"^[A-Z0-9_]{2,32}$")
+    contract_type: Literal["CALL", "PUT"]
+    stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
+    duration: int = Field(ge=1, le=365)
+    duration_unit: Literal["t", "s", "m", "h", "d"] = "t"
+
+
+class TradeAnalysisOut(BaseModel):
+    symbol: str
+    contract_type: Literal["CALL", "PUT"]
+    probability: Decimal
+    ev: Decimal
+    confidence: int
+    sample_size: int
+    last_tick: Decimal | None
+    payout: Decimal
+    recommendation: Literal["enter", "wait"]

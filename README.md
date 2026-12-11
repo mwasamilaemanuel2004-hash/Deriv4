@@ -43,7 +43,19 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - Email/password registration and login with Argon2 password hashing and signed bearer tokens.
 - One connected Deriv account per user; demo/live account mode is checked against Deriv authorization data.
 - Encrypted Deriv token storage, account balance display, Rise/Fall contract submission, and recent contract settlement status.
+- Live Deriv market discovery across Forex, Synthetic Indices, Stock Indices, Commodities, Cryptocurrencies, and other active categories.
+- Server-side market-symbol validation before every contract proposal and live-risk acknowledgement for real-money accounts.
+- A demo-only EV-gated automation endpoint for strategy testing. Real-money unattended automation is disabled by default and must not be enabled without a regulated, independently reviewed control system.
 - PostgreSQL persistence, service health checks, and Docker Compose orchestration.
+
+## Public hosting and GitHub automation
+
+The repository includes two GitHub Actions workflows:
+
+- `CI and market health` validates the backend, builds the frontend, starts the complete Docker stack, checks the API, and verifies that Deriv exposes at least ten active markets.
+- `Publish containers` publishes versioned and `latest` API/web container images to GitHub Container Registry on every push to `main`.
+
+To keep the application running on a VPS or cloud host, install Docker Compose, copy `.env.example` to `.env`, set production secrets, pull the published images, and start the stack. An HTTPS reverse proxy is required for public use.
 
 The submitted GitHub links included a `deriv-com/python-deriv-api` repository that is not available at that path. Deriv4 therefore uses the documented WebSocket protocol directly rather than installing an unverifiable package. The app ID and account API token must be valid for your Deriv setup.
 
