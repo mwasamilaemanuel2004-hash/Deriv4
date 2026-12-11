@@ -46,7 +46,14 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Deriv4 API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(
+    title="Deriv4 API",
+    version="0.1.0",
+    lifespan=lifespan,
+    openapi_url="/api/openapi.json",
+    docs_url="/api/docs",
+    redoc_url="/api/redoc",
+)
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 

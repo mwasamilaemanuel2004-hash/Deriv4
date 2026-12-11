@@ -74,7 +74,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/healthz
           python - <<'PY'
           import urllib.request
-          with urllib.request.urlopen("http://127.0.0.1:8080/openapi.json", timeout=10) as response:
+          with urllib.request.urlopen("http://127.0.0.1:8080/api/openapi.json", timeout=10) as response:
               schema = response.read().decode()
           if '"/api/markets"' not in schema or '"/api/agents/demo-cycle"' not in schema:
               raise SystemExit("Market or agent API route is missing from the OpenAPI schema")
