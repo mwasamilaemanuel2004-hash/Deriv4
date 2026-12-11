@@ -56,7 +56,7 @@ class DerivConnection:
         self,
         symbol: str,
         count: int = 500,
-    ) -> list[float]:
+    ) -> list[tuple[int, float]]:
         response = await self.call(
             {
                 "ticks_history": symbol,
@@ -67,7 +67,11 @@ class DerivConnection:
         )
         history = response.get("history", {})
         prices = history.get("prices", [])
-        return [float(price) for price in prices]
+        times = history.get("times", [])
+        return [
+            (int(timestamp), float(price))
+            for timestamp, price in zip(times, prices)
+        ]
 
 
 @asynccontextmanager

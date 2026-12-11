@@ -3,7 +3,10 @@ import {
   Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, LogOut, RefreshCw, Shield,
   ShieldAlert, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
-import { api, ApiError, type Account, type Market, type Trade, type TradeAnalysis, type User } from "./api";
+import {
+  api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
+  type User,
+} from "./api";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -32,6 +35,10 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [analysis, setAnalysis] = useState<TradeAnalysis | null>(null);
+  const [agentRun, setAgentRun] = useState<AgentRun | null>(null);
+  const [profitTarget, setProfitTarget] = useState("1");
+  const [dailyLossLimit, setDailyLossLimit] = useState("1");
+  const [demoAgentsEnabled, setDemoAgentsEnabled] = useState(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -75,6 +82,18 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         setError(reason instanceof Error ? reason.message : "Could not load available markets.");
       })
       .finally(() => setMarketsLoading(false));
+  }, []);
+
+  useEffect(() => {
+    api<AgentSettings>("/agents/settings")
+      .then((settings) => {
+        setProfitTarget(settings.daily_profit_target ?? "1");
+        setDailyLossLimit(settings.daily_loss_limit ?? "1");
+        setDemoAgentsEnabled(settings.demo_automation_enabled);
+      })
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : "Could not load agent settings.");
+      });
   }, []);
 
   const marketGroups = markets.reduce<Map<string, Map<string, Market[]>>>((groups, market) => {
@@ -123,7 +142,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      const next = await api<TradeAnalysis>("/trades/analyze", {
+      const nextRun = await api<AgentRun>("/agents/scan", {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -133,11 +152,14 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           duration_unit: durationUnit,
         }),
       });
-      setAnalysis(next);
+      setAgentRun(nextRun);
+      setAnalysis(nextRun.analysis);
       setNotice(
-        next.recommendation === "enter"
-          ? "Smart entry gate passed. Review the EV and place the trade manually."
-          : "Smart entry gate held. Conditions do not meet the current EV threshold.",
+        nextRun.decision === "signal"
+          ? "Agent team produced a live signal. Live orders are never placed by agents."
+          : nextRun.decision === "enter"
+            ? "Agent team approved a demo entry. Run the demo cycle to execute it."
+            : "Agent team held the trade; review the blockers below.",
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Analysis could not be completed.");
@@ -156,7 +178,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      await api<Trade>("/trades/demo-auto", {
+      const nextRun = await api<AgentRun>("/agents/demo-cycle", {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -167,10 +189,40 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           acknowledge_live_risk: false,
         }),
       });
-      setNotice("Demo automation entered a contract because its EV gate passed.");
+      setAgentRun(nextRun);
+      setAnalysis(nextRun.analysis);
+      setNotice(
+        nextRun.executed
+          ? `Demo agent team entered contract #${nextRun.trade_id}.`
+          : "Agent team held the demo trade; review its report below.",
+      );
       await refresh(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Demo automation was held.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveAgentSettings(event: React.FormEvent) {
+    event.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      const saved = await api<AgentSettings>("/agents/settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          daily_profit_target: profitTarget,
+          daily_loss_limit: dailyLossLimit,
+          demo_automation_enabled: demoAgentsEnabled,
+        }),
+      });
+      setProfitTarget(saved.daily_profit_target ?? profitTarget);
+      setDailyLossLimit(saved.daily_loss_limit ?? dailyLossLimit);
+      setDemoAgentsEnabled(saved.demo_automation_enabled);
+      setNotice("Agent team limits saved. Profit targets are goals, not guaranteed returns.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Agent settings could not be saved.");
     } finally {
       setBusy(false);
     }
@@ -253,21 +305,48 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             <div className="inline-help"><CircleHelp size={15} /> Tokens are encrypted in the database, never returned to the browser, and can be removed here at any time.</div>
           </section>
         ) : (
-          <section className="panel trade-panel">
-            <div className="panel-heading"><div><div className="eyebrow">NEW CONTRACT</div><h2>Place a trade</h2><p>Choose the contract settings and review them before submitting.</p></div><button className="button subtle small" onClick={() => void disconnectAccount()}><Trash2 size={15} /> Disconnect</button></div>
-            {account.account_type === "live" && <div className="live-banner"><ShieldAlert size={17} /><span><strong>Live account.</strong> Trades use real funds and can lose the full stake.</span></div>}
-            {account && (
-              <div className="analysis-actions">
-                <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
-                  <TrendingUp size={15} /> Run smart analysis
+          <>
+          <section className="panel agent-panel">
+            <div className="panel-heading">
+              <div><div className="eyebrow">EMPLOYEE AGENTS</div><h2>Trading desk team</h2><p>Five specialist rule agents review market availability, historical statistics, risk limits, daily goals and execution policy. They do not promise returns.</p></div>
+              <div className="panel-icon"><Activity size={21} /></div>
+            </div>
+            <form className="agent-settings" onSubmit={saveAgentSettings}>
+              <label>Settled profit target UTC ({account.currency})<input type="number" min="0.01" step="0.01" value={profitTarget} onChange={(event) => setProfitTarget(event.target.value)} required /></label>
+              <label>Settled loss stop UTC ({account.currency})<input type="number" min="0.01" step="0.01" value={dailyLossLimit} onChange={(event) => setDailyLossLimit(event.target.value)} required /></label>
+              {account.account_type === "demo" ? (
+                <label className="agent-toggle"><input type="checkbox" checked={demoAgentsEnabled} onChange={(event) => setDemoAgentsEnabled(event.target.checked)} /> Allow demo agent entries</label>
+              ) : (
+                <div className="agent-live-policy"><ShieldAlert size={15} /> Live agents analyze and signal only; orders stay manual.</div>
+              )}
+              <button className="button subtle" disabled={busy}>{busy ? "Saving..." : "Save agent limits"}</button>
+            </form>
+            <div className="analysis-actions">
+              <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
+                <TrendingUp size={15} /> Run agent team scan
+              </button>
+              {account.account_type === "demo" && (
+                <button type="button" className="button primary" disabled={busy || marketsLoading || !demoAgentsEnabled} onClick={() => void runDemoAutomation()}>
+                  <Shield size={15} /> Run demo agent cycle
                 </button>
-                {account.account_type === "demo" && (
-                  <button type="button" className="button primary" disabled={busy || marketsLoading} onClick={() => void runDemoAutomation()}>
-                    <Shield size={15} /> Run demo EV gate
-                  </button>
-                )}
+              )}
+            </div>
+            {agentRun && (
+              <div className="agent-reports">
+                <div className="agent-run-heading"><strong>Run #{agentRun.id} · {agentRun.decision.toUpperCase()}</strong><span>{new Date(agentRun.created_at).toLocaleString()}</span></div>
+                {agentRun.agents.map((agent) => (
+                  <article className="agent-report" key={agent.name}>
+                    <div><strong>{agent.name}</strong><span>{agent.role}</span></div>
+                    <span className={`agent-status ${agent.status}`}>{agent.status}</span>
+                    <p>{agent.summary}</p>
+                  </article>
+                ))}
               </div>
             )}
+          </section>
+          <section className="panel trade-panel">
+            <div className="panel-heading"><div><div className="eyebrow">NEW CONTRACT</div><h2>Place a trade</h2><p>Choose the contract settings and review them before submitting.</p></div><button className="button subtle small" onClick={() => void disconnectAccount()}><Trash2 size={15} /> Disconnect</button></div>
+            {account.account_type === "live" && <div className="live-banner"><ShieldAlert size={17} /><span><strong>Live account.</strong> Trades use real funds and can lose the full stake. The agent team cannot submit live orders.</span></div>}
             {analysis && (
               <div className={`analysis-card ${analysis.recommendation}`}>
                 <div><span>PROBABILITY</span><strong>{(Number(analysis.probability) * 100).toFixed(1)}%</strong></div>
@@ -310,6 +389,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             </form>
             <div className="inline-help"><Shield size={15} /> Maximum stake is enforced by the server in the account currency.</div>
           </section>
+          </>
         )}
 
         <section className="panel history-panel" id="history">

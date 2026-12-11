@@ -1,6 +1,6 @@
 # Deriv4
 
-Deriv4 is a self-hostable Deriv trading workspace with a React dashboard, FastAPI service, PostgreSQL database, and Docker Compose deployment. It supports manually submitted demo and live Rise/Fall contracts through Deriv's WebSocket API. It does not run an autonomous trading strategy.
+Deriv4 is a self-hostable Deriv trading workspace with a React dashboard, FastAPI service, PostgreSQL database, and Docker Compose deployment. It supports manually submitted demo/live Rise/Fall contracts and optional demo-only agent execution through Deriv's WebSocket API. Live agent orders are never submitted automatically.
 
 > **Trading risk:** Live trades use real funds and can lose the full stake. Start with a demo account. The server requires an explicit acknowledgement before each live trade and enforces `MAX_TRADE_STAKE` in the account's currency.
 
@@ -45,14 +45,17 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - Encrypted Deriv token storage, account balance display, Rise/Fall contract submission, and recent contract settlement status.
 - Live Deriv market discovery across Forex, Synthetic Indices, Stock Indices, Commodities, Cryptocurrencies, and other active categories.
 - Server-side market-symbol validation before every contract proposal and live-risk acknowledgement for real-money accounts.
-- A demo-only EV-gated automation endpoint for strategy testing. Real-money unattended automation is disabled by default and must not be enabled without a regulated, independently reviewed control system.
+- A five-role agent desk (market availability, quantitative signal, risk, profit-goal, and execution supervision) with user-isolated run history, daily profit targets, and daily loss stops.
+- Demo-only agent execution after the user enables it and all market, EV, stake, exposure, and daily-limit gates pass. Live agents provide analysis/signals; live orders remain manual.
 - PostgreSQL persistence, service health checks, and Docker Compose orchestration.
+
+The agent desk uses transparent statistical/rule-based playbooks in this release; it is not a general-purpose AI prediction system and cannot guarantee a profit target. Configure both a daily UTC settled-profit target and settled-loss stop in the dashboard. These controls use settled P/L from trades opened that UTC day. The target stops new demo entries when reached; it does not cause the system to increase risk to chase a target.
 
 ## Public hosting and GitHub automation
 
 The repository includes two GitHub Actions workflows:
 
-- `CI and market health` validates the backend, builds the frontend, starts the complete Docker stack, checks the API, and verifies that Deriv exposes at least ten active markets.
+- `CI and API health` validates the backend, runs the agent policy tests, builds the frontend, starts the complete Docker stack, and checks API health and market/agent route registration. Live Deriv market availability is checked by the app at runtime.
 - `Publish containers` publishes versioned and `latest` API/web container images to GitHub Container Registry on every push to `main`.
 
 To keep the application running on a VPS or cloud host, install Docker Compose, copy `.env.example` to `.env`, set production secrets, pull the published images, and start the stack. An HTTPS reverse proxy is required for public use.
@@ -64,4 +67,5 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
 - `POST /api/account`, `GET /api/account`, `DELETE /api/account`
 - `POST /api/trades`, `GET /api/trades`
+- `GET /api/agents/team`, `GET/PUT /api/agents/settings`, `POST /api/agents/scan`, `POST /api/agents/demo-cycle`, `GET /api/agents/runs`
 - `GET /api/healthz`

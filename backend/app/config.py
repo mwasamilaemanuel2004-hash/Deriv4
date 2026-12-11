@@ -12,7 +12,6 @@ class Settings(BaseSettings):
     min_trade_stake: Decimal = Decimal("0.35")
     min_crypto_trade_stake: Decimal = Decimal("5")
     max_trade_stake: Decimal = Decimal("100")
-    live_auto_trading_enabled: bool = False
     jwt_expire_minutes: int = 60 * 24
 
     model_config = SettingsConfigDict(case_sensitive=False)

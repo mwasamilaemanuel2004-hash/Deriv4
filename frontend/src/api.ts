@@ -65,6 +65,9 @@ export interface Trade {
 
 export interface TradeAnalysis {
   symbol: string;
+  market_name: string;
+  exchange_is_open: boolean;
+  balance: string;
   contract_type: "CALL" | "PUT";
   probability: string;
   ev: string;
@@ -73,4 +76,29 @@ export interface TradeAnalysis {
   last_tick: string | null;
   payout: string;
   recommendation: "enter" | "wait";
+}
+
+export interface AgentReport {
+  name: string;
+  role: string;
+  status: "pass" | "block" | "signal";
+  summary: string;
+}
+
+export interface AgentSettings {
+  daily_profit_target: string | null;
+  daily_loss_limit: string | null;
+  demo_automation_enabled: boolean;
+}
+
+export interface AgentRun {
+  id: number;
+  symbol: string;
+  decision: "enter" | "signal" | "wait";
+  account_type: "demo" | "live";
+  executed: boolean;
+  trade_id: number | null;
+  agents: AgentReport[];
+  analysis: TradeAnalysis;
+  created_at: string;
 }

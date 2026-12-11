@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import datetime, time, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -8,12 +9,18 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.agent_team import estimate_win_probability, review_trade
 from app.database import Base, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
-from app.models import Trade, TradingAccount, User
+from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
 from app.schemas import (
     AccountConnect,
     AccountOut,
+    AgentReport,
+    AgentRunOut,
+    AgentScanRequest,
+    AgentSettingsOut,
+    AgentSettingsUpdate,
     MarketOut,
     Credentials,
     TokenOut,
@@ -189,7 +196,14 @@ async def trade_history(user: CurrentUser, db: DbSession) -> list[Trade]:
             .limit(50)
         )
     )
-    active = [trade for trade in trades if trade.status in {"open", "submitting"}]
+    active = list(
+        db.scalars(
+            select(Trade).where(
+                Trade.user_id == user.id,
+                Trade.status.in_(("open", "submitting")),
+            )
+        )
+    )
     if account is not None and active:
         try:
             async with authorized_connection(account_token(account)) as (connection, _):
@@ -216,7 +230,7 @@ async def build_trade_analysis(
     body: TradeAnalysisRequest,
 ) -> TradeAnalysisOut:
     try:
-        async with DerivConnection() as connection:
+        async with authorized_connection(account_token(account)) as (connection, _):
             symbols = await connection.active_symbols()
             available_symbol = next(
                 (item for item in symbols if str(item.get("symbol")) == body.symbol),
@@ -228,7 +242,7 @@ async def build_trade_analysis(
                     detail="This market symbol is not available for the connected Deriv account.",
                 )
 
-            prices = await connection.ticks_history(body.symbol, 500)
+            ticks = await connection.ticks_history(body.symbol, 1000)
             proposal_response = await connection.call(
                 {
                     "proposal": 1,
@@ -241,25 +255,16 @@ async def build_trade_analysis(
                     "symbol": body.symbol,
                 }
             )
+            balance_response = await connection.call({"balance": 1})
     except DerivAPIError as exc:
         raise deriv_http_error(exc) from exc
 
-    if len(prices) < 100:
-        probability = Decimal("0.50")
-        confidence = 0
-    else:
-        moves = sum(
-            1
-            for previous, current in zip(prices, prices[1:])
-            if (current - previous) > 0
-        )
-        sample_size = len(prices) - 1
-        up_probability = moves / sample_size
-        probability_float = up_probability if body.contract_type == "CALL" else (1 - up_probability)
-        probability = Decimal(str(round(probability_float, 6)))
-        margin = abs(probability_float - 0.5)
-        confidence = min(99, max(0, round((margin * 200) + min(sample_size, 500) / 25)))
-        sample_size = sample_size
+    probability, sample_size, _, confidence = estimate_win_probability(
+        ticks,
+        body.contract_type,
+        body.duration,
+        body.duration_unit,
+    )
 
     proposal = proposal_response["proposal"]
     payout = Decimal(str(proposal.get("payout", "0")))
@@ -270,15 +275,204 @@ async def build_trade_analysis(
 
     return TradeAnalysisOut(
         symbol=body.symbol,
+        market_name=str(
+            available_symbol.get("market_display_name")
+            or available_symbol.get("market")
+            or "Other"
+        ),
+        exchange_is_open=bool(available_symbol.get("exchange_is_open")),
+        balance=Decimal(str(balance_response["balance"]["balance"])),
         contract_type=body.contract_type,
         probability=probability,
         ev=ev,
         confidence=confidence,
-        sample_size=max(0, len(prices) - 1),
-        last_tick=Decimal(str(prices[-1])) if prices else None,
+        sample_size=sample_size,
+        last_tick=Decimal(str(ticks[-1][1])) if ticks else None,
         payout=payout,
         recommendation=recommendation,
     )
+
+
+def current_day_profit(db: Session, user_id: int, account_id: int) -> Decimal:
+    start = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
+    profits = db.scalars(
+        select(Trade.profit).where(
+            Trade.user_id == user_id,
+            Trade.account_id == account_id,
+            Trade.created_at >= start,
+            Trade.profit.is_not(None),
+        )
+    )
+    return sum((profit for profit in profits if profit is not None), Decimal("0"))
+
+
+async def evaluate_agent_team(
+    db: Session,
+    user: User,
+    account: TradingAccount,
+    body: AgentScanRequest,
+) -> tuple[TradeAnalysisOut, Literal["enter", "signal", "wait"], list[AgentReport]]:
+    await trade_history(user, db)
+    analysis = await build_trade_analysis(account, body)
+    agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
+    today_profit = current_day_profit(db, user.id, account.id)
+    open_trades = list(
+        db.scalars(
+            select(Trade).where(
+                Trade.user_id == user.id,
+                Trade.status.in_(("open", "submitting")),
+            )
+        )
+    )
+    open_exposure = sum((trade.stake for trade in open_trades), Decimal("0"))
+    decision, reports = review_trade(
+        analysis=analysis,
+        account_type=account.account_type,
+        stake=body.stake,
+        balance=analysis.balance,
+        max_trade_stake=settings.max_trade_stake,
+        min_trade_stake=(
+            settings.min_crypto_trade_stake
+            if "crypto" in analysis.market_name.lower()
+            else settings.min_trade_stake
+        ),
+        open_contracts=len(open_trades),
+        open_exposure=open_exposure,
+        daily_profit=today_profit,
+        daily_profit_target=agent_settings.daily_profit_target if agent_settings else None,
+        daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
+        demo_automation_enabled=agent_settings.demo_automation_enabled if agent_settings else False,
+    )
+    return analysis, decision, reports
+
+
+def persist_agent_run(
+    db: Session,
+    user: User,
+    account: TradingAccount,
+    analysis: TradeAnalysisOut,
+    decision: Literal["enter", "signal", "wait"],
+    reports: list[AgentReport],
+) -> AgentRun:
+    run = AgentRun(
+        user_id=user.id,
+        symbol=analysis.symbol,
+        decision=decision,
+        account_type=account.account_type,
+        executed=False,
+        agents=[report.model_dump(mode="json") for report in reports],
+        analysis=analysis.model_dump(mode="json"),
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+@app.get("/api/agents/team")
+def agent_team(_: CurrentUser) -> list[dict[str, str]]:
+    return [
+        {"name": "Market Scout", "role": "Market availability and exchange status"},
+        {"name": "Quant Analyst", "role": "Historical tick statistics and proposal EV"},
+        {"name": "Risk Officer", "role": "Stake, exposure, daily target and loss limits"},
+        {"name": "Profit Goal Manager", "role": "Daily profit target and stop controls"},
+        {"name": "Execution Supervisor", "role": "Demo execution policy; live signal only"},
+    ]
+
+
+@app.get("/api/agents/settings", response_model=AgentSettingsOut)
+def get_agent_settings(user: CurrentUser, db: DbSession) -> AgentSettingsOut:
+    agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
+    if agent_settings is None:
+        return AgentSettingsOut(
+            daily_profit_target=None,
+            daily_loss_limit=None,
+            demo_automation_enabled=False,
+        )
+    return AgentSettingsOut.model_validate(agent_settings)
+
+
+@app.put("/api/agents/settings", response_model=AgentSettingsOut)
+def update_agent_settings(
+    body: AgentSettingsUpdate,
+    user: CurrentUser,
+    db: DbSession,
+) -> AgentSettingsOut:
+    agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
+    if agent_settings is None:
+        agent_settings = AgentSettings(user_id=user.id)
+        db.add(agent_settings)
+    agent_settings.daily_profit_target = body.daily_profit_target
+    agent_settings.daily_loss_limit = body.daily_loss_limit
+    agent_settings.demo_automation_enabled = body.demo_automation_enabled
+    db.commit()
+    db.refresh(agent_settings)
+    return AgentSettingsOut.model_validate(agent_settings)
+
+
+@app.get("/api/agents/runs", response_model=list[AgentRunOut])
+def list_agent_runs(user: CurrentUser, db: DbSession) -> list[AgentRun]:
+    return list(
+        db.scalars(
+            select(AgentRun)
+            .where(AgentRun.user_id == user.id)
+            .order_by(AgentRun.created_at.desc())
+            .limit(20)
+        )
+    )
+
+
+@app.post("/api/agents/scan", response_model=AgentRunOut, status_code=201)
+async def scan_with_agent_team(
+    body: AgentScanRequest,
+    user: CurrentUser,
+    db: DbSession,
+) -> AgentRunOut:
+    account = require_account(db, user)
+    analysis, decision, reports = await evaluate_agent_team(db, user, account, body)
+    run = persist_agent_run(db, user, account, analysis, decision, reports)
+    return AgentRunOut.model_validate(run)
+
+
+@app.post("/api/agents/demo-cycle", response_model=AgentRunOut, status_code=201)
+async def run_demo_agent_cycle(
+    body: AgentScanRequest,
+    user: CurrentUser,
+    db: DbSession,
+) -> AgentRunOut:
+    account = require_account(db, user)
+    if account.account_type != "demo":
+        raise HTTPException(status_code=400, detail="Agent execution is demo-only.")
+    analysis, decision, reports = await evaluate_agent_team(db, user, account, body)
+    run = persist_agent_run(db, user, account, analysis, decision, reports)
+    if decision != "enter":
+        return AgentRunOut.model_validate(run)
+
+    trade_body = TradeCreate(
+        symbol=body.symbol,
+        contract_type=body.contract_type,
+        stake=body.stake,
+        duration=body.duration,
+        duration_unit=body.duration_unit,
+    )
+    try:
+        trade = await create_trade(trade_body, user, db)
+    except HTTPException as exc:
+        run.agents = [
+            *run.agents[:-1],
+            {
+                **run.agents[-1],
+                "status": "block",
+                "summary": f"Demo order was rejected: {exc.detail}",
+            },
+        ]
+        db.commit()
+        raise
+    run.executed = True
+    run.trade_id = trade.id
+    db.commit()
+    db.refresh(run)
+    return AgentRunOut.model_validate(run)
 
 
 @app.post("/api/trades/analyze", response_model=TradeAnalysisOut)
@@ -297,28 +491,26 @@ async def demo_auto_trade(
     user: CurrentUser,
     db: DbSession,
 ) -> Trade:
-    account = require_account(db, user)
-    if account.account_type != "demo":
-        raise HTTPException(
-            status_code=400,
-            detail="Demo-only automation is disabled for live accounts.",
-        )
-    analysis = await build_trade_analysis(
-        account,
-        TradeAnalysisRequest(
+    run = await run_demo_agent_cycle(
+        AgentScanRequest(
             symbol=body.symbol,
             contract_type=body.contract_type,
             stake=body.stake,
             duration=body.duration,
             duration_unit=body.duration_unit,
         ),
+        user,
+        db,
     )
-    if analysis.recommendation != "enter":
+    if not run.executed or run.trade_id is None:
         raise HTTPException(
             status_code=422,
-            detail="No positive-expected-value entry passed the demo risk gates.",
+            detail="Agent team held the demo trade; review the saved agent run.",
         )
-    return await create_trade(body, user, db)
+    trade = db.get(Trade, run.trade_id)
+    if trade is None:
+        raise HTTPException(status_code=500, detail="Agent trade record could not be loaded.")
+    return trade
 
 
 @app.post("/api/trades", response_model=TradeOut, status_code=201)

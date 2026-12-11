@@ -86,6 +86,9 @@ class TradeAnalysisRequest(BaseModel):
 
 class TradeAnalysisOut(BaseModel):
     symbol: str
+    market_name: str
+    exchange_is_open: bool
+    balance: Decimal
     contract_type: Literal["CALL", "PUT"]
     probability: Decimal
     ev: Decimal
@@ -94,3 +97,42 @@ class TradeAnalysisOut(BaseModel):
     last_tick: Decimal | None
     payout: Decimal
     recommendation: Literal["enter", "wait"]
+
+
+class AgentReport(BaseModel):
+    name: str
+    role: str
+    status: Literal["pass", "block", "signal"]
+    summary: str
+
+
+class AgentSettingsUpdate(BaseModel):
+    daily_profit_target: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    daily_loss_limit: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    demo_automation_enabled: bool = False
+
+
+class AgentSettingsOut(BaseModel):
+    daily_profit_target: Decimal | None
+    daily_loss_limit: Decimal | None
+    demo_automation_enabled: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AgentScanRequest(TradeAnalysisRequest):
+    pass
+
+
+class AgentRunOut(BaseModel):
+    id: int
+    symbol: str
+    decision: Literal["enter", "signal", "wait"]
+    account_type: Literal["demo", "live"]
+    executed: bool
+    trade_id: int | None
+    agents: list[AgentReport]
+    analysis: TradeAnalysisOut
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

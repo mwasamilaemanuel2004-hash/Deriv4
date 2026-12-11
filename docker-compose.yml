@@ -24,7 +24,6 @@ services:
       MIN_TRADE_STAKE: ${MIN_TRADE_STAKE:-0.35}
       MIN_CRYPTO_TRADE_STAKE: ${MIN_CRYPTO_TRADE_STAKE:-5}
       MAX_TRADE_STAKE: ${MAX_TRADE_STAKE:-100}
-      LIVE_AUTO_TRADING_ENABLED: ${LIVE_AUTO_TRADING_ENABLED:-false}
     depends_on:
       db:
         condition: service_healthy

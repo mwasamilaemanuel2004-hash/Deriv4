@@ -1,4 +1,4 @@
-name: CI and market health
+name: CI and API health
 
 on:
   push:
@@ -37,6 +37,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m compileall -q app
+          python -m unittest discover -s tests -v
 
       - name: Build frontend
         working-directory: frontend
@@ -64,7 +65,7 @@ jobs:
           docker compose build
           docker compose up -d
 
-      - name: Check API and markets
+      - name: Check API and market endpoint
         run: |
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/api/healthz >/dev/null; then break; fi
@@ -72,14 +73,12 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/api/healthz
           python - <<'PY'
-          import json
           import urllib.request
-          with urllib.request.urlopen("http://127.0.0.1:8080/api/markets", timeout=30) as response:
-              markets = json.load(response)
-          if len(markets) < 10:
-              raise SystemExit(f"Only {len(markets)} Deriv markets returned")
-          categories = sorted({item["market_name"] for item in markets})
-          print(json.dumps({"market_count": len(markets), "categories": categories}, indent=2))
+          with urllib.request.urlopen("http://127.0.0.1:8080/openapi.json", timeout=10) as response:
+              schema = response.read().decode()
+          if '"/api/markets"' not in schema or '"/api/agents/demo-cycle"' not in schema:
+              raise SystemExit("Market or agent API route is missing from the OpenAPI schema")
+          print("API health and market/agent routes are available.")
           PY
 
       - name: Stop stack

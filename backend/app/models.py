@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -63,3 +63,30 @@ class Trade(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     user: Mapped[User] = relationship(back_populates="trades")
     account: Mapped[TradingAccount | None] = relationship(back_populates="trades")
+
+
+class AgentRun(Base):
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    decision: Mapped[str] = mapped_column(String(16))
+    account_type: Mapped[str] = mapped_column(String(8))
+    executed: Mapped[bool] = mapped_column(default=False)
+    trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    agents: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    analysis: Mapped[dict[str, object]] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AgentSettings(Base):
+    __tablename__ = "agent_settings"
+    __table_args__ = (UniqueConstraint("user_id", name="uq_agent_settings_user_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    daily_profit_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    daily_loss_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    demo_automation_enabled: Mapped[bool] = mapped_column(default=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
