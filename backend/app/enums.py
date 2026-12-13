@@ -70,8 +70,16 @@ class PipelineStage(StrEnum):
     DATA = "data"
     INTELLIGENCE = "intelligence"
     STRATEGY = "strategy"
+    RESEARCH = "research"
     HARD_RISK = "hard_risk"
     EXECUTION = "execution"
+
+
+class ResearchEvidenceStatus(StrEnum):
+    """Only validated research may influence a decision, and only within bounds."""
+
+    VALIDATED = "validated"
+    EXPERIMENTAL = "experimental"
 
 
 class AuditOutcome(StrEnum):

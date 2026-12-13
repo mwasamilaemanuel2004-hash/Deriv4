@@ -1,7 +1,8 @@
 # AGENTS.md
 
-Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE
-Phase 1 foundation).
+Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE).
+Phase 1 delivered the institutional foundation, Phase 2 the classical AI layer,
+Phase 3 the quantum research layer.
 
 ## Layout
 
@@ -10,11 +11,18 @@ Phase 1 foundation).
 - `backend/app/markets` — division contracts, registry, Deriv division adapters.
 - `backend/app/orchestration` — `risk_guardian.py` (leaf module) and `mother_brain.py`.
 - `backend/app/integrations` — provider adapters and the integration registry.
+- `backend/app/quantum` — Phase 3 research layer: `contracts`, `simulator`,
+  `providers`, `qml`, `optimization`, `patterns`, `research`. Pure numpy; no
+  order path, no hardware in this build.
 - `backend/app/api/system.py` — system health, architecture, integrations, Mother Brain, audit.
-- `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`).
+- `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
+- `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
+  `0003_quantum_research`).
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
-- `frontend/src` — React + TypeScript. `SystemPanel.tsx` is the Phase 1 addition.
-- `docs/` — architecture, security, integrations, operations, testing, roadmap.
+- `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1) and
+  `ResearchPanel.tsx` (Phase 3).
+- `docs/` — architecture, security, integrations, operations, testing, roadmap,
+  `quantum/` and `research/`.
 
 ## Commands
 
@@ -27,6 +35,7 @@ cd backend
 ../.venv/bin/bandit -r app -ll -q
 ../.venv/bin/pip-audit -r requirements.txt
 ../.venv/bin/python scripts/benchmark.py
+../.venv/bin/python scripts/quantum_benchmark.py
 
 # frontend
 cd frontend
@@ -54,6 +63,19 @@ docker compose build && docker compose up -d
 - SQLite is used for tests only; migrations must stay portable to PostgreSQL.
 - `models.py` uses `mapped_column`; the `role_permissions` `Table` needs
   `Column(...)` (a `MappedColumn` breaks SQLAlchemy).
+- Quantum honesty: `RunProvenance.is_hardware` comes from the provider kind, never
+  from a caller flag. A hardware provider that is not reachable raises; it never
+  returns an optimistic default. `hardware` stays `unknown` until a real backend
+  answers a job. Do not add a config switch that claims hardware.
+- The Mother Brain `RESEARCH` stage only accepts `validated` evidence, adds at
+  most `0.10` confidence, and runs before the risk gate. Never move research
+  after risk and never let evidence satisfy a risk veto.
+- Quantum results are `experimental` until an independent re-run validates them;
+  a discovery is not a trading signal.
+- New quantum tables live in migration `0003`; update `QUANTUM_TABLES` in
+  `tests/test_migrations.py` if you add one.
+- Frontend tests rely on `src/test-setup.ts` calling `cleanup()` after each test.
+  Keep it, otherwise duplicate-text queries fail.
 
 ## Environment
 

@@ -39,6 +39,26 @@ probed.
 `UnavailableAdapter` returns `ConnectionState.UNAVAILABLE` and raises
 `ProbeNotSupported`. It never reports a connection.
 
+## Quantum providers (Phase 3)
+
+Quantum providers use their own contract (`app/quantum/contracts.py`), not the
+`IntegrationAdapter` one, because a simulator has no authentication, rate limit
+or data freshness. `GET /api/quantum/providers` returns the same honesty rules in
+quantum terms: `state` (`connected`/`unavailable`), `simulator`
+(`verified`/`unavailable`) and `hardware` (`verified`/`unknown`).
+
+| Provider | Kind | State | Simulator | Hardware | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `deriv4.statevector` | simulator | connected | verified | unknown | Exact local simulation; the only provider used in this build |
+| `qiskit.aer` | simulator | unavailable | unavailable | unknown | Adapter present; activates only if `qiskit` and `qiskit-aer` are installed |
+| `ibm.quantum` | hardware | unavailable | unavailable | unknown | Requires `QISKIT_IBM_TOKEN`, `QISKIT_IBM_CHANNEL` |
+| `aws.braket` | hardware | unavailable | unavailable | unknown | Requires AWS credentials and the Braket SDK |
+| `dwave.annealer` | hardware | unavailable | unavailable | unknown | Requires `DWAVE_API_TOKEN`; annealing in this build is classical |
+
+`POST /api/quantum/providers/{provider}/probe` requires `quantum.operate` and
+returns `409` for a hardware provider, with the missing credential names as the
+reason. No probe attempts a network call without credentials.
+
 ## Deriv adapter
 
 `app/integrations/deriv_adapter.py`:

@@ -172,3 +172,68 @@ export interface ArchitectureReport {
 export const getSystemHealth = () => api<SystemHealth>("/system/health");
 export const getIntegrations = () => api<IntegrationDescriptor[]>("/system/integrations");
 export const getArchitecture = () => api<ArchitectureReport>("/system/architecture");
+
+export type QuantumProviderKind = "simulator" | "hardware";
+export type QuantumProviderState = "connected" | "disconnected" | "unavailable";
+
+export interface QuantumProvider {
+  provider: string;
+  display_name: string;
+  kind: QuantumProviderKind;
+  vendor: string;
+  library: string;
+  requires_credentials: boolean;
+  max_qubits: number;
+  state: QuantumProviderState;
+  simulator: "verified" | "unavailable";
+  hardware: "verified" | "unknown";
+  notes: string;
+  supported_kinds: string[];
+}
+
+export interface QuantumVerification {
+  provider: "connected" | "unavailable";
+  hardware: "verified" | "unknown";
+  simulator: "verified" | "unavailable";
+  qml_models: "tested" | "unverified";
+  optimization: "benchmarked" | "unverified";
+  research_results: "validated" | "experimental";
+  evidence: Record<string, unknown>;
+}
+
+export interface ResearchLab {
+  division: string;
+  lab: string;
+  families: Record<string, string[]>;
+  data_available: boolean;
+  note: string;
+}
+
+export interface ResearchCenter {
+  labs: ResearchLab[];
+  experiments: number;
+  runs: number;
+  validated_hypotheses: number;
+  open_hypotheses: number;
+  note: string;
+}
+
+export interface QuantumBenchmark {
+  id: number;
+  problem: string;
+  size: number;
+  classical_objective: number;
+  quantum_objective: number;
+  classical_seconds: number;
+  quantum_seconds: number;
+  winner: "quantum" | "classical" | "tie";
+  quantum_matched_optimum: boolean;
+  provider: string;
+  is_hardware: boolean;
+  created_at: string;
+}
+
+export const getQuantumProviders = () => api<QuantumProvider[]>("/quantum/providers");
+export const getQuantumVerification = () => api<QuantumVerification>("/quantum/verification");
+export const getResearchCenter = () => api<ResearchCenter>("/quantum/research-center");
+export const getQuantumBenchmarks = () => api<QuantumBenchmark[]>("/quantum/benchmarks");

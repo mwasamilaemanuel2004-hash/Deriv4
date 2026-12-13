@@ -37,7 +37,37 @@ Health is computed on request and not persisted.
 
 Needed: one worker with a job contract, retries and dead-letter handling.
 
+### 5. Quantum results run on a simulator only
+
+`app/quantum/providers.py` connects only `deriv4.statevector`. Every hardware
+adapter (`ibm.quantum`, `aws.braket`, `dwave.annealer`) reports `unavailable`
+because no credentials are configured, and `hardware` is `unknown` everywhere.
+Consequence: no result in this build involves quantum hardware, and none should
+be read as evidence about hardware behaviour.
+
+Needed: a credentialed provider, a submission path with job polling, calibration
+capture, and a hardware-verified status that is only set after a real job
+returns. Until then the honest status is `unknown`.
+
 ## Medium
+
+### 6. Pattern discovery has no volume data
+
+`app/quantum/patterns.py` derives drift, volatility, drawdown, skew, range and
+level from prices only. Liquidity and order-flow questions cannot be answered
+from the Deriv tick stream, and the documentation says so.
+
+Needed: a venue with volume or order-book data, plus a feature set that includes
+it, before any liquidity claim is made.
+
+### 7. Research scope is declared, not wired
+
+`pattern_lab_catalogue()` lists seven labs; only Deriv has a symbol family list,
+and `data_available` is `false` for every lab because no adapter feeds a lab
+directly. A run needs a caller-supplied series.
+
+Needed: a scheduler that pulls a series from a verified adapter, records its
+provenance and runs the registered experiments on a cadence.
 
 ### 5. Rate limiting is per process
 

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agent_team import estimate_win_probability, review_trade
+from app.api.quantum import router as quantum_router
 from app.api.system import router as system_router
 from app.config import settings
 from app.database import SessionLocal, get_db
@@ -82,6 +83,7 @@ app.add_middleware(
 )
 app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(system_router)
+app.include_router(quantum_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

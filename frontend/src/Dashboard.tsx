@@ -7,6 +7,7 @@ import {
   api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
   type User,
 } from "./api";
+import { ResearchPanel } from "./ResearchPanel";
 import { SystemPanel } from "./SystemPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -402,6 +403,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             </tbody></table></div>
           )}
         </section>
+        <ResearchPanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>

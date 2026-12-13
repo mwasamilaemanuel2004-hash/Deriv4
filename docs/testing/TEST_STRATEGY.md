@@ -5,17 +5,23 @@
 | Layer | Tool | Where | Runs in CI |
 | --- | --- | --- | --- |
 | Backend unit | `unittest` | `backend/tests/test_risk_guardian.py`, `test_mother_brain.py`, `test_market_divisions.py`, `test_integrations.py`, `test_security.py` | yes |
-| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py` | yes |
+| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py`, `test_quantum_api.py` | yes |
+| Quantum simulator correctness | `unittest` | `backend/tests/test_quantum_simulator.py` | yes |
+| Quantum providers and honesty | `unittest` | `backend/tests/test_quantum_providers.py` | yes |
+| Quantum ML | `unittest` | `backend/tests/test_quantum_qml.py` | yes |
+| Quantum optimisation | `unittest` | `backend/tests/test_quantum_optimization.py` | yes |
+| Research engine and validation | `unittest` | `backend/tests/test_quantum_research.py` | yes |
+| Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
 | Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
 | Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
 | Frontend unit | Vitest + jsdom | `frontend/src/api.test.ts` | yes |
-| Frontend component | Vitest + Testing Library | `frontend/src/SystemPanel.test.tsx` | yes |
+| Frontend component | Vitest + Testing Library | `frontend/src/SystemPanel.test.tsx`, `ResearchPanel.test.tsx` | yes |
 | Type checking | `mypy`, `tsc -b` | `backend/app`, `frontend/src` | yes |
 | Linting | `ruff`, `eslint` | both | yes |
 | Static security | `bandit -ll` | `backend/app` | yes |
 | Dependency audit | `pip-audit` | `backend/requirements.txt` | yes |
 | Deployment | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
-| Performance | `scripts/benchmark.py` | manual | no |
+| Performance | `scripts/benchmark.py`, `scripts/quantum_benchmark.py` | manual | no |
 
 ## Test environment
 

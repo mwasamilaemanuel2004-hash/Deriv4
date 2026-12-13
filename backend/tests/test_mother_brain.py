@@ -1,6 +1,7 @@
 import unittest
 from decimal import Decimal
 
+import support  # noqa: F401  (must be imported before app modules)
 from app.enums import DecisionCommand, MarketDivision, RiskVerdict
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.orchestration.mother_brain import (

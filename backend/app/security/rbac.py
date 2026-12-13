@@ -30,6 +30,8 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     "system.read": "Read system health and integration status",
     "system.operate": "Change system-wide operational settings",
     "audit.read": "Read the audit trail",
+    "quantum.read": "Read quantum providers, experiments and research results",
+    "quantum.operate": "Run quantum experiments, benchmarks and pattern discovery",
     "admin.users": "Manage users and roles",
 }
 
@@ -43,9 +45,11 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "agents.read",
         "agents.write",
         "system.read",
+        "quantum.read",
     },
-    "viewer": {"account.read", "trade.read", "agents.read", "system.read"},
-    "risk_operator": {"account.read", "trade.read", "system.read", "audit.read"},
+    "viewer": {"account.read", "trade.read", "agents.read", "system.read", "quantum.read"},
+    "risk_operator": {"account.read", "trade.read", "system.read", "audit.read", "quantum.read"},
+    "researcher": {"account.read", "trade.read", "system.read", "quantum.read", "quantum.operate"},
 }
 
 

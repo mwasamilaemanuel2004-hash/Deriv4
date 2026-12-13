@@ -36,6 +36,14 @@ PLATFORM_TABLES = {
     "model_versions",
 }
 
+QUANTUM_TABLES = {
+    "quantum_experiments",
+    "quantum_runs",
+    "research_hypotheses",
+    "quantum_benchmarks",
+    "pattern_discoveries",
+}
+
 LEGACY_TABLES = {"users", "trading_accounts", "trades", "agent_runs", "agent_settings"}
 
 
@@ -53,6 +61,7 @@ class MigrationTests(unittest.TestCase):
 
         self.assertEqual(migrated, declared)
         self.assertTrue(PLATFORM_TABLES.issubset(migrated))
+        self.assertTrue(QUANTUM_TABLES.issubset(migrated))
         self.assertTrue(LEGACY_TABLES.issubset(migrated))
 
     def test_migrated_columns_match_models(self) -> None:
@@ -67,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0002")
+        self.assertEqual(revision, "0003")
 
     def test_downgrade_removes_only_platform_tables(self) -> None:
         support.alembic("downgrade", "0001")
@@ -75,9 +84,11 @@ class MigrationTests(unittest.TestCase):
 
         self.assertTrue(LEGACY_TABLES.issubset(tables_after_downgrade))
         self.assertFalse(PLATFORM_TABLES & tables_after_downgrade)
+        self.assertFalse(QUANTUM_TABLES & tables_after_downgrade)
 
         support.alembic("upgrade", "head")
         self.assertTrue(PLATFORM_TABLES.issubset(support.database_tables()))
+        self.assertTrue(QUANTUM_TABLES.issubset(support.database_tables()))
 
     def test_legacy_database_is_adopted_without_data_loss(self) -> None:
         support.legacy_database()

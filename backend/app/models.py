@@ -7,6 +7,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -512,4 +513,106 @@ class ModelVersion(Base):
     artifact_uri: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="experimental")
     metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: quantum research records.
+#
+# These tables store what was actually run: the experiment spec, the provider
+# that executed it, whether that provider was a simulator or hardware, and the
+# measured metrics. A row can never claim hardware execution unless the provider
+# kind recorded here is ``hardware``.
+# ---------------------------------------------------------------------------
+
+
+class QuantumExperiment(Base):
+    __tablename__ = "quantum_experiments"
+    __table_args__ = (UniqueConstraint("key", "spec_hash", name="uq_quantum_experiment_spec"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(24), index=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    seed: Mapped[int] = mapped_column(Integer, default=0)
+    spec_hash: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="registered")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    runs: Mapped[list["QuantumRun"]] = relationship(back_populates="experiment", cascade="all, delete-orphan")
+
+
+class QuantumRun(Base):
+    __tablename__ = "quantum_runs"
+    __table_args__ = (Index("ix_quantum_runs_experiment_created", "experiment_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    experiment_id: Mapped[int] = mapped_column(
+        ForeignKey("quantum_experiments.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(48), index=True)
+    provider_kind: Mapped[str] = mapped_column(String(16))
+    is_hardware: Mapped[bool] = mapped_column(Boolean, default=False)
+    simulator_status: Mapped[str] = mapped_column(String(16))
+    hardware_status: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    artifacts: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    experiment: Mapped[QuantumExperiment] = relationship(back_populates="runs")
+
+
+class ResearchHypothesis(Base):
+    __tablename__ = "research_hypotheses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    statement: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    experiment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quantum_experiments.id", ondelete="SET NULL"), nullable=True
+    )
+    validation: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class QuantumBenchmark(Base):
+    __tablename__ = "quantum_benchmarks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    problem: Mapped[str] = mapped_column(String(48), index=True)
+    size: Mapped[int] = mapped_column(Integer)
+    classical_objective: Mapped[float] = mapped_column(Float)
+    quantum_objective: Mapped[float] = mapped_column(Float)
+    classical_seconds: Mapped[float] = mapped_column(Float)
+    quantum_seconds: Mapped[float] = mapped_column(Float)
+    winner: Mapped[str] = mapped_column(String(16))
+    provider: Mapped[str] = mapped_column(String(48))
+    is_hardware: Mapped[bool] = mapped_column(Boolean, default=False)
+    spec_hash: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PatternDiscovery(Base):
+    __tablename__ = "pattern_discoveries"
+    __table_args__ = (Index("ix_pattern_discoveries_symbol_created", "symbol", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(32))
+    position: Mapped[int] = mapped_column(Integer)
+    score: Mapped[float] = mapped_column(Float)
+    classical_score: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="experimental")
+    spec_hash: Mapped[str] = mapped_column(String(128), index=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -55,6 +55,26 @@ request. `GET /api/healthz` was not benchmarked before Phase 1, so no
 before/after delta is claimed. Any future claim must come from re-running this
 script on the same host and comparing the table above.
 
+## Phase 3 quantum endpoints (measured 2026-12-13)
+
+Measured with the in-process `TestClient` against a fresh SQLite database,
+median of 5 requests, single user with the `researcher` role. The same caveat as
+above applies: this includes test-client overhead and is only useful for
+before/after comparisons on one machine.
+
+| Endpoint | Median |
+| --- | --- |
+| `GET /api/quantum/providers` | 4.7 ms |
+| `GET /api/quantum/verification` | 5.2 ms |
+| `POST /api/quantum/experiments` (register only) | 5.1 ms |
+| `POST /api/quantum/benchmarks` (MaxCut, 4 nodes, 1024 shots) | 33.5 ms |
+| `POST /api/quantum/patterns/discover` (96 prices, 4 qubits, top 2) | 85.1 ms |
+
+`POST /api/quantum/experiments/{id}/run` is dominated by the experiment itself:
+about 0.8 s for a 2-qubit VQC with 40 parameter-shift epochs and milliseconds for
+QAOA on small graphs. Those numbers belong to
+`docs/quantum/QUANTUM_BENCHMARKS.md`, not to an API budget.
+
 ## Budgets to hold
 
 | Metric | Budget |
@@ -64,5 +84,7 @@ script on the same host and comparing the table above.
 | Mother Brain evaluate p95 | < 30 ms |
 | Login p95 | < 150 ms |
 | Frontend bundle (gzip JS) | < 250 kB |
+| Quantum provider/verification read p95 | < 30 ms |
+| Pattern discovery p95 (96 prices) | < 250 ms |
 
 Current values are within every budget.

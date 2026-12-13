@@ -20,6 +20,7 @@ from app.enums import (
     DecisionCommand,
     MarketDivision,
     PipelineStage,
+    ResearchEvidenceStatus,
     RiskScope,
     RiskVerdict,
 )
@@ -33,6 +34,7 @@ from app.orchestration.mother_brain import (
     BrainContext,
     ExecutionPolicy,
     MotherBrain,
+    ResearchEvidence,
 )
 from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
 from app.security.audit import record_audit
@@ -155,6 +157,16 @@ class PolicyInputs(BaseModel):
     max_consecutive_losses: int | None = Field(default=5, ge=1)
 
 
+class ResearchInputs(BaseModel):
+    """Optional research evidence. Only validated evidence may move a decision."""
+
+    source: str = Field(default="research", max_length=64)
+    status: Literal["validated", "experimental"] = "experimental"
+    agrees_with_intent: bool = True
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    detail: str = Field(default="", max_length=512)
+
+
 class EvaluationRequest(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,48}$")
     division: MarketDivision = MarketDivision.DERIV
@@ -164,6 +176,7 @@ class EvaluationRequest(BaseModel):
     risk: RiskInputs
     policy: PolicyInputs = PolicyInputs()
     operator_command: DecisionCommand | None = None
+    research: ResearchInputs | None = None
 
 
 class EvaluationOut(BaseModel):
@@ -244,7 +257,7 @@ def execution_policy_snapshot() -> dict[str, object]:
         "mother_brain_routes_orders": False,
         "note": (
             "Live orders require LIVE_TRADING_ENABLED=true and an explicit per-trade acknowledgement. "
-            "Mother Brain decisions are advisory in Phase 1."
+            "Mother Brain decisions are advisory; no execution gateway exists yet."
         ),
     }
 
@@ -255,7 +268,7 @@ def system_health(db: DbSession) -> HealthOut:
     return HealthOut(
         status=_overall(components),
         version="0.2.0",
-        phase="phase-1-foundation",
+        phase="phase-3-quantum-research",
         environment=settings.environment,
         schema_revision=current_revision(),
         checked_at=datetime.now(UTC),
@@ -267,7 +280,7 @@ def system_health(db: DbSession) -> HealthOut:
 @router.get("/architecture", response_model=ArchitectureOut)
 def architecture(_: SystemReader) -> ArchitectureOut:
     return ArchitectureOut(
-        phase="phase-1-foundation",
+        phase="phase-3-quantum-research",
         pipeline=[stage.value for stage in PipelineStage],
         decision_commands=[command.value for command in DecisionCommand],
         risk_scopes=[scope.value for scope in RiskScope],
@@ -278,6 +291,8 @@ def architecture(_: SystemReader) -> ArchitectureOut:
             "Only the Deriv division has market data and execution adapters.",
             "Mother Brain decisions are advisory and are not routed to any broker.",
             "Six market divisions are declared boundaries without adapters.",
+            "Quantum results come from the local statevector simulator; no hardware provider is connected.",
+            "Research evidence is experimental until an independent re-run validates it.",
         ],
     )
 
@@ -400,6 +415,17 @@ def evaluate(
             demo_allowed=True,
         ),
         operator_command=body.operator_command,
+        research=(
+            ResearchEvidence(
+                source=body.research.source,
+                status=ResearchEvidenceStatus(body.research.status),
+                agrees_with_intent=body.research.agrees_with_intent,
+                confidence=body.research.confidence,
+                detail=body.research.detail,
+            )
+            if body.research is not None
+            else None
+        ),
     )
     decision = brain.decide(context)
 

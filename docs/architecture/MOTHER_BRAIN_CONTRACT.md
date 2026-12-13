@@ -10,8 +10,12 @@ orders.
 ## Pipeline
 
 ```
-DATA -> INTELLIGENCE -> STRATEGY -> HARD RISK -> EXECUTION
+DATA -> INTELLIGENCE -> STRATEGY -> [RESEARCH] -> HARD RISK -> EXECUTION
 ```
+
+The `RESEARCH` stage is optional and only appears when the caller supplies
+`ResearchEvidence`. It sits after `STRATEGY` and before `HARD RISK`, so research
+can never be evaluated after the risk authority.
 
 Each stage appends a `StageResult(stage, passed, detail)`. Evaluation stops at
 the first failing stage, so the response always explains the earliest blocker.
@@ -21,11 +25,28 @@ the first failing stage, so the response always explains the earliest blocker.
 | DATA | `DataQuality.usable` must be true |
 | INTELLIGENCE | `MarketIntelligence` present, `regime != "unknown"`, `confidence >= min_intelligence_confidence` |
 | STRATEGY | `StrategyIntent` present, direction `long`/`short`, size > 0, `confidence >= min_strategy_confidence` |
+| RESEARCH (optional) | Evidence is absent, experimental, or validated and agreeing |
 | HARD RISK | `RiskGuardian.evaluate()` returns `ALLOW` (any veto blocks; `REDUCE` stops at reduce) |
 | EXECUTION | `ExecutionPolicy.permits()` |
 
 Defaults: `min_intelligence_confidence = 0.55`, `min_strategy_confidence = 0.60`
 (`MotherBrainConfig`).
+
+## Research evidence
+
+`ResearchEvidence(source, status, agrees_with_intent, confidence, detail)`:
+
+| Status | Effect |
+| --- | --- |
+| `validated`, agrees | adds `confidence * 0.10` to the strategy confidence, capped at 1.0. It can satisfy the strategy gate; it can never satisfy the risk gate. |
+| `validated`, contradicts | forces `WAIT` with "Validated research evidence contradicts the strategy intent." |
+| `experimental` | recorded in the stage list with `boost=0`; no effect on the decision |
+
+Bounds are enforced in code: `MAX_EVIDENCE_BOOST = 0.10`, and
+`ResearchEvidence.__post_init__` rejects a confidence outside `[0, 1]`.
+`tests/test_mother_brain_research.py` asserts that evidence cannot override a
+risk veto, cannot permit execution without a gateway, and cannot lift a decision
+when it is experimental.
 
 ## Commands
 

@@ -44,6 +44,9 @@ The database schema is created or migrated when the API starts (Alembic). Postgr
 | `AUDIT_LOG_ENABLED` | Write audit events, default `true` |
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | SQLAlchemy pool sizing for PostgreSQL |
 | `ULTRON_MCP_URL`, `ULTRON_ENABLED`, `ULTRON_TOKEN` | 51Ultron automation contract; disabled and unused in Phase 1 |
+| `QISKIT_IBM_TOKEN`, `QISKIT_IBM_CHANNEL` | Optional IBM Quantum credentials for the `ibm.quantum` provider; unset means `unavailable` |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | Optional Braket credentials for `aws.braket`; unset means `unavailable` |
+| `DWAVE_API_TOKEN` | Optional D-Wave token for `dwave.annealer`; unset means `unavailable` |
 
 The web container exposes port `8080` on the host and proxies API requests internally. For a public deployment, place it behind HTTPS, restrict host access, use unique production secrets, and configure encrypted backups for both the database and `TOKEN_ENCRYPTION_KEY`.
 
@@ -64,6 +67,9 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - Seven market division contracts (Deriv, Forex, Crypto, Stocks, Commodities, Indices, Metals). Only Deriv has adapters; the other six report `unavailable` and never appear connected.
 - An independent Risk Guardian with veto power and a single advisory Mother Brain (`DATA -> INTELLIGENCE -> STRATEGY -> HARD RISK -> EXECUTION`). Neither routes orders in this phase.
 - A System status panel and `/api/system/*` endpoints that report component health, the schema revision, integration capability states and the execution policy.
+- A quantum research layer (`app/quantum/`) with an exact statevector simulator, VQC/QNN/QSVM models, QAOA and quantum-inspired optimisation, pattern discovery and a validation engine. Simulator and hardware are reported separately and every result is recorded with its provenance.
+- A research centre: seven declared labs (only Deriv has a symbol scope today), reproducible experiment specs, hypotheses with a `proposed`/`validated`/`rejected` lifecycle, and benchmark rows that compare quantum and classical solvers on the same problem.
+- A `ResearchPanel` in the dashboard that shows provider honesty, runtime verification status, lab scope and recorded benchmarks.
 
 The agent desk uses transparent statistical/rule-based playbooks in this release; it is not a general-purpose AI prediction system and cannot guarantee a profit target. Configure both a daily UTC settled-profit target and settled-loss stop in the dashboard. These controls use settled P/L from trades opened that UTC day. The target stops new demo entries when reached; it does not cause the system to increase risk to chase a target.
 
@@ -84,6 +90,9 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `POST /api/account`, `GET /api/account`, `DELETE /api/account`
 - `POST /api/trades`, `GET /api/trades`
 - `GET /api/agents/team`, `GET/PUT /api/agents/settings`, `POST /api/agents/scan`, `POST /api/agents/demo-cycle`, `GET /api/agents/runs`
+- `GET /api/quantum/providers`, `GET /api/quantum/health`, `GET /api/quantum/verification`, `GET /api/quantum/research-center` (`quantum.read`)
+- `POST /api/quantum/experiments`, `POST /api/quantum/experiments/{id}/run`, `POST /api/quantum/experiments/{id}/validate`, `POST /api/quantum/benchmarks`, `POST /api/quantum/patterns/discover`, `POST /api/quantum/hypotheses`, `POST /api/quantum/hypotheses/{id}/validate`, `POST /api/quantum/providers/{provider}/probe` (`quantum.operate`)
+- `GET /api/quantum/experiments`, `GET /api/quantum/benchmarks`, `GET /api/quantum/patterns`, `GET /api/quantum/hypotheses` (`quantum.read`)
 - `GET /api/healthz`
 - `GET /api/system/health` (public), `GET /api/system/architecture`, `GET /api/system/integrations` (`system.read`), `POST /api/system/integrations/{provider}/probe` (`system.operate`), `POST /api/system/mother-brain/evaluate` (`trade.read`), `GET /api/system/audit-events` (`audit.read`)
 
@@ -108,16 +117,26 @@ CI runs all of the above, then builds the Docker stack and asserts `/api/healthz
 - `docs/security/SECURITY_ARCHITECTURE.md`, `docs/security/THREAT_MODEL.md`
 - `docs/integrations/INTEGRATION_REGISTRY.md`, `docs/integrations/51ULTRON_MCP.md`
 - `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`
+- `docs/quantum/QUANTUM_ARCHITECTURE.md`, `QUANTUM_VERIFICATION.md`, `QUANTUM_BENCHMARKS.md`
+- `docs/research/RESEARCH_CENTER.md`
 - `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
 
-## Phase 1 status (honest summary)
+## Phase status (honest summary)
 
 Implemented and tested: security foundation, RBAC, audit, migrations, division
 contracts, Risk Guardian, advisory Mother Brain, integration registry, system API
-and the system status panel.
+and the system status panel; plus the Phase 3 quantum research layer, its
+migration, API, tests and the research panel.
 
 Implemented but not enforced: MFA (schema and helpers only).
 
 Not implemented: any broker other than Deriv, the execution gateway, background
-workers, strategy or bot runtimes, tick history storage, and the institutional
-frontend navigation.
+workers, strategy or bot runtimes, tick history storage, the institutional
+frontend navigation, and quantum hardware. Every hardware provider reports
+`unavailable` and `hardware` is `unknown`; all quantum results in this build come
+from a classical simulation of a quantum circuit.
+
+Quantum numbers, measured on this machine, are in
+`docs/quantum/QUANTUM_BENCHMARKS.md`. They show QAOA matching the classical
+optimum on small problems while being 500x to 1000x slower than exhaustive
+search. No quantum advantage is claimed.

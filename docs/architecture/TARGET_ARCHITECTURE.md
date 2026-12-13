@@ -34,6 +34,17 @@ engines that will live behind them.
    +----------v----------+  +--------v---------+
    | Market data adapters|  | Execution adapters|
    +---------------------+  +-------------------+
+
+   Research plane (Phase 3), feeds Mother Brain as bounded evidence:
+
+   +---------------------------------------------------------+
+   |  Quantum research layer (app/quantum)                   |
+   |  simulator | QML | QAOA | pattern discovery | research  |
+   |  provider registry: simulator and hardware never merged  |
+   +--------------------------+------------------------------+
+                              | ResearchEvidence (validated only)
+                              v
+                        Mother Brain RESEARCH stage
 ```
 
 ## Module map (as implemented)
@@ -50,6 +61,11 @@ engines that will live behind them.
 | Integration adapters | `app/integrations/` | One file per provider |
 | Security | `app/security/` | No business logic |
 | Control-plane API | `app/api/system.py` | Reads registries, never mutates providers |
+| Quantum contracts | `app/quantum/contracts.py` | Leaf module; no numpy, no providers |
+| Quantum simulator | `app/quantum/simulator.py` | Gate set only; exact amplitudes |
+| Quantum providers | `app/quantum/providers.py` | Simulator and hardware reported separately |
+| Quantum research engine | `app/quantum/research.py` | Reproducible runs; validation is a re-run |
+| Quantum research API | `app/api/quantum.py` | RBAC, persistence, audit; no execution path |
 
 Dependency direction is one-way: `api` -> `orchestration` -> `markets` ->
 `integrations` -> `health`/`enums`. `risk_guardian` sits beside `markets` and
@@ -65,6 +81,8 @@ Shared (reusable for every division):
 - `DataQuality`, `MarketDataFrame`, `AdapterHealth`, `CapabilityState`.
 - Risk Guardian limits and verdicts.
 - Integration registry and probe policy.
+- Quantum research layer: providers, simulator, QML, optimisation, pattern
+  discovery and the validation engine (`docs/quantum/QUANTUM_ARCHITECTURE.md`).
 
 Division-specific (must never leak across divisions):
 
@@ -82,7 +100,7 @@ with `DivisionContractError`.
 ## Control plane
 
 Implemented now: authentication, JWT sessions, RBAC (`admin`, `trader`,
-`viewer`, `risk_operator`), account isolation by `user_id`, configuration via
+`viewer`, `risk_operator`, `researcher`), account isolation by `user_id`, configuration via
 environment settings, audit logging, request rate limiting, security headers,
 `/api/system/health` component reporting, `/api/system/audit-events`.
 
@@ -111,3 +129,5 @@ same guards, and the guards should move into a shared module at that point.
 - No second database.
 - No dashboard rewrite.
 - No provider adapter that reports connected without a successful probe.
+- No quantum provider that reports hardware when it simulated the circuit.
+- No research result that reaches the risk gate.

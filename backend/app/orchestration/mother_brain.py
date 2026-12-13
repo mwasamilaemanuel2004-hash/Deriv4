@@ -17,7 +17,13 @@ for evaluation and tests.
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.enums import DecisionCommand, MarketDivision, PipelineStage, RiskVerdict
+from app.enums import (
+    DecisionCommand,
+    MarketDivision,
+    PipelineStage,
+    ResearchEvidenceStatus,
+    RiskVerdict,
+)
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 
@@ -55,6 +61,40 @@ class ExecutionPolicy:
 
 
 @dataclass(frozen=True)
+class ResearchEvidence:
+    """Research output offered to the brain.
+
+    Only ``validated`` evidence may move a decision, and the move is bounded:
+
+    * contradicting validated evidence can stop a trade (conservative);
+    * agreeing validated evidence adds at most :data:`MAX_EVIDENCE_BOOST` to the
+      strategy confidence, and only to satisfy the strategy gate.
+
+    Evidence can never touch the risk gate. The Risk Guardian is evaluated after
+    this stage and its veto is final.
+    """
+
+    source: str
+    status: ResearchEvidenceStatus
+    agrees_with_intent: bool
+    confidence: Decimal
+    detail: str = ""
+
+    def __post_init__(self) -> None:
+        if not Decimal("0") <= self.confidence <= Decimal("1"):
+            raise ValueError("research evidence confidence must be between 0 and 1")
+
+    @property
+    def boost(self) -> Decimal:
+        if self.status is not ResearchEvidenceStatus.VALIDATED or not self.agrees_with_intent:
+            return Decimal("0")
+        return (self.confidence * MAX_EVIDENCE_BOOST).quantize(Decimal("0.0001"))
+
+
+MAX_EVIDENCE_BOOST = Decimal("0.10")
+
+
+@dataclass(frozen=True)
 class BrainContext:
     symbol: str
     division: MarketDivision
@@ -64,6 +104,7 @@ class BrainContext:
     risk: RiskContext
     policy: ExecutionPolicy
     operator_command: DecisionCommand | None = None
+    research: ResearchEvidence | None = None
 
 
 @dataclass(frozen=True)
@@ -176,11 +217,16 @@ class MotherBrain:
             return self._decision(context, DecisionCommand.WAIT, "Intelligence gate not satisfied.", stages)
 
         intent = context.intent
+        evidence = context.research
+        boost = evidence.boost if evidence is not None else Decimal("0")
+        effective_confidence = (
+            min(Decimal("1"), intent.confidence + boost) if intent is not None else Decimal("0")
+        )
         intent_ok = (
             intent is not None
             and intent.direction in ("long", "short")
             and intent.size > 0
-            and intent.confidence >= self.config.min_strategy_confidence
+            and effective_confidence >= self.config.min_strategy_confidence
         )
         stages.append(
             StageResult(
@@ -193,6 +239,30 @@ class MotherBrain:
                 ),
             )
         )
+        if evidence is not None:
+            stages.append(
+                StageResult(
+                    stage=PipelineStage.RESEARCH,
+                    passed=(
+                        evidence.status is not ResearchEvidenceStatus.VALIDATED or evidence.agrees_with_intent
+                    ),
+                    detail=(
+                        f"source={evidence.source}, status={evidence.status.value}, "
+                        f"agrees={evidence.agrees_with_intent}, boost={boost}"
+                    ),
+                )
+            )
+        if (
+            evidence is not None
+            and evidence.status is ResearchEvidenceStatus.VALIDATED
+            and not evidence.agrees_with_intent
+        ):
+            return self._decision(
+                context,
+                DecisionCommand.WAIT,
+                "Validated research evidence contradicts the strategy intent.",
+                stages,
+            )
         if not intent_ok:
             return self._decision(context, DecisionCommand.WAIT, "Strategy gate not satisfied.", stages)
         assert intent is not None

@@ -1,7 +1,10 @@
 # Phase 2 to Phase 5 Roadmap
 
-Each phase must be shippable without reworking the Phase 1 contracts. A phase is
+Each phase must ship without reworking the contracts it inherits. A phase is
 complete only when its exit criteria are met and its tests pass in CI.
+
+Status: **Phase 1 delivered**, **Phase 3 delivered** (quantum research layer).
+Phase 2 and Phase 4 are next, in that order.
 
 ## Phase 2 — First real division and the execution gateway
 
@@ -12,18 +15,23 @@ Work:
 1. Pick one division with real API access (crypto is usually cheapest: Binance or
    OKX public market data, read-only keys for account data).
 2. Implement `MarketDataAdapter` with `discover()` and `fetch_ticks()`, honest
-   `DataQuality` and an integration adapter with a real `probe()`.
+   `DataQuality`, and an integration adapter with a real `probe()`.
 3. Add instrument synchronisation into `instruments` and cursor tracking into
    `market_data_cursors`.
 4. Add a shared provider connection pool and a short-lived cache; remove the
    per-request WebSocket opens for `/api/markets`.
-5. Implement the execution gateway: the only code allowed to submit orders.
-   It consumes `BrainDecision`, refuses `execution_permitted=false`, re-checks
+5. Implement the execution gateway: the only code allowed to submit orders. It
+   consumes `BrainDecision`, refuses `execution_permitted=false`, re-checks
    `LIVE_TRADING_ENABLED`, per-account acknowledgement and stake bounds, and
    writes `orders`, `executions`, `risk_assessments` and an audit event.
 6. Move the manual `POST /api/trades` guards into the gateway so there is one
    enforcement point.
 7. Add per-account live enablement and a two-step approval for live orders.
+8. Market behaviour profiles, regime detection, pattern records and market
+   memory (`market_behaviour_profiles`, `pattern_records`) so that
+   `MarketIntelligence` comes from real computation instead of the caller.
+9. Strategy registry: `strategy_definitions` + `strategy_versions`, immutable
+   versions, parameter schemas, `StrategyEngine` implementations per division.
 
 Exit criteria:
 
@@ -31,52 +39,87 @@ Exit criteria:
   provider in staging).
 - Gateway tests cover every refusal path, including a forged `BrainDecision`.
 - No order can be submitted without a persisted `risk_assessments` row.
-
-## Phase 3 — Intelligence layer (MBPI, regimes, patterns, memory)
-
-Goal: market behaviour understanding per division.
-
-Work:
-
-1. Market behaviour profiles stored in `market_behaviour_profiles`, versioned.
-2. Regime detection (trend/range/volatile/illiquid) feeding
-   `MarketIntelligence.regime`.
-3. Pattern records with outcome tracking in `pattern_records`.
-4. Market memory: rolling statistics per instrument, not raw ticks in Postgres.
-   Choose a time-series store or object storage for ticks.
-5. Strategy registry: `strategy_definitions` + `strategy_versions`, immutable
-   versions, parameter schemas, and `StrategyEngine` implementations per division.
-6. Backtests recorded in `backtest_records` with the exact data window and
-   version ids.
-
-Exit criteria:
-
 - Mother Brain consumes real intelligence instead of caller-supplied regime.
-- Every strategy version is reproducible from stored parameters and data window.
 - No fabricated metrics: an untested strategy is `EXPERIMENTAL`.
 
-## Phase 4 — Bots, portfolios and automation
+## Phase 3 — Quantum integration and research centre (delivered)
 
-Goal: controlled autonomy.
+Goal: a quantum research layer that improves research, not a claim of quantum
+advantage.
+
+Delivered:
+
+1. Exact statevector simulator with a validated gate set
+   (`app/quantum/simulator.py`).
+2. Provider registry that separates simulator from hardware and refuses to
+   report a connection it does not have (`app/quantum/providers.py`).
+3. Quantum machine learning: VQC, QNN, QSVM, with exact parameter-shift
+   gradients and classical baselines (`app/quantum/qml.py`).
+4. Optimisation: QAOA, quantum-inspired annealing, exhaustive reference and a
+   benchmark harness (`app/quantum/optimization.py`).
+5. Pattern discovery: kernel novelty, regime transitions, cross-series
+   alignment, with quantum and classical scores side by side
+   (`app/quantum/patterns.py`).
+6. Research engine: reproducible specs, independent validation, hypothesis
+   lifecycle (`app/quantum/research.py`).
+7. Persistence: migration `0003` adds `quantum_experiments`, `quantum_runs`,
+   `research_hypotheses`, `quantum_benchmarks`, `pattern_discoveries`.
+8. API `/api/quantum/*` with `quantum.read` / `quantum.operate` and a
+   `researcher` role; every mutating call is audited.
+9. Mother Brain `RESEARCH` stage with bounded evidence
+   (`docs/architecture/MOTHER_BRAIN_CONTRACT.md`).
+10. Frontend `ResearchPanel` with honest loading, empty, restricted and error
+    states.
+
+Exit criteria, all met:
+
+- Quantum layer implemented and covered by the quantum test modules.
+- Classical and quantum engines communicate through the research engine and the
+  benchmark harness.
+- Deriv Pattern Lab integrated (declared scope; runs need a real series).
+- Experiments are reproducible from a spec fingerprint and seed.
+- Benchmark comparisons documented with measured numbers
+  (`docs/quantum/QUANTUM_BENCHMARKS.md`).
+- Research outputs pass independent validation before reaching Mother Brain.
+- No fake hardware, fake results or fake performance claims: `hardware` is
+  `unknown` everywhere.
+
+Known gaps, carried into the debt register: no hardware provider, no volume data
+for liquidity questions, no scheduler that feeds a lab automatically.
+
+## Phase 4 — Institutional validation
+
+Goal: prove the whole system is correct, stable, secure and measurably
+performant before live deployment.
 
 Work:
 
-1. Bot registry in `bots` with per-bot risk limits and schedules.
-2. A single background worker with `automation_jobs` (idempotency keys, retries,
-   dead-letter handling, UTC timestamps).
-3. Portfolio snapshots and exposure aggregation into `portfolio_snapshots`.
-4. Correlation-aware limits using real positions.
-5. 51Ultron MCP enablement per `docs/integrations/51ULTRON_MCP.md` (allow-listed
-   jobs, dry-run first, no order submission).
-6. Redis-backed rate limiting if more than one API replica is deployed.
+1. Replay validation: run the full pipeline against recorded market sessions and
+   compare decisions with expectations.
+2. Risk validation: adversarial scenarios (gap risk, stale data, duplicate
+   signals, correlated exposure) with recorded outcomes.
+3. Quantum validation at a useful scale: 10 to 20 qubit circuits on the
+   simulator, a hardware provider if credentials exist, and a documented
+   quantum-versus-classical comparison per problem family.
+4. Research promotion rules: which validated hypotheses may influence Mother
+   Brain, with an expiry when market behaviour changes.
+5. Load testing against recorded p95 budgets; failure injection for the database
+   and provider connections.
+6. Security validation: dependency audit, secret handling review, RBAC matrix
+   test, audit-trail completeness.
+7. Data quality gates: freshness, gaps, outliers, with a recorded quality report
+   per division.
+8. Reconciliation drills: settlement polling against `executions` and
+   `positions`.
 
 Exit criteria:
 
-- A bot can be paused and resumed, and a paused bot blocks at Risk Guardian.
-- A job that fails twice is visible in the API and in the audit trail.
-- No automation can place a live order.
+- Every division reports a measured quality and latency report.
+- Every risk scenario has a recorded, reviewed outcome.
+- Quantum claims are limited to what the benchmarks show.
+- No unresolved high security finding.
 
-## Phase 5 — Institutional hardening and scale
+## Phase 5 — Live deployment and scale
 
 Goal: production readiness for multiple divisions and real capital.
 
@@ -87,11 +130,16 @@ Work:
 3. Per-account and per-bot live enablement with two-person approval.
 4. Non-root containers, TLS termination, secrets from a manager or KMS.
 5. Python lockfile, SBOM, signed images.
-6. Load testing with recorded p95 budgets; autoscaling only when measured.
-7. Reconciliation: settlement polling into `executions` and `positions`.
-8. Model monitoring and drift detection in `model_versions`.
-9. Disaster recovery drills with recorded RTO/RPO.
-10. Frontend router and the full institutional navigation (Home, Markets,
+6. Bot registry and one background worker with `automation_jobs`
+   (idempotency keys, retries, dead-letter handling, UTC timestamps).
+7. Portfolio snapshots and correlation-aware limits from real positions.
+8. 51Ultron MCP enablement per `docs/integrations/51ULTRON_MCP.md`
+   (allow-listed jobs, dry-run first, no order submission).
+9. Redis-backed rate limiting if more than one API replica is deployed.
+10. Model monitoring and drift detection in `model_versions`; scheduled re-runs
+    of research experiments when behaviour changes.
+11. Disaster recovery drills with recorded RTO/RPO.
+12. Frontend router and the full institutional navigation (Home, Markets,
     Portfolio, Bots, Settings, Mother Brain, Market Intelligence, Strategies,
     Risk Center, Execution, Research Lab, Intelligence Journal, System
     Operations, Security).
@@ -101,12 +149,14 @@ Exit criteria:
 - Two independent reviewers sign off the live-trading path.
 - A restore drill meets the documented RTO.
 - Security review closes every high finding in `THREAT_MODEL.md`.
+- No automation can place a live order.
 
 ## Standing rules for every phase
 
 1. Preserve working behaviour; no duplicate engines, APIs, databases or
    dashboards.
-2. No fabricated data, balances, trades or connection states.
+2. No fabricated data, balances, trades, connection states or research results.
 3. Live trading stays disabled by default.
 4. Every architectural change ships with tests and documentation.
 5. Nothing is labelled VERIFIED without exercising the real provider.
+6. Simulator results are never presented as hardware results.
