@@ -87,6 +87,58 @@
 - Division readiness reports `no_adapter` for the six divisions without an
   adapter, and never reports a fabricated connection.
 
+## What the Phase 5 tests prove
+
+### Worker priority, leases and retention
+
+- Lower priority numbers are claimed first, including end-to-end through
+  `run_until_idle` (`tests/test_worker_priority.py`).
+- A claim records `claimed_by` and `lease_expires_at`; an expired lease fails the
+  orphaned run, re-arms the job and leaves a live lease untouched.
+- `prune_history` deletes only finished runs older than the window and never
+  touches a running row.
+
+### Research director
+
+- A division with no adapter produces no task; Deriv produces one task per
+  symbol that has never been ingested.
+- A fresh dataset removes the gap and queues an evaluation; a dataset older than
+  the window becomes `data.stale`.
+- An unknown strategy key queues nothing.
+- `dispatch` is idempotent: a second survey re-uses the same jobs and tasks.
+
+### Champion / challenger
+
+- `status` is `validated` if and only if every gate passed, and the gate names are
+  stable.
+- A rejected evaluation is never promoted; a validated one becomes a champion
+  with `live_eligible: false`.
+- A challenger that does not beat the incumbent by the margin is refused and the
+  incumbent keeps the title; a better challenger replaces it in place, with one
+  row per division/symbol.
+
+### Drift
+
+- A missing baseline is `insufficient`; a negative recent window against a
+  positive baseline is `degrading`.
+- A `degrading` observation opens exactly one incident across repeated runs; a
+  `stable` observation opens none.
+
+### Governance and execution modes
+
+- Raising the same incident key twice keeps one row; a resolved incident reopens
+  on recurrence and keeps the previous observation in `detail.history`.
+- The emergency stop sets the flag, records the actor and opens a critical
+  incident; flags are upserted.
+- `research` and `backtest` never route orders; `paper` and `sandbox` need risk
+  approval and an unexpired authorization; `live` needs the configuration flag,
+  risk approval, an authorization and a clear emergency stop.
+- Expired and revoked authorizations stop execution; a zero size is refused.
+- `set_mode(live)` is refused by default and every decision, allowed or refused,
+  is recorded.
+- The APIs enforce `intelligence.read/operate`, `governance.read/operate` and
+  `admin.users` for authorization grants.
+
 ## Test environment
 
 `backend/tests/support.py` is imported before any `app.*` module. It:
@@ -190,6 +242,12 @@ cd frontend && npm run lint && npm run build && npm test
   access and a token. They are covered by unit tests for the failure path only.
 - No coverage threshold is enforced yet. The suite is broad but coverage is not
   measured in CI.
+- The champion/drift tests use a deterministic synthetic series to exercise the
+  gate arithmetic. They do not prove profitability on a real market, and they are
+  not a substitute for the Deriv-backed lab, which stays `skipped` when the feed
+  is unreachable.
+- No test drives a second worker process against the same database. Lease
+  recovery is tested by constructing the orphaned row, not by killing a worker.
 
 ## Policy
 

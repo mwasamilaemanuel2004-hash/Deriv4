@@ -7,6 +7,7 @@ import {
   api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
   type User,
 } from "./api";
+import { IntelligencePanel } from "./IntelligencePanel";
 import { OperationsPanel } from "./OperationsPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { SystemPanel } from "./SystemPanel";
@@ -409,6 +410,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ResearchPanel />
         <ValidationPanel />
         <OperationsPanel />
+        <IntelligencePanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>

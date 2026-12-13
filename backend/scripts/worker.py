@@ -53,6 +53,20 @@ def seed_validation_jobs() -> list[str]:
                 cadence_minutes=1440,
             ),
             runtime.enqueue(session, name="ops-daily-report", kind="ops.report", cadence_minutes=1440),
+            runtime.enqueue(
+                session,
+                name="intelligence-director",
+                kind="intelligence.director",
+                cadence_minutes=60,
+                priority=5,
+            ),
+            runtime.enqueue(
+                session,
+                name="ops-health",
+                kind="ops.health",
+                cadence_minutes=15,
+                priority=5,
+            ),
         ]
     return [row.name for row in rows]
 

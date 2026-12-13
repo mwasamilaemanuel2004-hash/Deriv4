@@ -215,6 +215,9 @@ class AutomationJob(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    priority: Mapped[int] = mapped_column(Integer, default=100, index=True)
+    claimed_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
@@ -719,3 +722,170 @@ class ValidationRun(Base):
     triggered_by: Mapped[str | None] = mapped_column(String(96), nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Phase 5: autonomous operations, research intelligence and governance.
+# ---------------------------------------------------------------------------
+
+
+class ResearchTask(Base):
+    """A unit of work the director decided the platform needs.
+
+    The key is deterministic so a repeated survey re-arms the same task instead
+    of multiplying it.
+    """
+
+    __tablename__ = "research_tasks"
+    __table_args__ = (
+        UniqueConstraint("key", name="uq_research_tasks_key"),
+        Index("ix_research_tasks_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(160))
+    kind: Mapped[str] = mapped_column(String(48), index=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), default="")
+    strategy: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="proposed")
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    reason: Mapped[str] = mapped_column(String(256), default="")
+    job_name: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StrategyEvaluation(Base):
+    """Recorded evidence for one strategy on one dataset version."""
+
+    __tablename__ = "strategy_evaluations"
+    __table_args__ = (
+        Index("ix_strategy_evaluations_key_created", "strategy_key", "created_at"),
+        Index("ix_strategy_evaluations_division_symbol", "division", "symbol"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    strategy_key: Mapped[str] = mapped_column(String(64), index=True)
+    fingerprint: Mapped[str] = mapped_column(String(32))
+    division: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(48))
+    dataset_version: Mapped[int] = mapped_column(Integer, default=0)
+    dataset_hash: Mapped[str] = mapped_column(String(64), default="")
+    sample_size: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="rejected")
+    in_sample_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    out_of_sample_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    walk_forward_positive: Mapped[float | None] = mapped_column(Float, nullable=True)
+    trades: Mapped[int] = mapped_column(Integer, default=0)
+    gates: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    reasons: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StrategyChampion(Base):
+    """The strategy currently trusted for a division/symbol pair.
+
+    A champion is a research designation. It is not a live authorization.
+    """
+
+    __tablename__ = "strategy_champions"
+    __table_args__ = (
+        UniqueConstraint("division", "symbol", name="uq_strategy_champions_scope"),
+        Index("ix_strategy_champions_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(48))
+    strategy_key: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(String(32))
+    evaluation_id: Mapped[int] = mapped_column(ForeignKey("strategy_evaluations.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(16), default="champion")
+    out_of_sample_return: Mapped[float | None] = mapped_column(Float, nullable=True)
+    promoted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    promoted_by: Mapped[str] = mapped_column(String(64), default="intelligence.champion")
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DriftObservation(Base):
+    """Champion performance versus its own validated baseline."""
+
+    __tablename__ = "drift_observations"
+    __table_args__ = (Index("ix_drift_observations_scope_created", "division", "symbol", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(48))
+    strategy_key: Mapped[str] = mapped_column(String(64))
+    metric: Mapped[str] = mapped_column(String(32), default="return")
+    baseline: Mapped[float | None] = mapped_column(Float, nullable=True)
+    observed: Mapped[float | None] = mapped_column(Float, nullable=True)
+    delta: Mapped[float | None] = mapped_column(Float, nullable=True)
+    threshold: Mapped[float] = mapped_column(Float, default=0.5)
+    verdict: Mapped[str] = mapped_column(String(16), default="insufficient")
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Incident(Base):
+    __tablename__ = "incidents"
+    __table_args__ = (
+        UniqueConstraint("key", name="uq_incidents_key"),
+        Index("ix_incidents_status_opened", "status", "opened_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(160))
+    source: Mapped[str] = mapped_column(String(48))
+    severity: Mapped[str] = mapped_column(String(16), default="warning")
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    title: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[str | None] = mapped_column(String(96), nullable=True)
+
+
+class ExecutionAuthorization(Base):
+    """An explicit, expiring grant for an execution mode."""
+
+    __tablename__ = "execution_authorizations"
+    __table_args__ = (Index("ix_execution_authorizations_mode_expires", "mode", "expires_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    scope: Mapped[str] = mapped_column(String(96), default="global")
+    granted_by: Mapped[str] = mapped_column(String(96))
+    reason: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ExecutionModeEvent(Base):
+    __tablename__ = "execution_mode_events"
+    __table_args__ = (Index("ix_execution_mode_events_created", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    mode: Mapped[str] = mapped_column(String(16))
+    previous_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    actor: Mapped[str] = mapped_column(String(96))
+    allowed: Mapped[bool] = mapped_column(Boolean, default=False)
+    reason: Mapped[str] = mapped_column(String(256), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SystemFlag(Base):
+    """Small keyed switches (emergency stop, maintenance) with an audit trail."""
+
+    __tablename__ = "system_flags"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(48), unique=True, index=True)
+    value: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_by: Mapped[str] = mapped_column(String(96), default="system")

@@ -149,13 +149,25 @@ jobs:
               '"/api/validation/runs"',
               '"/api/validation/runs/{run_id}"',
               '"/api/validation/jobs/{name}/cancel"',
+              '"/api/intelligence/summary"',
+              '"/api/intelligence/tasks"',
+              '"/api/intelligence/evaluations"',
+              '"/api/intelligence/champions"',
+              '"/api/intelligence/drift"',
+              '"/api/intelligence/survey"',
+              '"/api/intelligence/evaluate"',
+              '"/api/governance/state"',
+              '"/api/governance/incidents"',
+              '"/api/governance/emergency-stop"',
+              '"/api/governance/mode"',
+              '"/api/governance/authorizations"',
           ):
               if route not in schema:
                   raise SystemExit(f"{route} is missing from the OpenAPI schema")
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0005":
+          if health["schema_revision"] != "0006":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")
@@ -170,7 +182,9 @@ jobs:
           python - <<'PY'
           import subprocess
 
-          sql = "select kind, status, passed, failed from validation_runs order by id desc limit 5;"
+          sql = (
+              "select kind, status, passed, failed from validation_runs order by id desc limit 5;"
+          )
           out = subprocess.run(
               ["docker", "compose", "exec", "-T", "db", "psql", "-U", "deriv", "-d", "deriv", "-tAc", sql],
               capture_output=True,
@@ -181,6 +195,12 @@ jobs:
           if not out:
               raise SystemExit("the worker recorded no validation run")
           PY
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from research_tasks;" | grep -qv '^0$' \
+            || { echo "the director recorded no research task" >&2; exit 1; }
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from system_health_snapshots where component = 'operations';" | grep -qv '^0$' \
+            || { echo "the health job recorded no snapshot" >&2; exit 1; }
           docker compose exec -T db psql -U deriv -d deriv -tAc \
             "select count(*) from worker_heartbeats where status <> 'absent';" | grep -qv '^0$' \
             || { echo "worker heartbeat missing" >&2; exit 1; }

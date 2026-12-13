@@ -15,6 +15,10 @@ never runs a job inline; it writes a row and returns.
 | `validation.security` | 11 security checks | Nothing external (2 checks stay `unverified`) |
 | `research.quantum_scaling` | MaxCut at several sizes, classical vs simulator | Nothing external |
 | `ops.report` | Worker, queue, division and dataset snapshot | Nothing external |
+| `intelligence.director` | Surveys every division and queues data gaps, evaluations and drift checks | Nothing external (it reads readiness and datasets) |
+| `intelligence.champion` | Champion/challenger evaluation of one strategy on one symbol | A verified dataset version |
+| `intelligence.drift` | Compares a champion's recent window with its baseline | A champion and a dataset version |
+| `ops.health` | One health snapshot per division and the worker, stored in `system_health_snapshots` | Nothing external |
 
 ## Running it
 
@@ -68,6 +72,19 @@ pending ──claim──▶ running ──ok────▶ succeeded ──cad
   `error`. Errors are stored after `app.security.redaction.redact`, so a provider
   message cannot leak a credential into the database or the UI.
 
+## Priority, leases and retention
+
+- Each job carries a `priority` (lower number runs first; default 50). The
+  director runs at 5, data gaps at 10, evaluations at 40, so a health check or a
+  gap backfill never waits behind a long research run.
+- A claim takes a lease (`claimed_by`, `lease_expires_at`, default 300 s).
+  `recover_expired_leases` fails the orphaned run with
+  `"lease expired before the run finished"` and re-arms the job, so a crashed
+  worker cannot leave a job claimed forever.
+- `prune_history` deletes finished `job_runs` older than `retention_days`
+  (default 30). Running rows and job definitions are never pruned, so the
+  queue cannot grow without bound.
+
 ## Heartbeat and health
 
 The worker writes a `worker_heartbeats` row each pass with `status`, `age`,
@@ -113,4 +130,11 @@ curl -X POST /api/validation/jobs/validation-security/cancel \
 ```
 
 Scale-out is a single active worker today: claims are serialized by row locks,
-which is safe but not parallel. See `docs/architecture/TECHNICAL_DEBT.md`.
+which is safe but not parallel. A second worker is safe (leases and conditional
+claims prevent double execution) but adds no throughput, because the loop
+processes one job at a time. See `docs/architecture/TECHNICAL_DEBT.md`.
+
+The worker still never submits an order. `intelligence.*` jobs read data and
+write research records; the execution gate in `app/execution/modes.py` is the
+only path to a broker and it refuses live mode while
+`LIVE_TRADING_ENABLED=false`.

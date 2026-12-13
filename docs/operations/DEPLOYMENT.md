@@ -41,7 +41,7 @@ docker compose ps
 The stack has three services: `db`, `api` and `worker`. The API runs migrations
 and seeds roles on startup; the worker waits for the API's healthcheck and then
 runs `python scripts/worker.py --loop --seed --interval 30`. First boot logs
-`Running upgrade -> 0001` … `0004 -> 0005`. A pre-existing database without an
+`Running upgrade -> 0001` … `0005 -> 0006`. A pre-existing database without an
 `alembic_version` row is stamped at `0001` first (`adopted_existing_schema`), then
 upgraded in place.
 
@@ -59,7 +59,7 @@ curl -fsS http://127.0.0.1:8080/api/system/health | python -m json.tool
 
 Expect:
 
-- `schema_revision: "0005"`.
+- `schema_revision: "0006"`.
 - `execution.live_trading_enabled: false`.
 - `execution.mother_brain_routes_orders: false`.
 - `components[].database.status: "ok"`.

@@ -3,8 +3,12 @@
 Each phase must ship without reworking the contracts it inherits. A phase is
 complete only when its exit criteria are met and its tests pass in CI.
 
-Status: **Phase 1 delivered**, **Phase 3 delivered** (quantum research layer).
-Phase 2 and Phase 4 are next, in that order.
+Status: **Phase 1 delivered**, **Phase 3 delivered** (quantum research layer),
+**Phase 4 delivered** (research, validation and controlled operationalization),
+**Phase 5 delivered** (background intelligence, governance and execution modes —
+see `docs/architecture/AUTONOMOUS_OPERATIONS.md`). Phase 2 (a second real
+division and the execution gateway) remains open and is the prerequisite for any
+live path.
 
 ## Phase 2 — First real division and the execution gateway
 
@@ -154,13 +158,26 @@ Work:
 8. 51Ultron MCP enablement per `docs/integrations/51ULTRON_MCP.md`
    (allow-listed jobs, dry-run first, no order submission).
 9. Redis-backed rate limiting if more than one API replica is deployed.
-10. Model monitoring and drift detection in `model_versions`; scheduled re-runs
-    of research experiments when behaviour changes.
+10. Parameter search and a model registry: tie a champion to the fitted artefact
+    in `model_versions`, with the same leakage controls the champion gates use.
 11. Disaster recovery drills with recorded RTO/RPO.
 12. Frontend router and the full institutional navigation (Home, Markets,
     Portfolio, Bots, Settings, Mother Brain, Market Intelligence, Strategies,
     Risk Center, Execution, Research Lab, Intelligence Journal, System
     Operations, Security).
+
+Phase 5 delivered (recorded here so later phases inherit the contracts):
+
+- Background worker with priority, leases and retention
+- Research director that queues only justified work
+- Champion/challenger promotion behind six evidence gates
+- Drift monitoring that opens incidents instead of demoting silently
+- Incidents, flags, emergency stop, time-boxed authorizations
+- Execution modes with live locked by configuration, authorization and risk
+- Governance and intelligence APIs with role-based permissions
+
+Still absent, and named as debt rather than faked: parameter learning, alert
+delivery, per-strategy drift thresholds, agent-to-agent coordination.
 
 Exit criteria:
 

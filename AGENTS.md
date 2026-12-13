@@ -3,8 +3,10 @@
 Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE).
 Phase 1 delivered the institutional foundation, Phase 2 the classical AI layer,
 Phase 3 the quantum research layer, Phase 4 the research lab and validation
-layer, and Phase 4C/4D the background worker, dataset versioning, institutional
-validation suite and the validation centre.
+layer, Phase 4C/4D the background worker, dataset versioning, institutional
+validation suite and the validation centre, and Phase 5 the autonomous background
+layer (research director, champion/challenger, drift, governance and execution
+modes).
 
 ## Layout
 
@@ -34,12 +36,18 @@ validation suite and the validation centre.
 - `backend/app/security/redaction.py` — shared credential redactor.
 - `backend/app/markets/readiness.py` — division readiness from evidence.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
+- `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch),
+  `champion.py` (six evidence gates, promotion), `drift.py` (champion monitoring).
+- `backend/app/governance/` — `incidents.py`: incidents, `system_flags`,
+  emergency stop. `backend/app/execution/modes.py` is the only execution gate.
+- `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
-  `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`).
+  `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
+  `0006_autonomous_operations`).
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
 - `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
   `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),
-  `OperationsPanel.tsx` (Phase 4C/4D).
+  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5).
 - `docs/` — architecture, security, integrations, operations, testing, roadmap,
   `quantum/` and `research/`.
 
@@ -113,7 +121,7 @@ docker compose build && docker compose up -d
   hardware.
 - Migration `0004` only adds indexes. If you add tables, update
   `tests/test_migrations.py` sets and bump the schema revision assertion in
-  `tests/test_api_system.py` and `.github/workflows/ci.yml` (currently `0005`).
+  `tests/test_api_system.py` and `.github/workflows/ci.yml` (currently `0006`).
 - The worker is the only place scheduled work executes. API routes enqueue;
   they never run a job inline. Do not add an execution adapter import to
   `app/workers/handlers.py` or to anything under `app/validation/`.
@@ -122,6 +130,19 @@ docker compose build && docker compose up -d
   cadence after its first run; the regression test is
   `test_scheduled_job_runs_again_on_its_next_cadence`.
 - Job errors are redacted before storage. Keep `redact()` in `_finish`.
+- Execution modes: `research` is the default and the only safe default. Live
+  routing needs `LIVE_TRADING_ENABLED=true` **and** an unexpired
+  `execution_authorizations` row **and** `risk_approved` **and** a clear
+  emergency stop. Never weaken one of those four checks to make a test pass; the
+  regression tests are in `tests/test_execution_modes.py`.
+- A champion is a research designation. `promote_if_eligible` must never write an
+  authorization, a mode or an order, and every API response keeps
+  `live_eligible: false`.
+- The director queues work; it never runs it. New intents must be justified by a
+  recorded fact (readiness, dataset age, champion presence), and a division with
+  no adapter must produce no task.
+- Incidents are keyed and idempotent: raising the same key updates the open row
+  and keeps the last five observations in `detail.history`.
 - Validation statuses are earned: `passed` means exercised, `blocked` means the
   component does not exist, `unverified` means the tool is missing. Never fold
   blocked or unverified into passed to make a suite green.

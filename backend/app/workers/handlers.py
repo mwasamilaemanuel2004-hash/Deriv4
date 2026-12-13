@@ -9,13 +9,31 @@ from __future__ import annotations
 
 import tracemalloc
 from datetime import UTC, datetime
+from typing import cast
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.data import datasets
+from app.execution import modes as execution_modes
+from app.governance.incidents import (
+    emergency_stop_active,
+    incident_summary,
+    open_incidents,
+    raise_incident,
+)
+from app.intelligence.champion import evaluate_candidate, promote_if_eligible, record_evaluation
+from app.intelligence.director import ResearchDirector
+from app.intelligence.drift import evaluate_drift, observe_drift
 from app.markets.readiness import readiness_summary
-from app.models import AutomationJob, QuantumBenchmark, ValidationRun
+from app.models import (
+    AutomationJob,
+    QuantumBenchmark,
+    ResearchTask,
+    StrategyChampion,
+    SystemHealthSnapshot,
+    ValidationRun,
+)
 from app.quantum.optimization import Graph, benchmark_maxcut
 from app.quantum.providers import quantum_registry
 from app.research import strategies
@@ -35,6 +53,19 @@ def _int(value: object, default: int) -> int:
         return int(str(value))
     except (TypeError, ValueError):
         return default
+
+
+MAX_EVALUATION_BARS = 1500
+
+
+def _complete_task(session: Session, job_name: str, status: str, detail: dict[str, object]) -> None:
+    task = session.scalar(select(ResearchTask).where(ResearchTask.key == job_name))
+    if task is None:
+        return
+    task.status = status
+    task.updated_at = _now()
+    task.payload = {**task.payload, "last_result": detail}
+    session.commit()
 
 
 def _validation_run(
@@ -372,6 +403,157 @@ class OperationsReportHandler:
         return HandlerResult(status="succeeded", detail={"validation_run": run.id})
 
 
+class DirectorHandler:
+    """Ask the research director what the platform is missing, then queue it."""
+
+    kind = "intelligence.director"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        director = ResearchDirector()
+        tasks = director.dispatch(session, _now())
+        return HandlerResult(
+            status="succeeded",
+            detail={
+                "tasks": len(tasks),
+                "kinds": {task.kind: sum(1 for other in tasks if other.kind == task.kind) for task in tasks},
+                "keys": [task.key for task in tasks][:20],
+            },
+        )
+
+
+class ChampionHandler:
+    """Evaluate one strategy on the latest dataset and promote it only on evidence."""
+
+    kind = "intelligence.champion"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        division = str(payload.get("division", ""))
+        symbol = str(payload.get("symbol", ""))
+        strategy_key = str(payload.get("strategy", ""))
+        if not division or not symbol or not strategy_key:
+            return HandlerResult(
+                status="skipped", detail={"reason": "payload needs division, symbol and strategy"}
+            )
+        row = datasets.latest_version(session, division, symbol)
+        if row is None:
+            _complete_task(session, job.name, "skipped", {"reason": "no dataset"})
+            return HandlerResult(
+                status="skipped", detail={"reason": f"no dataset version for {division}/{symbol}"}
+            )
+        series = datasets.version_series(row)
+        if len(series) > MAX_EVALUATION_BARS:
+            series = series.slice(len(series) - MAX_EVALUATION_BARS)
+        spec = strategies.build_spec(strategy_key)
+        evaluation = evaluate_candidate(
+            series, spec, dataset_hash=row.content_hash, dataset_version=row.version
+        )
+        stored = record_evaluation(
+            session,
+            evaluation,
+            division=division,
+            symbol=symbol,
+            dataset_version=row.version,
+            dataset_hash=row.content_hash,
+            evidence={"source": series.source, "bars_used": len(series)},
+        )
+        promotion = promote_if_eligible(session, stored)
+        detail = {
+            "evaluation_id": stored.id,
+            "status": evaluation.status,
+            "failed_gates": evaluation.failed_gates(),
+            "out_of_sample_return": evaluation.out_of_sample_return,
+            "promotion": promotion,
+        }
+        _complete_task(session, job.name, "done" if evaluation.passed else "done", detail)
+        return HandlerResult(status="succeeded", detail=detail)
+
+
+class DriftHandler:
+    """Compare the champion's recent behaviour with the evidence that promoted it."""
+
+    kind = "intelligence.drift"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        division = str(payload.get("division", ""))
+        symbol = str(payload.get("symbol", ""))
+        strategy_key = str(payload.get("strategy", ""))
+        champion = session.scalar(
+            select(StrategyChampion).where(
+                StrategyChampion.division == division,
+                StrategyChampion.symbol == symbol,
+                StrategyChampion.superseded_at.is_(None),
+            )
+        )
+        if champion is None:
+            return HandlerResult(status="skipped", detail={"reason": "no champion to monitor"})
+        row = datasets.latest_version(session, division, symbol)
+        if row is None:
+            return HandlerResult(status="skipped", detail={"reason": "no dataset version"})
+        series = datasets.version_series(row)
+        spec = strategies.build_spec(strategy_key or champion.strategy_key)
+        result = evaluate_drift(series, spec, baseline=champion.out_of_sample_return)
+        observation = observe_drift(
+            session,
+            division=division,
+            symbol=symbol,
+            strategy_key=champion.strategy_key,
+            result=result,
+            now=_now(),
+        )
+        detail = {"observation_id": observation.id, **result.as_dict()}
+        _complete_task(session, job.name, "done", detail)
+        return HandlerResult(status="succeeded", detail=detail)
+
+
+class OpsHealthHandler:
+    """Record an operations snapshot and open incidents from real observations."""
+
+    kind = "ops.health"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        from app.workers.runtime import WorkerConfig
+
+        config = WorkerConfig(worker_id=str(payload.get("worker_id", "worker-1")))
+        now = _now()
+        health = worker_health(session, config, now)
+        queue = queue_snapshot(session, now)
+        incidents = incident_summary(session)
+        mode = execution_modes.current_mode(session)
+        divisions = readiness_summary(session, now=now)["by_status"]
+        status = "ok"
+        if health["state"] in ("stale", "absent"):
+            status = "degraded"
+            raise_incident(
+                session,
+                key="worker:heartbeat",
+                source="ops.health",
+                severity="critical",
+                title="Worker heartbeat is stale or absent",
+                detail={"worker": health},
+                now=now,
+            )
+        elif int(cast(dict[str, int], incidents["open_by_severity"]).get("critical", 0)) > 0:
+            status = "degraded"
+
+        detail = {
+            "worker": health,
+            "queue": queue,
+            "incidents": incidents,
+            "execution_mode": mode.value,
+            "emergency_stop": emergency_stop_active(session),
+            "divisions": divisions,
+            "open_incidents": len(open_incidents(session)),
+        }
+        session.add(
+            SystemHealthSnapshot(component="operations", status=status, detail=detail, created_at=now)
+        )
+        session.commit()
+        _complete_task(session, job.name, "done", {"status": status})
+        return HandlerResult(
+            status="succeeded", detail={"status": status, "open_incidents": detail["open_incidents"]}
+        )
+
+
 def default_handlers() -> list[JobHandler]:
     return [
         ResearchLabHandler(),
@@ -382,6 +564,10 @@ def default_handlers() -> list[JobHandler]:
         SecurityCheckHandler(),
         QuantumScalingHandler(),
         OperationsReportHandler(),
+        DirectorHandler(),
+        ChampionHandler(),
+        DriftHandler(),
+        OpsHealthHandler(),
     ]
 
 

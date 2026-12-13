@@ -398,3 +398,86 @@ export const cancelValidationJob = (name: string) =>
   api<{ job: string; status: string; note: string }>(`/validation/jobs/${encodeURIComponent(name)}/cancel`, {
     method: "POST",
   });
+
+export interface ResearchTaskSummary {
+  key: string;
+  kind: string;
+  division: string;
+  symbol: string;
+  strategy: string;
+  status: string;
+  priority: number;
+  reason: string;
+  updated_at: string;
+}
+
+export interface ChampionSummary {
+  id: number;
+  division: string;
+  symbol: string;
+  strategy_key: string;
+  status: string;
+  out_of_sample_return: number | null;
+  promoted_at: string;
+  live_eligible: false;
+}
+
+export interface DriftSummary {
+  division: string;
+  symbol: string;
+  strategy_key: string;
+  baseline: number | null;
+  observed: number | null;
+  verdict: string;
+  created_at: string;
+}
+
+export interface IntelligenceSummary {
+  as_of: string;
+  tasks: {
+    total: number;
+    by_status: Record<string, number>;
+    by_kind: Record<string, number>;
+    open: ResearchTaskSummary[];
+  };
+  champions: ChampionSummary[];
+  drift: DriftSummary[];
+  live_eligible_champions: 0;
+  note: string;
+}
+
+export interface GovernanceState {
+  as_of: string;
+  execution_mode: "research" | "backtest" | "paper" | "sandbox" | "live";
+  live_trading_enabled: boolean;
+  emergency_stop: boolean;
+  incidents: {
+    total: number;
+    by_status: Record<string, number>;
+    open_by_severity: Record<string, number>;
+    open: Array<{
+      id: number;
+      key: string;
+      source: string;
+      severity: string;
+      status: string;
+      title: string;
+      opened_at: string;
+    }>;
+  };
+  mode_events: Array<{
+    id: number;
+    mode: string;
+    previous_mode: string | null;
+    actor: string;
+    allowed: boolean;
+    reason: string;
+    created_at: string;
+  }>;
+  note: string;
+}
+
+export const getIntelligenceSummary = () => api<IntelligenceSummary>("/intelligence/summary");
+export const surveyResearch = () =>
+  api<{ dispatched: number; tasks: string[] }>("/intelligence/survey", { method: "POST" });
+export const getGovernanceState = () => api<GovernanceState>("/governance/state");

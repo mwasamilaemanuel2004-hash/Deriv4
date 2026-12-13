@@ -30,7 +30,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from app.enums import JobStatus, WorkerState
@@ -53,6 +53,8 @@ class WorkerConfig:
     base_backoff_seconds: float = 2.0
     max_backoff_seconds: float = 300.0
     timeout_seconds: float = 120.0
+    lease_seconds: float = 300.0
+    retention_days: int = 30
     stale_run_seconds: float = 900.0
     heartbeat_stale_seconds: float = 90.0
 
@@ -161,8 +163,19 @@ CLAIMABLE_STATUSES = (
 )
 
 
-def claim_next_job(session: Session, now: datetime) -> AutomationJob | None:
-    """Take one due job, guarding the transition so it is claimed exactly once."""
+def claim_next_job(
+    session: Session,
+    now: datetime,
+    *,
+    worker_id: str | None = None,
+    lease_seconds: float = 300.0,
+) -> AutomationJob | None:
+    """Take one due job, guarding the transition so it is claimed exactly once.
+
+    Lower ``priority`` numbers are served first, then the earliest ``next_run_at``.
+    The claim writes a lease so a worker that dies mid-run can be detected
+    without waiting for a restart.
+    """
 
     candidates = session.scalars(
         select(AutomationJob)
@@ -171,20 +184,75 @@ def claim_next_job(session: Session, now: datetime) -> AutomationJob | None:
             AutomationJob.status.in_(CLAIMABLE_STATUSES),
             (AutomationJob.next_run_at.is_(None)) | (AutomationJob.next_run_at <= now),
         )
-        .order_by(AutomationJob.next_run_at.asc().nullsfirst(), AutomationJob.id.asc())
+        .order_by(
+            AutomationJob.priority.asc(),
+            AutomationJob.next_run_at.asc().nullsfirst(),
+            AutomationJob.id.asc(),
+        )
         .limit(5)
     ).all()
     for candidate in candidates:
         result = session.execute(
             update(AutomationJob)
             .where(AutomationJob.id == candidate.id, AutomationJob.status == candidate.status)
-            .values(status=JobStatus.RUNNING.value)
+            .values(
+                status=JobStatus.RUNNING.value,
+                claimed_by=worker_id,
+                lease_expires_at=now + timedelta(seconds=lease_seconds),
+            )
         )
         session.commit()
         if getattr(result, "rowcount", 0) == 1:
             session.refresh(candidate)
             return candidate
     return None
+
+
+def prune_history(session: Session, now: datetime, *, retention_days: int = 30) -> int:
+    """Drop finished runs older than the retention window.
+
+    The queue and the job definitions are kept; only run history is pruned, so
+    a long-running deployment does not grow without bound.
+    """
+
+    cutoff = now - timedelta(days=retention_days)
+    result = session.execute(
+        delete(JobRun)
+        .where(
+            JobRun.started_at < cutoff,
+            JobRun.status != JobStatus.RUNNING.value,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    session.commit()
+    return int(getattr(result, "rowcount", 0) or 0)
+
+
+def recover_expired_leases(session: Session, now: datetime) -> int:
+    """Fail runs whose worker stopped renewing its lease, and re-arm the job."""
+
+    expired = session.scalars(
+        select(AutomationJob).where(
+            AutomationJob.status == JobStatus.RUNNING.value,
+            AutomationJob.lease_expires_at.is_not(None),
+            AutomationJob.lease_expires_at < now,
+        )
+    ).all()
+    for job in expired:
+        stale_runs = session.scalars(
+            select(JobRun).where(JobRun.job_id == job.id, JobRun.status == JobStatus.RUNNING.value)
+        ).all()
+        for run in stale_runs:
+            run.status = JobStatus.FAILED.value
+            run.finished_at = now
+            run.error = f"lease expired: {job.claimed_by or 'unknown worker'} stopped renewing"
+        job.status = JobStatus.FAILED.value
+        job.claimed_by = None
+        job.lease_expires_at = None
+        job.next_run_at = now
+    if expired:
+        session.commit()
+    return len(expired)
 
 
 def _cadence_minutes(job: AutomationJob) -> int:
@@ -300,6 +368,8 @@ def _finish(
     run.finished_at = finished
     run.duration_ms = max(0.0, (finished - _utc(run.started_at)).total_seconds() * 1000.0)
     run.error = redact(error) if error else None
+    job.claimed_by = None
+    job.lease_expires_at = None
     run.detail = {**detail, "job": job.name}
     # Sessions run with autoflush disabled; flush so the failure count sees this run.
     session.flush()
@@ -405,6 +475,7 @@ def enqueue(
     kind: str,
     payload: dict[str, object] | None = None,
     cadence_minutes: int = 60,
+    priority: int = 100,
     now: datetime | None = None,
 ) -> AutomationJob:
     """Create or re-arm a job. Idempotent by name so a caller cannot duplicate work."""
@@ -419,6 +490,7 @@ def enqueue(
             enabled=True,
             status=JobStatus.PENDING.value,
             next_run_at=moment,
+            priority=priority,
             payload={**(payload or {}), "cadence_minutes": cadence_minutes},
         )
         session.add(row)
@@ -426,6 +498,7 @@ def enqueue(
         if row.kind != kind:
             raise WorkerError(f"job {name!r} already exists with kind {row.kind!r}")
         row.payload = {**(payload or {}), "cadence_minutes": cadence_minutes}
+        row.priority = priority
         if row.status in (JobStatus.DEAD_LETTER.value, JobStatus.DISABLED.value):
             row.status = JobStatus.PENDING.value
             row.enabled = True
@@ -461,8 +534,10 @@ async def run_once(
 ) -> JobRun | None:
     moment = now or datetime.now(UTC)
     recover_stale_runs(session, config, moment)
+    recover_expired_leases(session, moment)
+    prune_history(session, moment, retention_days=config.retention_days)
     heartbeat(session, config, moment, state=WorkerState.BUSY)
-    job = claim_next_job(session, moment)
+    job = claim_next_job(session, moment, worker_id=config.worker_id, lease_seconds=config.lease_seconds)
     if job is None:
         heartbeat(session, config, moment, state=WorkerState.IDLE)
         return None

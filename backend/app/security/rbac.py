@@ -34,6 +34,10 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     "quantum.operate": "Run quantum experiments, benchmarks and pattern discovery",
     "research.read": "Read behaviour profiles, backtest reports, labs and risk measurements",
     "research.operate": "Run backtests, build behaviour profiles and execute lab cycles",
+    "intelligence.read": "Read research tasks, evaluations, champions and drift",
+    "intelligence.operate": "Run director surveys and queue strategy evaluations",
+    "governance.read": "Read incidents, execution modes and authorizations",
+    "governance.operate": "Acknowledge incidents, change modes and trigger the emergency stop",
     "admin.users": "Manage users and roles",
 }
 
@@ -49,6 +53,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "system.read",
         "quantum.read",
         "research.read",
+        "intelligence.read",
+        "governance.read",
     },
     "viewer": {
         "account.read",
@@ -57,6 +63,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "system.read",
         "quantum.read",
         "research.read",
+        "intelligence.read",
+        "governance.read",
     },
     "risk_operator": {
         "account.read",
@@ -65,6 +73,10 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "audit.read",
         "quantum.read",
         "research.read",
+        "intelligence.read",
+        "intelligence.operate",
+        "governance.read",
+        "governance.operate",
     },
     "researcher": {
         "account.read",
@@ -74,6 +86,9 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "quantum.operate",
         "research.read",
         "research.operate",
+        "intelligence.read",
+        "intelligence.operate",
+        "governance.read",
     },
 }
 

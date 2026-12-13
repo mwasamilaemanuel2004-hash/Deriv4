@@ -369,6 +369,10 @@ class HandlerTests(unittest.TestCase):
             (
                 "data.backfill",
                 "data.validate",
+                "intelligence.champion",
+                "intelligence.director",
+                "intelligence.drift",
+                "ops.health",
                 "ops.report",
                 "research.lab",
                 "research.quantum_scaling",

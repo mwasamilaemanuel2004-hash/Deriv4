@@ -191,20 +191,22 @@ SEC-10 (`pip-audit`) and SEC-11 (secret scan) need tools that are not installed
 in the runtime image. They report `unverified`, and CI runs them as real gates.
 Either add the tools to a worker image variant or accept `partial` here.
 
-### 23. One worker, no priorities
+### 23. One worker, no parallel execution
 
-Claims are serialized by a conditional update. A second worker is safe but does
-not parallelise, and there is no priority ordering: a long replay can delay a
-security check. Needed: priority column, per-kind concurrency limits, and a
-worker pool once the job mix justifies it.
+Claims are serialized by a conditional update and each claim takes a lease, so a
+second worker is safe, but the loop processes one job at a time: a long replay
+still delays a security check behind it. Priority ordering now exists (Phase 5),
+so a health check or a data gap is claimed first, but it cannot pre-empt a run in
+flight. Needed: per-kind concurrency limits and a worker pool once the job mix
+justifies it.
 
-### 24. No retention policy for `job_runs`
+### 24. Retention deletes history, not with an audit trail
 
-Every run is kept forever. At 30-second intervals with a handful of jobs this is
-small, but it grows without bound.
-
-Needed: a retention job (keep N days, keep all `failed`/`dead_letter`), plus a
-partition or index on `started_at` before volume matters.
+`prune_history` drops finished `job_runs` older than `retention_days` (30 by
+default). It does not keep `failed`/`dead_letter` runs longer, and the deletion is
+not itself recorded as an audit event. Needed: a retention policy that keeps
+failures, records the deletion count in the audit log, and partitions
+`job_runs.started_at` before volume matters.
 
 ### 25. Dataset quality does not gate on jumps
 
@@ -221,6 +223,37 @@ dataset so the decision is auditable.
 account. Anything that later carries account-specific evidence (per-account risk
 replays, per-bot performance) must add an owner column and a query filter, and
 must not reuse these tables without one.
+
+### 27. Learning is model selection, not model fitting
+
+`app/intelligence/champion.py` promotes among registered strategy keys using
+out-of-sample evidence. It does not fit parameters, search hyperparameters or
+synthesise strategies, and `drift_observations` does not retrain anything.
+Anything stronger needs a training pipeline and a model registry
+(`model_versions` is still empty by design). Needed: a parameter search with
+its own leakage controls, and a registry that ties a promoted champion to the
+exact fitted artefact.
+
+### 28. No alert delivery
+
+Incidents, the emergency stop and health snapshots are rows and API responses.
+Nobody is paged. Needed: an outbound notification adapter (email/Slack/webhook)
+with its own retry policy, plus a rule for who is woken for which severity.
+
+### 29. Drift thresholds are global
+
+`evaluate_drift` uses one threshold (`0.5` by default) and one window for every
+division and strategy. A slow trend strategy and a fast reversion strategy should
+not share a drift budget. Needed: per-strategy thresholds recorded with the
+strategy definition and justified by its own evidence.
+
+### 30. No agent-to-agent coordination
+
+Phase 5 has no message bus and no multi-agent protocol. The research director is a
+deterministic planner; there is no LLM in the control loop. That is a deliberate
+choice (an LLM in the loop is neither reproducible nor cheap to audit), but it
+means "multi-agent coordination" is genuinely absent rather than merely
+incomplete.
 
 ## Accepted trade-offs
 

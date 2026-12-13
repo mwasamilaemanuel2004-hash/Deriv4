@@ -108,6 +108,11 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `POST /api/research/backtests`, `POST /api/research/profiles`, `POST /api/research/labs/{name}/run` (`research.operate`)
 - `GET /api/validation/summary`, `GET /api/validation/runs`, `GET /api/validation/runs/{id}`, `GET /api/system/divisions` (`system.read`)
 - `POST /api/validation/run`, `POST /api/validation/jobs/{name}/cancel` (`system.operate`) — enqueue only, never execute inline
+- `GET /api/intelligence/summary`, `/tasks`, `/evaluations`, `/champions`, `/drift`, `/champions/{division}/{symbol}` (`intelligence.read`)
+- `POST /api/intelligence/survey`, `POST /api/intelligence/evaluate` (`intelligence.operate`) — enqueue only
+- `GET /api/governance/state`, `/incidents`, `/authorizations` (`governance.read`)
+- `POST /api/governance/incidents`, `/incidents/{id}/acknowledge`, `/incidents/{id}/resolve`, `/emergency-stop`, `/mode` (`governance.operate`)
+- `POST /api/governance/authorizations`, `DELETE /api/governance/authorizations/{id}` (`admin.users`)
 - `GET /api/healthz`
 - `GET /api/system/health` (public), `GET /api/system/architecture`, `GET /api/system/integrations` (`system.read`), `POST /api/system/integrations/{provider}/probe` (`system.operate`), `POST /api/system/mother-brain/evaluate` (`trade.read`), `GET /api/system/audit-events` (`audit.read`)
 
@@ -133,7 +138,7 @@ CI runs all of the above, then builds the Docker stack, asserts `/api/healthz`, 
 - `docs/integrations/INTEGRATION_REGISTRY.md`, `docs/integrations/51ULTRON_MCP.md`
 - `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`, `WORKER.md`
 - `docs/quantum/QUANTUM_ARCHITECTURE.md`, `QUANTUM_VERIFICATION.md`, `QUANTUM_BENCHMARKS.md`
-- `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`, `INSTITUTIONAL_VALIDATION.md`
+- `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`, `INSTITUTIONAL_VALIDATION.md`, `AUTONOMOUS_OPERATIONS.md`
 - `docs/research/RESEARCH_CENTER.md`
 - `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
 
@@ -153,11 +158,21 @@ failed, 4 blocked (they need an execution gateway); security checks 11 total, 9
 passed, 0 failed, 2 unverified (external tools); quantum scaling 4 sizes on the
 simulator with no hardware.
 
+Phase 5 adds the autonomous background layer: a priority-aware worker with leases
+and history retention, a research director that queues only justified work
+(data gaps, evaluations, drift checks), champion/challenger promotion behind six
+evidence gates, drift monitoring that opens incidents, governance objects
+(incidents, flags, emergency stop, time-boxed authorizations) and execution modes
+where `live` stays locked unless the configuration flag, an unexpired
+authorization and Risk Guardian approval all agree. See
+`docs/architecture/AUTONOMOUS_OPERATIONS.md` for the acceptance matrix.
+
 Implemented but not enforced: MFA (schema and helpers only).
 
 Not implemented: any broker other than Deriv, the execution gateway (which is why
-four risk scenarios stay `blocked`), live strategy or bot runtimes, tick history
-storage, the institutional frontend router, and quantum hardware. Every hardware provider reports
+four risk scenarios stay `blocked`), parameter learning or a model registry, alert
+delivery, agent-to-agent coordination, tick history storage, the institutional
+frontend router, and quantum hardware. Every hardware provider reports
 `unavailable` and `hardware` is `unknown`; all quantum results in this build come
 from a classical simulation of a quantum circuit.
 

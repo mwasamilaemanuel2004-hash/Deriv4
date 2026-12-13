@@ -141,3 +141,53 @@ class ValidationStatus(StrEnum):
     PARTIAL = "partial"
     BLOCKED = "blocked"
     UNVERIFIED = "unverified"
+
+
+class ExecutionMode(StrEnum):
+    """How far an intent is allowed to travel towards a broker.
+
+    Only ``LIVE`` can reach a provider, and it stays locked unless the operator
+    flag, an unexpired authorization and a risk approval all agree.
+    """
+
+    RESEARCH = "research"
+    BACKTEST = "backtest"
+    PAPER = "paper"
+    SANDBOX = "sandbox"
+    LIVE = "live"
+
+
+class ResearchTaskStatus(StrEnum):
+    PROPOSED = "proposed"
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    SKIPPED = "skipped"
+
+
+class IncidentSeverity(StrEnum):
+    INFO = "info"
+    WARNING = "warning"
+    CRITICAL = "critical"
+
+
+class IncidentStatus(StrEnum):
+    OPEN = "open"
+    ACKNOWLEDGED = "acknowledged"
+    RESOLVED = "resolved"
+
+
+class DriftVerdict(StrEnum):
+    STABLE = "stable"
+    DEGRADING = "degrading"
+    IMPROVING = "improving"
+    INSUFFICIENT = "insufficient"
+
+
+class PromotionStatus(StrEnum):
+    """A champion is never live-eligible by promotion alone."""
+
+    CANDIDATE = "candidate"
+    CHAMPION = "champion"
+    REJECTED = "rejected"
