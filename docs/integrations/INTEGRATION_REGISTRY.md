@@ -77,6 +77,34 @@ Market data and execution for Deriv are exposed through
 `app/markets/deriv_division.py`, which reuses the existing
 `DerivConnection` client rather than adding a second one.
 
+## B2: the next adapter (measured, not yet built)
+
+B2 is open: no division except `deriv` has a live adapter. Before writing one,
+the candidate public endpoints were measured from this deployment on
+2026-12-13, read-only and without credentials:
+
+| Provider | Endpoint | Result | Usable here |
+| --- | --- | --- | --- |
+| Coinbase | `GET https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600` | **200**, real hourly OHLCV | yes |
+| OKX | `GET https://www.okx.com/api/v5/market/candles?instId=BTC-USDT&bar=1H&limit=2` | **200**, `code: "0"`, real candles | yes |
+| OANDA | `GET https://api-fxpractice.oanda.com/v3/accounts` | 401 without a token | reachable, needs credentials |
+| Binance | `GET https://api.binance.com/api/v3/ping` | **451** (unavailable for legal reasons) | no |
+| Bybit | `GET https://api.bybit.com/v5/market/time` | **403**, also with a browser user agent | no |
+
+Proposal, in order of least new surface:
+
+1. **Coinbase (market data only)** — one REST endpoint per request, no
+   authentication for public candles, simple numeric arrays, documented public
+   rate limits. `probe()` = `GET /time`. This closes B2 with the smallest
+   possible risk surface and touches no execution path.
+2. **OKX** — the same shape, broader instrument coverage, slightly more complex
+   identifiers (`instId`, `bar`).
+
+Both must start as `market_data` only. Execution for either provider is a
+separate decision with its own authorization and is **not** part of Phase 4.
+A probe returning `connected` plus one stored dataset version is the closing
+evidence; a descriptor alone is not.
+
 ## Adding an adapter
 
 1. Create `app/integrations/<provider>.py` with `provider`, `descriptor()` and

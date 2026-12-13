@@ -36,6 +36,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Effect: six of the seven divisions cannot collect data at all.
 - Closing evidence required: one adapter per division with a probe that returns
   `connected` against the real provider and a recorded dataset version.
+- Measured candidates (2026-12-13, read-only, no credentials): Coinbase and OKX
+  return real candles from this deployment; Binance answers 451 and Bybit 403;
+  OANDA is reachable but needs a token. Recommended first adapter: Coinbase,
+  market data only (`docs/integrations/INTEGRATION_REGISTRY.md`).
 
 ## B3. Phase 4 cannot be called institutionally validated — OPEN
 
