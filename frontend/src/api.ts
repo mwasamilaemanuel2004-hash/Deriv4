@@ -237,3 +237,54 @@ export const getQuantumProviders = () => api<QuantumProvider[]>("/quantum/provid
 export const getQuantumVerification = () => api<QuantumVerification>("/quantum/verification");
 export const getResearchCenter = () => api<ResearchCenter>("/quantum/research-center");
 export const getQuantumBenchmarks = () => api<QuantumBenchmark[]>("/quantum/benchmarks");
+
+export type ProofStatus = "insufficient_data" | "rejected" | "tested" | "validated";
+
+export interface StrategyDescriptor {
+  key: string;
+  family: string;
+  params: Record<string, number>;
+  fingerprint: string;
+}
+
+export interface BacktestReport {
+  id: number;
+  symbol: string;
+  timeframe: string;
+  status: ProofStatus;
+  report: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface BehaviourProfile {
+  division: string;
+  symbol: string;
+  regime: string;
+  volatility: number | null;
+  trend_strength: number | null;
+  version: number;
+  sample_size: number;
+  confidence: string;
+  risk_profile: string;
+  strategy_compatibility: Record<string, number>;
+  session_behaviour: Record<string, number>;
+  pattern_frequency: Record<string, number>;
+  valid_from: string;
+  note: string;
+}
+
+export interface LabJob {
+  name: string;
+  division: string;
+  symbol: string;
+  cadence_minutes: number;
+  status: string;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  last_outcome: Record<string, unknown> | null;
+}
+
+export const getResearchStrategies = () => api<StrategyDescriptor[]>("/research/strategies");
+export const getResearchBacktests = () => api<BacktestReport[]>("/research/backtests");
+export const getResearchProfiles = () => api<BehaviourProfile[]>("/research/profiles");
+export const getResearchLabs = () => api<LabJob[]>("/research/labs");

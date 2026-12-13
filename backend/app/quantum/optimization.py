@@ -38,8 +38,10 @@ class Graph:
     edges: tuple[tuple[int, int, float], ...]
 
     def __post_init__(self) -> None:
-        if not 2 <= self.n_nodes <= 12:
-            raise QuantumError("QAOA benchmarks support 2 to 12 nodes in this phase")
+        if not 2 <= self.n_nodes <= MAX_EXHAUSTIVE_BITS:
+            raise QuantumError(
+                f"graphs support 2 to {MAX_EXHAUSTIVE_BITS} nodes; larger problems need a dedicated solver"
+            )
         for first, second, weight in self.edges:
             if not (0 <= first < self.n_nodes and 0 <= second < self.n_nodes):
                 raise QuantumError("edge endpoint outside the graph")

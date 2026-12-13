@@ -38,6 +38,7 @@ class QuantumError(ValueError):
 class QuantumProviderKind(StrEnum):
     SIMULATOR = "simulator"
     HARDWARE = "hardware"
+    CLASSICAL = "classical"
 
 
 class QuantumProviderState(StrEnum):

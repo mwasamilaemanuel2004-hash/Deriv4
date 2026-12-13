@@ -50,9 +50,7 @@ def main() -> None:
     )
 
     for nodes in (4, 6, 8):
-        report = optimization.benchmark_maxcut(
-            provider, graph(nodes), layers=1, shots=2048, seed=2
-        )
+        report = optimization.benchmark_maxcut(provider, graph(nodes), layers=1, shots=2048, seed=2)
         rows.append(
             f"| MaxCut ring, {nodes} nodes | QAOA {report.quantum_objective:.0f} "
             f"({report.quantum_seconds * 1000:.0f} ms) | exhaustive "

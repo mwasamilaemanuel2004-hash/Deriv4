@@ -202,7 +202,11 @@ class AuditEvent(Base):
 
 class AutomationJob(Base):
     __tablename__ = "automation_jobs"
-    __table_args__ = (UniqueConstraint("name", name="uq_automation_jobs_name"),)
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_automation_jobs_name"),
+        Index("ix_automation_jobs_kind_status", "kind", "status"),
+        Index("ix_automation_jobs_next_run", "next_run_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(96))
@@ -487,6 +491,10 @@ class RiskAssessment(Base):
 
 class BacktestRecord(Base):
     __tablename__ = "backtest_records"
+    __table_args__ = (
+        Index("ix_backtest_records_symbol_status", "symbol", "status"),
+        Index("ix_backtest_records_status_finished", "status", "finished_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     strategy_version_id: Mapped[int] = mapped_column(

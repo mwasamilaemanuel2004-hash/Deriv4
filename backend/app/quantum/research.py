@@ -18,9 +18,15 @@ from app.quantum.contracts import (
     ExperimentKind,
     ExperimentOutcome,
     ExperimentSpec,
+    HardwareStatus,
     QuantumError,
+    QuantumProviderKind,
     ResultStatus,
+    RunProvenance,
+    SimulatorStatus,
 )
+from app.quantum.hybrid import ExecutionPlan
+from app.quantum.hybrid import plan as plan_execution
 from app.quantum.providers import QuantumProvider, QuantumProviderRegistry
 
 DEFAULT_PROVIDER = "deriv4.statevector"
@@ -294,12 +300,87 @@ def resolve_provider(spec: ExperimentSpec, registry: QuantumProviderRegistry) ->
     return registry.get(name)
 
 
+def _problem_bits(spec: ExperimentSpec, payload: dict[str, Any]) -> int:
+    if spec.kind in {ExperimentKind.QAOA, ExperimentKind.ANNEALING}:
+        return int(payload.get("n_nodes", 0) or 0)
+    if spec.kind is ExperimentKind.STRATEGY_SEARCH:
+        return len(payload.get("candidates", []) or [])
+    return int(payload.get("n_qubits", 0) or 0)
+
+
+def execution_plan(spec: ExperimentSpec, registry: QuantumProviderRegistry) -> ExecutionPlan | None:
+    """Plan a backend when the problem may exceed the exact simulator."""
+    payload = _payload(spec)
+    bits = _problem_bits(spec, payload)
+    if bits < 1:
+        return None
+    if "provider" in payload and not payload.get("require_hardware"):
+        return None
+    return plan_execution(
+        bits,
+        registry=registry,
+        require_hardware=bool(payload.get("require_hardware", False)),
+        allow_classical_fallback=bool(payload.get("allow_classical_fallback", False)),
+    )
+
+
+def _run_classical_fallback(spec: ExperimentSpec, execution: ExecutionPlan, bits: int) -> ExperimentOutcome:
+    if spec.kind not in {ExperimentKind.QAOA, ExperimentKind.ANNEALING}:
+        raise QuantumError(
+            f"{bits} bits exceed the simulator limit and no classical fallback exists for {spec.kind.value}"
+        )
+    payload = _payload(spec)
+    graph = _graph_from(payload)
+    cost = optimization.maxcut_cost(graph)
+    annealing = optimization.simulated_annealing_minimise(
+        cost, graph.n_nodes, steps=int(payload.get("steps", 4000)), seed=spec.seed
+    )
+    optimum = -float(np.min(cost))
+    matched = 1.0 if abs(-annealing.best_value - optimum) <= OPTIMUM_TOLERANCE else 0.0
+    provenance = RunProvenance(
+        provider="deriv4.classical_fallback",
+        kind=QuantumProviderKind.CLASSICAL,
+        library="numpy",
+        qubits=graph.n_nodes,
+        shots=0,
+        seed=spec.seed,
+        spec_hash=spec.fingerprint(),
+        simulator=SimulatorStatus.UNAVAILABLE,
+        hardware=HardwareStatus.UNKNOWN,
+    )
+    return ExperimentOutcome(
+        status=ResultStatus.EXPERIMENTAL,
+        metrics={
+            "best_cut": -annealing.best_value,
+            "optimum_cut": optimum,
+            "matched_optimum": matched,
+            "classical_fallback": 1.0,
+        },
+        provenance=provenance,
+        notes=(
+            f"{bits} bits exceed the exact simulator limit and no hardware provider is "
+            "connected, so the classical fallback ran. This is a classical result, not a "
+            "quantum one, and it is not hardware."
+        ),
+        artifacts={"annealing": annealing.as_dict(), "plan": execution.as_dict()},
+    )
+
+
 def run_experiment(
     spec: ExperimentSpec,
     registry: QuantumProviderRegistry,
 ) -> ExperimentRun:
-    provider = resolve_provider(spec, registry)
+    execution = execution_plan(spec, registry)
     started = time.perf_counter()
+    if execution is not None and execution.target == "classical":
+        outcome = _run_classical_fallback(spec, execution, _problem_bits(spec, _payload(spec)))
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        return ExperimentRun(spec=spec, outcome=outcome, duration_ms=duration_ms)
+    if execution is not None and execution.target == "hardware":
+        raise QuantumError(
+            "hardware execution is not implemented in this build; no hardware job was submitted"
+        )
+    provider = resolve_provider(spec, registry)
     outcome = _run_kind(spec, provider)
     duration_ms = (time.perf_counter() - started) * 1000.0
     return ExperimentRun(spec=spec, outcome=outcome, duration_ms=duration_ms)

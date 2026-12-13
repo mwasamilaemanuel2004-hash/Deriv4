@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0003")
+        self.assertEqual(revision, "0004")
 
     def test_downgrade_removes_only_platform_tables(self) -> None:
         support.alembic("downgrade", "0001")
@@ -89,6 +89,37 @@ class MigrationTests(unittest.TestCase):
         support.alembic("upgrade", "head")
         self.assertTrue(PLATFORM_TABLES.issubset(support.database_tables()))
         self.assertTrue(QUANTUM_TABLES.issubset(support.database_tables()))
+
+    def test_research_indexes_exist_and_downgrade_cleanly(self) -> None:
+        expected = {
+            "backtest_records": {
+                "ix_backtest_records_symbol_status",
+                "ix_backtest_records_status_finished",
+            },
+            "automation_jobs": {
+                "ix_automation_jobs_kind_status",
+                "ix_automation_jobs_next_run",
+            },
+        }
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertTrue(names.issubset(found), f"missing indexes on {table}: {names - found}")
+
+        support.alembic("downgrade", "0003")
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertFalse(names & found, f"indexes survived downgrade on {table}")
+
+        support.alembic("upgrade", "head")
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertTrue(names.issubset(found))
 
     def test_legacy_database_is_adopted_without_data_loss(self) -> None:
         support.legacy_database()

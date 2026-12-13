@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { ResearchPanel } from "./ResearchPanel";
 import { SystemPanel } from "./SystemPanel";
+import { ValidationPanel } from "./ValidationPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -404,6 +405,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           )}
         </section>
         <ResearchPanel />
+        <ValidationPanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>

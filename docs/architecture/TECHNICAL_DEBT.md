@@ -30,20 +30,28 @@ WebSocket connection per request. `DerivConnection` reconnects per call.
 Needed: a shared connection pool per provider, a short-lived cache for active
 symbols, and explicit backoff accounting.
 
-### 4. No background jobs
+### 4. No background worker
 
-`automation_jobs` and `system_health_snapshots` exist but nothing schedules them.
-Health is computed on request and not persisted.
+`automation_jobs` and `system_health_snapshots` exist, and Phase 4 added lab job
+rows with cadence arithmetic (`app/research/scheduler.py`) and a
+`POST /api/research/labs/{name}/run` trigger. Nothing schedules them: a lab stays
+`pending` until a caller runs it, and health is still computed on request.
 
-Needed: one worker with a job contract, retries and dead-letter handling.
+Needed: one worker process that consumes due jobs, with retries and
+dead-letter handling. The job contract and idempotent job row already exist.
 
-### 5. Quantum results run on a simulator only
+### 5. Quantum results run on a simulator or a classical fallback only
 
 `app/quantum/providers.py` connects only `deriv4.statevector`. Every hardware
 adapter (`ibm.quantum`, `aws.braket`, `dwave.annealer`) reports `unavailable`
 because no credentials are configured, and `hardware` is `unknown` everywhere.
 Consequence: no result in this build involves quantum hardware, and none should
 be read as evidence about hardware behaviour.
+
+Phase 4 added `app/quantum/hybrid.py`, which routes problems above the 10-qubit
+research budget to verified hardware when available and otherwise to an opt-in
+classical fallback recorded as classical. That does not change the status of the
+adapters: they are still `unavailable`.
 
 Needed: a credentialed provider, a submission path with job polling, calibration
 capture, and a hardware-verified status that is only set after a real job
@@ -60,75 +68,90 @@ from the Deriv tick stream, and the documentation says so.
 Needed: a venue with volume or order-book data, plus a feature set that includes
 it, before any liquidity claim is made.
 
-### 7. Research scope is declared, not wired
+### 7. Research scope is declared, partly wired
 
-`pattern_lab_catalogue()` lists seven labs; only Deriv has a symbol family list,
-and `data_available` is `false` for every lab because no adapter feeds a lab
-directly. A run needs a caller-supplied series.
+`pattern_lab_catalogue()` lists seven labs; only Deriv has a symbol family list.
+Phase 4 added `default_jobs()` for five Deriv instruments, a cycle runner that
+fetches a series, records a behaviour profile and runs pattern discovery, and a
+manual trigger endpoint. What is missing is the worker that calls the runner on
+its cadence, and adapters for the other six divisions.
 
-Needed: a scheduler that pulls a series from a verified adapter, records its
-provenance and runs the registered experiments on a cadence.
+Needed: the worker from item 4, plus per-division data adapters.
 
-### 5. Rate limiting is per process
+### 8. Rate limiting is per process
 
 `RateLimitMiddleware` uses an in-memory fixed window. Behind multiple replicas
 each replica enforces its own limit. nginx covers the single-replica deployment.
 
 Needed: Redis-backed counters if replicas are added.
 
-### 6. MFA is schema and policy only
+### 9. MFA is schema and policy only
 
 `mfa_credentials` exists and `app/security/mfa.py` defines TOTP provisioning and
 verification, but no endpoint enrols a factor and login does not check one.
 
-### 7. Tick history is not persisted
+### 10. Tick history is not persisted
 
 `market_data_cursors` and `instruments` exist; raw ticks do not. That is
 deliberate: ticks do not belong in the primary relational database.
 
 Needed: a time-series or object-store strategy before any model training.
 
-### 8. Audit events are not immutable
+### 11. Audit events are not immutable
 
 `audit_events` rows are written through the application session factory. An
 operator with database access can alter them.
 
 Needed: append-only role, WORM storage or hash chaining.
 
-### 9. Live trading switch is process-wide
+### 12. Live trading switch is process-wide
 
 `LIVE_TRADING_ENABLED` is global. There is no per-account or per-bot live
 enablement, and no second approver.
 
-### 10. No strategy or bot runtime
+### 13. No strategy or bot runtime
 
 `strategy_definitions`, `strategy_versions` and `bots` exist with no engine that
 loads or runs them. `StrategyEngine` in `app/markets/contracts.py` is the
-intended seam.
+intended seam. Phase 4 added four reference strategies and a backtest engine that
+can evaluate them, but no live strategy loop.
+
+### 13a. Backtest engine is deliberately simple
+
+One position at a time, full notional, long-or-flat, no funding, no borrow, no
+partial fills. It exists to reject bad strategies early, not to model a venue.
+Needed before any capital decision: venue-accurate fills, position sizing from
+the Risk Guardian, and per-instrument contract mechanics.
+
+### 13b. Research lab scheduler has no persistence of intermediate state
+
+A lab cycle is atomic per run. A crash mid-cycle leaves the job row untouched and
+the next run starts from scratch. Acceptable while runs take milliseconds;
+revisit when a cycle spans multiple instruments or network calls.
 
 ## Low
 
-### 11. SQLite is the test database
+### 14. SQLite is the test database
 
 Tests run on SQLite; production is PostgreSQL. Dialect-specific SQL would only be
 caught in the CI stack job. Keep migrations portable.
 
-### 12. `main.py` is large
+### 15. `main.py` is large
 
 726 lines with auth, account, trades, agents and the Deriv error mapping. It
 should be split into routers when the execution gateway lands.
 
-### 13. Frontend has no routing
+### 16. Frontend has no routing
 
 `Dashboard.tsx` renders everything on one page and uses anchor links. Institutional
 navigation (Home, Markets, Portfolio, Bots, Settings) needs a router.
 
-### 14. `request.state` is unused
+### 17. `request.state` is unused
 
 `get_current_user` sets `request.state.user`; only audit uses it indirectly. A
 structured request-context object would simplify logging.
 
-### 15. Bundle size
+### 18. Bundle size
 
 The production JS bundle is ~177 kB (55 kB gzip). Acceptable; revisit after the
 router and charting land.

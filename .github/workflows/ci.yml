@@ -136,13 +136,20 @@ jobs:
               '"/api/quantum/providers"',
               '"/api/quantum/verification"',
               '"/api/quantum/experiments"',
+              '"/api/research/strategies"',
+              '"/api/research/backtests"',
+              '"/api/research/profiles"',
+              '"/api/research/labs"',
+              '"/api/research/jobs"',
+              '"/api/research/labs/{name}/run"',
+              '"/api/research/risk/{symbol}"',
           ):
               if route not in schema:
                   raise SystemExit(f"{route} is missing from the OpenAPI schema")
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0003":
+          if health["schema_revision"] != "0004":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")

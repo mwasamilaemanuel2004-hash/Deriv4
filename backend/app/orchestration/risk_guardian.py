@@ -27,6 +27,10 @@ class RiskLimits:
     max_exposure_pct: Decimal | None = Decimal("20")
     max_position_size_pct: Decimal | None = Decimal("5")
     max_correlated_exposure_pct: Decimal | None = Decimal("30")
+    weekly_loss_limit: Decimal | None = None
+    max_var_pct: Decimal | None = None
+    max_concentration_hhi: Decimal | None = None
+    max_execution_failure_rate: Decimal | None = None
     allow_new_positions: bool = True
 
     def validate(self) -> None:
@@ -35,12 +39,20 @@ class RiskLimits:
             "max_exposure_pct",
             "max_position_size_pct",
             "max_correlated_exposure_pct",
+            "max_var_pct",
+            "max_concentration_hhi",
         ):
             value = getattr(self, name)
             if value is not None and value <= ZERO:
                 raise RiskConfigurationError(f"{name} must be positive when configured")
         if self.daily_loss_limit is not None and self.daily_loss_limit <= ZERO:
             raise RiskConfigurationError("daily_loss_limit must be positive when configured")
+        if self.weekly_loss_limit is not None and self.weekly_loss_limit <= ZERO:
+            raise RiskConfigurationError("weekly_loss_limit must be positive when configured")
+        if self.max_execution_failure_rate is not None and not (
+            ZERO <= self.max_execution_failure_rate <= Decimal("1")
+        ):
+            raise RiskConfigurationError("max_execution_failure_rate must be a fraction between 0 and 1")
         if self.max_consecutive_losses is not None and self.max_consecutive_losses < 1:
             raise RiskConfigurationError("max_consecutive_losses must be at least 1")
 
@@ -61,6 +73,10 @@ class RiskContext:
     kill_switch: bool = False
     bot_paused: bool = False
     strategy_approved: bool = True
+    weekly_pnl: Decimal = ZERO
+    var_pct: Decimal | None = None
+    concentration_hhi: Decimal | None = None
+    execution_failure_rate: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +160,58 @@ class RiskGuardian:
                     message="Maximum drawdown reached.",
                     observed=f"{context.drawdown_pct}%",
                     limit=f"{limits.max_drawdown_pct}%",
+                )
+            )
+        if limits.weekly_loss_limit is not None and context.weekly_pnl <= -limits.weekly_loss_limit:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.ACCOUNT,
+                    code="weekly_loss_limit",
+                    message="Weekly loss limit reached.",
+                    observed=str(context.weekly_pnl),
+                    limit=f"-{limits.weekly_loss_limit}",
+                )
+            )
+        if (
+            limits.max_var_pct is not None
+            and context.var_pct is not None
+            and context.var_pct >= limits.max_var_pct
+        ):
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.PORTFOLIO,
+                    code="var_limit",
+                    message="Value at Risk exceeds the configured limit.",
+                    observed=f"{context.var_pct}%",
+                    limit=f"{limits.max_var_pct}%",
+                )
+            )
+        if (
+            limits.max_concentration_hhi is not None
+            and context.concentration_hhi is not None
+            and context.concentration_hhi >= limits.max_concentration_hhi
+        ):
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.PORTFOLIO,
+                    code="concentration_limit",
+                    message="Portfolio concentration exceeds the configured limit.",
+                    observed=str(context.concentration_hhi),
+                    limit=str(limits.max_concentration_hhi),
+                )
+            )
+        if (
+            limits.max_execution_failure_rate is not None
+            and context.execution_failure_rate is not None
+            and context.execution_failure_rate >= limits.max_execution_failure_rate
+        ):
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.TRADE,
+                    code="execution_failure_rate",
+                    message="Execution failure rate exceeds the configured limit.",
+                    observed=str(context.execution_failure_rate),
+                    limit=str(limits.max_execution_failure_rate),
                 )
             )
         if (
@@ -278,6 +346,10 @@ class RiskGuardian:
             "max_exposure",
             "correlated_exposure",
             "position_size_exceeds_equity",
+            "weekly_loss_limit",
+            "var_limit",
+            "concentration_limit",
+            "execution_failure_rate",
         }
         if any(breach.code in hard_codes for breach in breaches):
             verdict = RiskVerdict.BLOCK

@@ -75,6 +75,21 @@ about 0.8 s for a 2-qubit VQC with 40 parameter-shift epochs and milliseconds fo
 QAOA on small graphs. Those numbers belong to
 `docs/quantum/QUANTUM_BENCHMARKS.md`, not to an API budget.
 
+## Phase 4 research layer
+
+Measured in-process (no HTTP), median of 5 runs, 500-bar series, this container:
+
+| Operation | Median |
+| --- | --- |
+| `behaviour.build_profile` (500 bars) | 1.8 ms |
+| `backtest.evaluate` (six checks, `trend.sma_cross`) | 7.8 ms |
+| Hybrid QAOA 16 nodes via classical fallback | 109 ms |
+| QAOA 10 nodes on the statevector simulator | 83 ms |
+
+The backtest figure scales with the walk-forward window count and the
+sensitivity grid, not with series length alone. Re-measure before quoting a
+change; these are baselines, not improvements.
+
 ## Budgets to hold
 
 | Metric | Budget |
@@ -86,5 +101,7 @@ QAOA on small graphs. Those numbers belong to
 | Frontend bundle (gzip JS) | < 250 kB |
 | Quantum provider/verification read p95 | < 30 ms |
 | Pattern discovery p95 (96 prices) | < 250 ms |
+| Full six-part backtest p95 (500 bars) | < 100 ms |
+| Behaviour profile p95 (500 bars) | < 25 ms |
 
 Current values are within every budget.

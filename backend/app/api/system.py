@@ -29,7 +29,13 @@ from app.integrations.registry import integration_registry
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.registry import division_registry
 from app.migrations import current_revision
-from app.models import AuditEvent, RiskAssessment, SystemHealthSnapshot, User
+from app.models import (
+    AuditEvent,
+    AutomationJob,
+    RiskAssessment,
+    SystemHealthSnapshot,
+    User,
+)
 from app.orchestration.mother_brain import (
     BrainContext,
     ExecutionPolicy,
@@ -52,7 +58,7 @@ mother_brain = MotherBrain()
 
 class ComponentHealth(BaseModel):
     name: str
-    status: Literal["ok", "degraded", "down", "unavailable"]
+    status: Literal["ok", "degraded", "down", "unavailable", "stale", "unknown"]
     detail: str = ""
 
 
@@ -211,6 +217,53 @@ def _db_check(db: Session) -> ComponentHealth:
     return ComponentHealth(name="database", status="ok", detail="Database connection is responsive.")
 
 
+def _research_check(db: Session) -> ComponentHealth:
+    """Report the lab scheduler's real state; never a green placeholder."""
+    row = db.scalar(
+        select(AutomationJob)
+        .where(AutomationJob.kind == "research.lab")
+        .order_by(AutomationJob.last_run_at.desc().nulls_last())
+        .limit(1)
+    )
+    if row is None or row.last_run_at is None:
+        return ComponentHealth(
+            name="research:scheduler",
+            status="unknown",
+            detail="No lab cycle has run yet. Labs are declared but unscheduled.",
+        )
+    last_run = row.last_run_at
+    if last_run.tzinfo is None:
+        last_run = last_run.replace(tzinfo=UTC)
+    age_minutes = (datetime.now(UTC) - last_run).total_seconds() / 60.0
+    raw_cadence = (row.payload or {}).get("cadence_minutes", 60)
+    cadence = raw_cadence if isinstance(raw_cadence, int) and raw_cadence > 0 else 60
+    outcome = (row.payload or {}).get("last_outcome")
+    status_value = outcome.get("status") if isinstance(outcome, dict) else None
+    if status_value == "failed":
+        return ComponentHealth(
+            name="research:scheduler",
+            status="degraded",
+            detail=f"The last lab cycle ({row.name}) failed.",
+        )
+    if status_value == "skipped_no_data":
+        return ComponentHealth(
+            name="research:scheduler",
+            status="stale",
+            detail=f"The last lab cycle ({row.name}) was skipped: no market data.",
+        )
+    if age_minutes > cadence * 2:
+        return ComponentHealth(
+            name="research:scheduler",
+            status="stale",
+            detail=f"The last lab cycle ({row.name}) ran {age_minutes:.0f} minutes ago.",
+        )
+    return ComponentHealth(
+        name="research:scheduler",
+        status="ok",
+        detail=f"The last lab cycle ({row.name}) completed {age_minutes:.0f} minutes ago.",
+    )
+
+
 def _integration_checks() -> list[ComponentHealth]:
     checks: list[ComponentHealth] = []
     for provider in integration_registry.providers():
@@ -242,7 +295,7 @@ def _integration_checks() -> list[ComponentHealth]:
 def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "down"]:
     if any(component.status == "down" for component in components):
         return "down"
-    if any(component.status == "degraded" for component in components):
+    if any(component.status in {"degraded", "stale"} for component in components):
         return "degraded"
     return "ok"
 
@@ -264,7 +317,7 @@ def execution_policy_snapshot() -> dict[str, object]:
 
 @router.get("/health", response_model=HealthOut)
 def system_health(db: DbSession) -> HealthOut:
-    components = [_db_check(db), *_integration_checks()]
+    components = [_db_check(db), _research_check(db), *_integration_checks()]
     return HealthOut(
         status=_overall(components),
         version="0.2.0",

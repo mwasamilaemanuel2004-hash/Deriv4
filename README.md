@@ -70,6 +70,12 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - A quantum research layer (`app/quantum/`) with an exact statevector simulator, VQC/QNN/QSVM models, QAOA and quantum-inspired optimisation, pattern discovery and a validation engine. Simulator and hardware are reported separately and every result is recorded with its provenance.
 - A research centre: seven declared labs (only Deriv has a symbol scope today), reproducible experiment specs, hypotheses with a `proposed`/`validated`/`rejected` lifecycle, and benchmark rows that compare quantum and classical solvers on the same problem.
 - A `ResearchPanel` in the dashboard that shows provider honesty, runtime verification status, lab scope and recorded benchmarks.
+- A validation layer (`app/research/`) with provenance-carrying price series, four reference strategies, a backtest engine that runs in-sample, out-of-sample, walk-forward, Monte Carlo, cost-stress and sensitivity checks, and a derived `insufficient_data`/`rejected`/`tested`/`validated` status.
+- Market Behaviour & Personality Intelligence (`app/markets/behaviour.py`): measured regime, per-bar volatility, autocorrelation, motif frequencies, session behaviour and strategy-family compatibility, versioned per instrument.
+- Research risk measurement (`app/orchestration/risk_metrics.py`): historical and parametric VaR, CVaR, drawdown, concentration (HHI), correlation, slippage and execution failure rate, plus optional Guardian limits that stay inactive until configured.
+- Five Deriv lab jobs with cadence arithmetic and a manual cycle trigger; a lab that cannot reach a feed reports `skipped_no_data` and writes nothing.
+- Hybrid quantum-classical routing (`app/quantum/hybrid.py`): exact simulation up to 10 qubits, verified hardware when connected, otherwise an opt-in classical fallback that is recorded as classical.
+- A `ValidationPanel` in the dashboard showing lab schedule, recorded backtests, measured behaviour profiles and honest empty states.
 
 The agent desk uses transparent statistical/rule-based playbooks in this release; it is not a general-purpose AI prediction system and cannot guarantee a profit target. Configure both a daily UTC settled-profit target and settled-loss stop in the dashboard. These controls use settled P/L from trades opened that UTC day. The target stops new demo entries when reached; it does not cause the system to increase risk to chase a target.
 
@@ -93,6 +99,8 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `GET /api/quantum/providers`, `GET /api/quantum/health`, `GET /api/quantum/verification`, `GET /api/quantum/research-center` (`quantum.read`)
 - `POST /api/quantum/experiments`, `POST /api/quantum/experiments/{id}/run`, `POST /api/quantum/experiments/{id}/validate`, `POST /api/quantum/benchmarks`, `POST /api/quantum/patterns/discover`, `POST /api/quantum/hypotheses`, `POST /api/quantum/hypotheses/{id}/validate`, `POST /api/quantum/providers/{provider}/probe` (`quantum.operate`)
 - `GET /api/quantum/experiments`, `GET /api/quantum/benchmarks`, `GET /api/quantum/patterns`, `GET /api/quantum/hypotheses` (`quantum.read`)
+- `GET /api/research/strategies`, `GET /api/research/backtests`, `GET /api/research/profiles`, `GET /api/research/labs`, `GET /api/research/jobs`, `GET /api/research/risk/{symbol}` (`research.read`)
+- `POST /api/research/backtests`, `POST /api/research/profiles`, `POST /api/research/labs/{name}/run` (`research.operate`)
 - `GET /api/healthz`
 - `GET /api/system/health` (public), `GET /api/system/architecture`, `GET /api/system/integrations` (`system.read`), `POST /api/system/integrations/{provider}/probe` (`system.operate`), `POST /api/system/mother-brain/evaluate` (`trade.read`), `GET /api/system/audit-events` (`audit.read`)
 
@@ -118,6 +126,7 @@ CI runs all of the above, then builds the Docker stack and asserts `/api/healthz
 - `docs/integrations/INTEGRATION_REGISTRY.md`, `docs/integrations/51ULTRON_MCP.md`
 - `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`
 - `docs/quantum/QUANTUM_ARCHITECTURE.md`, `QUANTUM_VERIFICATION.md`, `QUANTUM_BENCHMARKS.md`
+- `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`
 - `docs/research/RESEARCH_CENTER.md`
 - `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
 
@@ -125,18 +134,23 @@ CI runs all of the above, then builds the Docker stack and asserts `/api/healthz
 
 Implemented and tested: security foundation, RBAC, audit, migrations, division
 contracts, Risk Guardian, advisory Mother Brain, integration registry, system API
-and the system status panel; plus the Phase 3 quantum research layer, its
-migration, API, tests and the research panel.
+and the system status panel; the Phase 3 quantum research layer, its migration,
+API, tests and the research panel; and the Phase 4 validation layer (series,
+metrics, strategies, six-part backtest, behaviour profiles, risk measurement,
+lab jobs, hybrid routing, research API and the validation panel).
 
 Implemented but not enforced: MFA (schema and helpers only).
 
-Not implemented: any broker other than Deriv, the execution gateway, background
-workers, strategy or bot runtimes, tick history storage, the institutional
-frontend navigation, and quantum hardware. Every hardware provider reports
+Not implemented: any broker other than Deriv, the execution gateway, the
+background worker that would run labs on a cadence, live strategy or bot
+runtimes, tick history storage, the institutional frontend navigation, and
+quantum hardware. Research lab jobs stay `pending` until a caller triggers them. Every hardware provider reports
 `unavailable` and `hardware` is `unknown`; all quantum results in this build come
 from a classical simulation of a quantum circuit.
 
-Quantum numbers, measured on this machine, are in
+Research timings, measured on this machine: a 500-bar behaviour profile takes
+1.8 ms and a full six-part backtest 7.8 ms (medians of five runs). Quantum
+numbers, measured on this machine, are in
 `docs/quantum/QUANTUM_BENCHMARKS.md`. They show QAOA matching the classical
 optimum on small problems while being 500x to 1000x slower than exhaustive
 search. No quantum advantage is claimed.

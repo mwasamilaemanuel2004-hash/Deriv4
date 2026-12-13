@@ -11,6 +11,14 @@
 | Quantum ML | `unittest` | `backend/tests/test_quantum_qml.py` | yes |
 | Quantum optimisation | `unittest` | `backend/tests/test_quantum_optimization.py` | yes |
 | Research engine and validation | `unittest` | `backend/tests/test_quantum_research.py` | yes |
+| Price series and metrics | `unittest` | `backend/tests/test_research_metrics.py` | yes |
+| Backtest proof protocol | `unittest` | `backend/tests/test_research_backtest.py` | yes |
+| Market behaviour profiles | `unittest` | `backend/tests/test_market_behaviour.py` | yes |
+| Risk measurement and Guardian limits | `unittest` | `backend/tests/test_risk_metrics.py` | yes |
+| Lab scheduler and cycle runner | `unittest` | `backend/tests/test_research_scheduler.py` | yes |
+| Research API and permissions | `unittest` + `TestClient` | `backend/tests/test_research_api.py` | yes |
+| Hybrid quantum routing | `unittest` | `backend/tests/test_quantum_hybrid.py` | yes |
+| Validation panel | Vitest + Testing Library | `frontend/src/ValidationPanel.test.tsx` | yes |
 | Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
 | Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
 | Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |

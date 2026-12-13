@@ -2,7 +2,8 @@
 
 Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE).
 Phase 1 delivered the institutional foundation, Phase 2 the classical AI layer,
-Phase 3 the quantum research layer.
+Phase 3 the quantum research layer, Phase 4 the research lab and validation
+layer.
 
 ## Layout
 
@@ -13,14 +14,22 @@ Phase 3 the quantum research layer.
 - `backend/app/integrations` — provider adapters and the integration registry.
 - `backend/app/quantum` — Phase 3 research layer: `contracts`, `simulator`,
   `providers`, `qml`, `optimization`, `patterns`, `research`. Pure numpy; no
-  order path, no hardware in this build.
+  order path, no hardware in this build. Phase 4 added `hybrid.py` (execution
+  planning).
+- `backend/app/research` — Phase 4 validation layer: `series`, `metrics`,
+  `strategies`, `backtest`, `datafeed`, `scheduler`. No order path.
+- `backend/app/markets/behaviour.py` — MBPI profiles (regime, volatility,
+  autocorrelation, motifs, sessions, strategy compatibility).
+- `backend/app/orchestration/risk_metrics.py` — VaR/CVaR/drawdown/concentration
+  measurement; feeds optional Guardian limits.
 - `backend/app/api/system.py` — system health, architecture, integrations, Mother Brain, audit.
 - `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
+- `backend/app/api/research.py` — validation API (`research.read` / `research.operate`).
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
-  `0003_quantum_research`).
+  `0003_quantum_research`, `0004_research_indexes`).
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
-- `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1) and
-  `ResearchPanel.tsx` (Phase 3).
+- `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
+  `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4).
 - `docs/` — architecture, security, integrations, operations, testing, roadmap,
   `quantum/` and `research/`.
 
@@ -76,6 +85,22 @@ docker compose build && docker compose up -d
   `tests/test_migrations.py` if you add one.
 - Frontend tests rely on `src/test-setup.ts` calling `cleanup()` after each test.
   Keep it, otherwise duplicate-text queries fail.
+- A `PriceSeries` must carry a `source` label. Never relabel fixture data as a
+  feed; tests use `test.*` labels.
+- A backtest status is derived from the six checks in `backtest.evaluate`, never
+  asserted by a caller. `validated` requires every check to pass.
+- `research` endpoints must answer `409` with the adapter's reason when no series
+  is available. Never substitute synthetic prices.
+- Behaviour profiles are versioned: persist a new row and close the previous one
+  with `valid_to`; do not overwrite.
+- `RiskLimits` optional fields default to `None` (not configured). Keep that
+  default so the Guardian behaves exactly as in Phase 1 until limits are set.
+- Hybrid quantum routing: a classical fallback is opt-in, recorded as
+  `kind=classical` with `classical_fallback=1.0`, and never labelled quantum or
+  hardware.
+- Migration `0004` only adds indexes. If you add tables, update
+  `tests/test_migrations.py` sets and bump the schema revision assertion in
+  `tests/test_api_system.py` and `.github/workflows/ci.yml`.
 
 ## Environment
 
