@@ -1,0 +1,136 @@
+# Test Strategy
+
+## Layers
+
+| Layer | Tool | Where | Runs in CI |
+| --- | --- | --- | --- |
+| Backend unit | `unittest` | `backend/tests/test_risk_guardian.py`, `test_mother_brain.py`, `test_market_divisions.py`, `test_integrations.py`, `test_security.py` | yes |
+| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py`, `test_quantum_api.py` | yes |
+| Quantum simulator correctness | `unittest` | `backend/tests/test_quantum_simulator.py` | yes |
+| Quantum providers and honesty | `unittest` | `backend/tests/test_quantum_providers.py` | yes |
+| Quantum ML | `unittest` | `backend/tests/test_quantum_qml.py` | yes |
+| Quantum optimisation | `unittest` | `backend/tests/test_quantum_optimization.py` | yes |
+| Research engine and validation | `unittest` | `backend/tests/test_quantum_research.py` | yes |
+| Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
+| Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
+| Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
+| Frontend unit | Vitest + jsdom | `frontend/src/api.test.ts` | yes |
+| Frontend component | Vitest + Testing Library | `frontend/src/SystemPanel.test.tsx`, `ResearchPanel.test.tsx` | yes |
+| Type checking | `mypy`, `tsc -b` | `backend/app`, `frontend/src` | yes |
+| Linting | `ruff`, `eslint` | both | yes |
+| Static security | `bandit -ll` | `backend/app` | yes |
+| Dependency audit | `pip-audit` | `backend/requirements.txt` | yes |
+| Deployment | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
+| Performance | `scripts/benchmark.py`, `scripts/quantum_benchmark.py` | manual | no |
+
+## Test environment
+
+`backend/tests/support.py` is imported before any `app.*` module. It:
+
+- forces `DATABASE_URL` to a per-process SQLite file under `/tmp` (ignoring an
+  inherited value),
+- sets `ENVIRONMENT=test`, `LIVE_TRADING_ENABLED=false` and high rate limits,
+- generates a Fernet key if none is set,
+- exposes `fresh_database()`, `legacy_database()`, `alembic()` and
+  `database_tables()`.
+
+Every test module that needs a database calls `fresh_database()` in
+`setUpClass`, so module order does not matter.
+
+## What the tests prove
+
+### Risk Guardian
+
+- Clean context allows; position-size breach reduces to the cap.
+- Daily loss, drawdown, consecutive losses, exposure, correlated exposure, closed
+  market, paused bot, non-positive equity all block with the correct scope.
+- Kill switch returns `EMERGENCY_STOP`.
+- Invalid limit configuration raises `RiskConfigurationError`.
+
+### Mother Brain
+
+- Happy path returns `TRADE` with all five stages in order.
+- Unusable data, unknown regime, missing intent, live policy, risk veto, closed
+  market and kill switch each produce the expected command and never permit
+  execution.
+- Oversized intent returns `REDUCE`, not `TRADE`.
+- Operator `PAUSE` is honoured; operator `TRADE` is rejected.
+- Operator `PAUSE` cannot downgrade `EMERGENCY_MODE`.
+- `BrainDecision` raises `RiskOverrideError` when constructed to bypass a veto.
+
+### Divisions
+
+- Seven divisions declared; only Deriv is `IMPLEMENTED`.
+- Cross-division market data, strategy and execution components are rejected.
+- Duplicate registration is rejected.
+
+### Integrations
+
+- All required providers are registered.
+- Non-Deriv providers report `UNAVAILABLE` and refuse probes.
+- Ultron never reports connected and refuses probes.
+- A Deriv health probe against an unreachable endpoint reports `DISCONNECTED`
+  with an error and no permissions (no network required).
+
+### Security
+
+- Password hash round trip; invalid hash rejected without raising.
+- Token envelope round trip; legacy unprefixed values decrypt; rotation works;
+  corrupt tokens raise `HTTPException`.
+- JWT round trip; tampered tokens raise `InvalidTokenError`.
+- Rate limiter blocks after the limit and is per identity and per bucket.
+- RBAC: default role, admin permissions, trader lacks `audit.read`,
+  `require_permission` raises 403.
+- Audit redaction replaces sensitive keys.
+
+### API integration
+
+- `/api/healthz` unchanged; OpenAPI still contains the market and agent routes.
+- Security headers present on responses.
+- Register/login/me; duplicate registration returns 409.
+- Denied login writes an audit event with no actor.
+- System health reports the schema revision and disabled execution flags.
+- Integrations require auth and report honest states.
+- Seven divisions in the architecture report.
+- Trader gets 403 on audit events and on probes; admin gets 200/409/404.
+- Mother Brain endpoint: `TRADE`, `EMERGENCY_MODE` and `WAIT` for live.
+- A live account is refused while `LIVE_TRADING_ENABLED=false` before any
+  provider call.
+
+### Migrations
+
+- `alembic upgrade head` produces exactly the model schema (table and column
+  parity with `Base.metadata`).
+- Head revision is `0002`.
+- `downgrade 0001` removes only the platform tables; re-upgrade restores them.
+- A legacy database without `alembic_version` is adopted: stamped `0001`,
+  upgraded, and existing user rows survive.
+
+## Commands
+
+```bash
+cd backend && ../.venv/bin/python -m unittest discover -s tests -v
+cd backend && ../.venv/bin/ruff check app tests && ../.venv/bin/ruff format --check app tests
+cd backend && ../.venv/bin/mypy app
+cd backend && ../.venv/bin/bandit -r app -ll -q
+cd backend && ../.venv/bin/pip-audit -r requirements.txt
+cd frontend && npm run lint && npm run build && npm test
+```
+
+## Gaps
+
+- No browser end-to-end test (Playwright). The SystemPanel is covered by
+  component tests only.
+- No load test. `scripts/benchmark.py` measures single-request latency.
+- Deriv-dependent paths are not exercised in CI because they need live network
+  access and a token. They are covered by unit tests for the failure path only.
+- No coverage threshold is enforced yet. The suite is broad but coverage is not
+  measured in CI.
+
+## Policy
+
+- A failing test is never skipped to make CI green. Fix the code or revert the
+  change.
+- New behaviour requires a test in the same change.
+- Tests must not fabricate broker responses: adapters are tested through their
+  failure paths or against real endpoints.

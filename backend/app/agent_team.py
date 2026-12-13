@@ -5,7 +5,6 @@ from typing import Literal
 
 from app.schemas import AgentReport, TradeAnalysisOut
 
-
 AgentStatus = Literal["pass", "block", "signal"]
 
 
@@ -17,10 +16,7 @@ def estimate_win_probability(
 ) -> tuple[Decimal, int, int, int]:
     if duration_unit == "t":
         horizon = duration
-        indices = (
-            (start, start + horizon)
-            for start in range(0, len(ticks) - horizon, horizon)
-        )
+        indices = ((start, start + horizon) for start in range(0, len(ticks) - horizon, horizon))
     else:
         seconds_per_unit = {"s": 1, "m": 60, "h": 3600, "d": 86400}
         horizon_seconds = duration * seconds_per_unit[duration_unit]

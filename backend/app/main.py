@@ -1,17 +1,22 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, time, timezone
+from datetime import UTC, datetime, time
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Literal, cast
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.config import settings
 from app.agent_team import estimate_win_probability, review_trade
-from app.database import Base, engine, get_db
+from app.api.quantum import router as quantum_router
+from app.api.system import router as system_router
+from app.config import settings
+from app.database import SessionLocal, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
+from app.enums import AuditOutcome
+from app.migrations import run_migrations
 from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
 from app.schemas import (
     AccountConnect,
@@ -21,39 +26,65 @@ from app.schemas import (
     AgentScanRequest,
     AgentSettingsOut,
     AgentSettingsUpdate,
-    MarketOut,
     Credentials,
+    MarketOut,
     TokenOut,
-    TradeCreate,
     TradeAnalysisOut,
     TradeAnalysisRequest,
+    TradeCreate,
     TradeOut,
     UserOut,
 )
 from app.security import (
+    DEFAULT_ROLE,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    assign_role,
     create_access_token,
     decrypt_token,
     encrypt_token,
+    ensure_default_roles,
     get_current_user,
     hash_password,
+    record_audit,
     verify_password,
 )
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
+    run_migrations()
+    with SessionLocal() as db:
+        ensure_default_roles(db)
     yield
 
 
 app = FastAPI(
     title="Deriv4 API",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
     openapi_url="/api/openapi.json",
     docs_url="/api/docs",
     redoc_url="/api/redoc",
 )
+
+if settings.cors_origin_list:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+app.add_middleware(
+    RateLimitMiddleware,
+    auth_limit=settings.rate_limit_auth_per_minute,
+    default_limit=settings.rate_limit_default_per_minute,
+)
+app.add_middleware(SecurityHeadersMiddleware)
+app.include_router(system_router)
+app.include_router(quantum_router)
+
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
@@ -101,11 +132,13 @@ async def list_markets() -> list[MarketOut]:
                 exchange_is_open=bool(item.get("exchange_is_open")),
             )
         )
-    return sorted(markets, key=lambda market: (market.market_name, market.submarket_name, market.display_name))
+    return sorted(
+        markets, key=lambda market: (market.market_name, market.submarket_name, market.display_name)
+    )
 
 
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201)
-def register(body: Credentials, db: DbSession) -> TokenOut:
+def register(body: Credentials, request: Request, db: DbSession) -> TokenOut:
     email = str(body.email).lower()
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -117,15 +150,37 @@ def register(body: Credentials, db: DbSession) -> TokenOut:
         db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
     db.refresh(user)
+    assign_role(db, user.id, DEFAULT_ROLE)
+    db.commit()
+    record_audit(
+        action="auth.register",
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        request=request,
+    )
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
 
 
 @app.post("/api/auth/login", response_model=TokenOut)
-def login(body: Credentials, db: DbSession) -> TokenOut:
+def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
     email = str(body.email).lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
+        record_audit(
+            action="auth.login",
+            outcome=AuditOutcome.DENIED,
+            resource_type="user",
+            request=request,
+        )
         raise HTTPException(status_code=401, detail="Incorrect email or password.")
+    record_audit(
+        action="auth.login",
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        request=request,
+    )
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
 
 
@@ -135,11 +190,13 @@ def me(user: CurrentUser) -> User:
 
 
 @app.post("/api/account", response_model=AccountOut)
-async def connect_account(body: AccountConnect, user: CurrentUser, db: DbSession) -> AccountOut:
+async def connect_account(
+    body: AccountConnect, request: Request, user: CurrentUser, db: DbSession
+) -> AccountOut:
     try:
         async with authorized_connection(body.token) as (connection, authorize):
             is_virtual = bool(authorize.get("is_virtual"))
-            actual_type = "demo" if is_virtual else "live"
+            actual_type: Literal["demo", "live"] = "demo" if is_virtual else "live"
             if actual_type != body.account_type:
                 raise HTTPException(
                     status_code=400,
@@ -159,6 +216,14 @@ async def connect_account(body: AccountConnect, user: CurrentUser, db: DbSession
     existing.currency = balance.get("currency") or authorize.get("currency") or "USD"
     existing.encrypted_token = encrypt_token(body.token)
     db.commit()
+    record_audit(
+        action="account.connect",
+        actor_user_id=user.id,
+        resource_type="trading_account",
+        resource_id=existing.id,
+        request=request,
+        detail={"account_type": actual_type},
+    )
     return AccountOut(
         account_type=actual_type,
         login_id=existing.login_id,
@@ -177,7 +242,7 @@ async def get_account(user: CurrentUser, db: DbSession) -> AccountOut:
         raise deriv_http_error(exc) from exc
     balance = response["balance"]
     return AccountOut(
-        account_type=account.account_type,
+        account_type=cast(Literal["demo", "live"], account.account_type),
         login_id=account.login_id,
         currency=balance.get("currency") or account.currency,
         balance=Decimal(str(balance["balance"])),
@@ -185,23 +250,26 @@ async def get_account(user: CurrentUser, db: DbSession) -> AccountOut:
 
 
 @app.delete("/api/account", status_code=204)
-def disconnect_account(user: CurrentUser, db: DbSession) -> None:
+def disconnect_account(request: Request, user: CurrentUser, db: DbSession) -> None:
     account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
     if account is not None:
+        account_id = account.id
         db.delete(account)
         db.commit()
+        record_audit(
+            action="account.disconnect",
+            actor_user_id=user.id,
+            resource_type="trading_account",
+            resource_id=account_id,
+            request=request,
+        )
 
 
 @app.get("/api/trades", response_model=list[TradeOut])
 async def trade_history(user: CurrentUser, db: DbSession) -> list[Trade]:
     account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
     trades = list(
-        db.scalars(
-            select(Trade)
-            .where(Trade.user_id == user.id)
-            .order_by(Trade.created_at.desc())
-            .limit(50)
-        )
+        db.scalars(select(Trade).where(Trade.user_id == user.id).order_by(Trade.created_at.desc()).limit(50))
     )
     active = list(
         db.scalars(
@@ -283,9 +351,7 @@ async def build_trade_analysis(
     return TradeAnalysisOut(
         symbol=body.symbol,
         market_name=str(
-            available_symbol.get("market_display_name")
-            or available_symbol.get("market")
-            or "Other"
+            available_symbol.get("market_display_name") or available_symbol.get("market") or "Other"
         ),
         exchange_is_open=bool(available_symbol.get("exchange_is_open")),
         balance=Decimal(str(balance_response["balance"]["balance"])),
@@ -301,7 +367,7 @@ async def build_trade_analysis(
 
 
 def current_day_profit(db: Session, user_id: int, account_id: int) -> Decimal:
-    start = datetime.combine(datetime.now(timezone.utc).date(), time.min, tzinfo=timezone.utc)
+    start = datetime.combine(datetime.now(UTC).date(), time.min, tzinfo=UTC)
     profits = db.scalars(
         select(Trade.profit).where(
             Trade.user_id == user_id,
@@ -334,7 +400,7 @@ async def evaluate_agent_team(
     open_exposure = sum((trade.stake for trade in open_trades), Decimal("0"))
     decision, reports = review_trade(
         analysis=analysis,
-        account_type=account.account_type,
+        account_type=cast(Literal["demo", "live"], account.account_type),
         stake=body.stake,
         balance=analysis.balance,
         max_trade_stake=settings.max_trade_stake,
@@ -402,6 +468,7 @@ def get_agent_settings(user: CurrentUser, db: DbSession) -> AgentSettingsOut:
 @app.put("/api/agents/settings", response_model=AgentSettingsOut)
 def update_agent_settings(
     body: AgentSettingsUpdate,
+    request: Request,
     user: CurrentUser,
     db: DbSession,
 ) -> AgentSettingsOut:
@@ -414,6 +481,18 @@ def update_agent_settings(
     agent_settings.demo_automation_enabled = body.demo_automation_enabled
     db.commit()
     db.refresh(agent_settings)
+    record_audit(
+        action="agents.settings.update",
+        actor_user_id=user.id,
+        resource_type="agent_settings",
+        resource_id=agent_settings.id,
+        request=request,
+        detail={
+            "demo_automation_enabled": body.demo_automation_enabled,
+            "daily_profit_target": str(body.daily_profit_target),
+            "daily_loss_limit": str(body.daily_loss_limit),
+        },
+    )
     return AgentSettingsOut.model_validate(agent_settings)
 
 
@@ -421,10 +500,7 @@ def update_agent_settings(
 def list_agent_runs(user: CurrentUser, db: DbSession) -> list[AgentRun]:
     return list(
         db.scalars(
-            select(AgentRun)
-            .where(AgentRun.user_id == user.id)
-            .order_by(AgentRun.created_at.desc())
-            .limit(20)
+            select(AgentRun).where(AgentRun.user_id == user.id).order_by(AgentRun.created_at.desc()).limit(20)
         )
     )
 
@@ -444,6 +520,7 @@ async def scan_with_agent_team(
 @app.post("/api/agents/demo-cycle", response_model=AgentRunOut, status_code=201)
 async def run_demo_agent_cycle(
     body: AgentScanRequest,
+    request: Request,
     user: CurrentUser,
     db: DbSession,
 ) -> AgentRunOut:
@@ -453,6 +530,14 @@ async def run_demo_agent_cycle(
     analysis, decision, reports = await evaluate_agent_team(db, user, account, body)
     run = persist_agent_run(db, user, account, analysis, decision, reports)
     if decision != "enter":
+        record_audit(
+            action="agents.demo_cycle",
+            actor_user_id=user.id,
+            resource_type="agent_run",
+            resource_id=run.id,
+            request=request,
+            detail={"decision": decision, "executed": False, "symbol": body.symbol},
+        )
         return AgentRunOut.model_validate(run)
 
     trade_body = TradeCreate(
@@ -463,7 +548,7 @@ async def run_demo_agent_cycle(
         duration_unit=body.duration_unit,
     )
     try:
-        trade = await create_trade(trade_body, user, db)
+        trade = await create_trade(trade_body, request, user, db)
     except HTTPException as exc:
         run.agents = [
             *run.agents[:-1],
@@ -479,6 +564,19 @@ async def run_demo_agent_cycle(
     run.trade_id = trade.id
     db.commit()
     db.refresh(run)
+    record_audit(
+        action="agents.demo_cycle",
+        actor_user_id=user.id,
+        resource_type="agent_run",
+        resource_id=run.id,
+        request=request,
+        detail={
+            "decision": decision,
+            "executed": True,
+            "symbol": body.symbol,
+            "trade_id": trade.id,
+        },
+    )
     return AgentRunOut.model_validate(run)
 
 
@@ -495,6 +593,7 @@ async def analyze_trade(
 @app.post("/api/trades/demo-auto", response_model=TradeOut, status_code=201)
 async def demo_auto_trade(
     body: TradeCreate,
+    request: Request,
     user: CurrentUser,
     db: DbSession,
 ) -> Trade:
@@ -506,6 +605,7 @@ async def demo_auto_trade(
             duration=body.duration,
             duration_unit=body.duration_unit,
         ),
+        request,
         user,
         db,
     )
@@ -521,7 +621,7 @@ async def demo_auto_trade(
 
 
 @app.post("/api/trades", response_model=TradeOut, status_code=201)
-async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> Trade:
+async def create_trade(body: TradeCreate, request: Request, user: CurrentUser, db: DbSession) -> Trade:
     account = require_account(db, user)
     if body.stake < settings.min_trade_stake:
         raise HTTPException(
@@ -532,6 +632,14 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
         raise HTTPException(
             status_code=422,
             detail=f"Stake exceeds the configured maximum of {settings.max_trade_stake}.",
+        )
+    if account.account_type == "live" and not settings.live_trading_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Live trading is disabled on this deployment. "
+                "Set LIVE_TRADING_ENABLED=true to permit real-funds orders."
+            ),
         )
     if account.account_type == "live" and not body.acknowledge_live_risk:
         raise HTTPException(
@@ -590,9 +698,7 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
                 }
             )
             proposal = proposal_response["proposal"]
-            buy_response = await connection.call(
-                {"buy": proposal["id"], "price": proposal["ask_price"]}
-            )
+            buy_response = await connection.call({"buy": proposal["id"], "price": proposal["ask_price"]})
     except DerivAPIError as exc:
         trade.status = "failed"
         db.commit()
@@ -605,4 +711,18 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
     trade.status = "open"
     db.commit()
     db.refresh(trade)
+    record_audit(
+        action="trade.submit",
+        actor_user_id=user.id,
+        resource_type="trade",
+        resource_id=trade.id,
+        request=request,
+        detail={
+            "symbol": trade.symbol,
+            "contract_type": trade.contract_type,
+            "stake": str(trade.stake),
+            "account_type": account.account_type,
+            "contract_id": trade.contract_id,
+        },
+    )
     return trade

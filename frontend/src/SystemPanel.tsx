@@ -1,0 +1,204 @@
+import { useEffect, useState } from "react";
+import { Activity, AlertTriangle, ServerCog } from "lucide-react";
+import {
+  ApiError,
+  getArchitecture,
+  getIntegrations,
+  getSystemHealth,
+  type ArchitectureReport,
+  type CapabilityState,
+  type IntegrationDescriptor,
+  type SystemHealth,
+} from "./api";
+
+const STATE_LABELS: Record<CapabilityState, string> = {
+  implemented: "Implemented",
+  tested: "Tested",
+  verified: "Verified",
+  experimental: "Experimental",
+  unverified: "Unverified",
+  stale: "Stale",
+  disconnected: "Disconnected",
+  unavailable: "Unavailable",
+};
+
+function stateClass(state: string) {
+  if (state === "verified" || state === "implemented" || state === "ok") return "ok";
+  if (state === "tested") return "info";
+  if (state === "experimental" || state === "unverified" || state === "stale" || state === "degraded") {
+    return "warn";
+  }
+  if (state === "unavailable" || state === "disconnected") return "neutral";
+  return "bad";
+}
+
+export function SystemPanel() {
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [integrations, setIntegrations] = useState<IntegrationDescriptor[]>([]);
+  const [architecture, setArchitecture] = useState<ArchitectureReport | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [restricted, setRestricted] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([getSystemHealth(), getIntegrations(), getArchitecture()])
+      .then(([nextHealth, nextIntegrations, nextArchitecture]) => {
+        if (!active) return;
+        setHealth(nextHealth);
+        setIntegrations(nextIntegrations);
+        setArchitecture(nextArchitecture);
+        setError("");
+      })
+      .catch((reason: unknown) => {
+        if (!active) return;
+        if (reason instanceof ApiError && (reason.status === 401 || reason.status === 403)) {
+          setRestricted(true);
+          return;
+        }
+        setError(reason instanceof Error ? reason.message : "System status could not be loaded.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  return (
+    <section className="panel system-panel" id="system">
+      <div className="panel-heading">
+        <div>
+          <div className="eyebrow">OPERATIONS</div>
+          <h2>System status</h2>
+          <p>
+            Reported by the backend. Anything not proven working is labelled unavailable or
+            unverified instead of being shown as connected.
+          </p>
+        </div>
+        <div className="panel-icon"><ServerCog size={21} /></div>
+      </div>
+
+      {loading && <div className="system-state">Loading system status…</div>}
+
+      {!loading && restricted && (
+        <div className="system-state">
+          <AlertTriangle size={15} /> Your role cannot read system status. Ask an administrator for the
+          system.read permission.
+        </div>
+      )}
+
+      {!loading && !restricted && error && (
+        <div className="system-state bad">
+          <AlertTriangle size={15} /> {error}
+        </div>
+      )}
+
+      {!loading && !restricted && !error && health && (
+        <>
+          <div className="system-summary">
+            <span className={`system-badge ${stateClass(health.status)}`}>{health.status.toUpperCase()}</span>
+            <span className="system-meta">Phase {health.phase}</span>
+            <span className="system-meta">Schema {health.schema_revision ?? "unknown"}</span>
+            <span className="system-meta">{health.environment}</span>
+          </div>
+          <div className="system-flags">
+            <span className={`system-badge ${health.execution.live_trading_enabled ? "warn" : "ok"}`}>
+              Live trading {health.execution.live_trading_enabled ? "enabled" : "disabled"}
+            </span>
+            <span className={`system-badge ${health.execution.mother_brain_routes_orders ? "bad" : "ok"}`}>
+              Mother Brain {health.execution.mother_brain_routes_orders ? "routes orders" : "advisory only"}
+            </span>
+            <span className={`system-badge ${health.execution.agents_live_execution ? "bad" : "ok"}`}>
+              Agents {health.execution.agents_live_execution ? "trade live" : "never trade live"}
+            </span>
+          </div>
+
+          <div className="system-grid">
+            {health.components.map((component) => (
+              <article className="system-card" key={component.name}>
+                <div className="system-card-head">
+                  <strong>{component.name}</strong>
+                  <span className={`system-badge ${stateClass(component.status)}`}>{component.status}</span>
+                </div>
+                <p>{component.detail || "No detail reported."}</p>
+              </article>
+            ))}
+          </div>
+
+          <h3 className="system-subtitle">Market divisions</h3>
+          {architecture && architecture.divisions.length > 0 ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Division</th><th>State</th><th>Providers</th><th>Execution</th></tr>
+                </thead>
+                <tbody>
+                  {architecture.divisions.map((division) => (
+                    <tr key={division.division}>
+                      <td><strong>{division.title}</strong><small>{division.scope}</small></td>
+                      <td>
+                        <span className={`system-badge ${stateClass(division.state)}`}>
+                          {STATE_LABELS[division.state] ?? division.state}
+                        </span>
+                      </td>
+                      <td>{division.providers.length > 0 ? division.providers.join(", ") : "None connected"}</td>
+                      <td>{division.execution_available ? "Available" : "Not available"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="system-state">No division contracts are registered.</div>
+          )}
+
+          <h3 className="system-subtitle">Integration registry</h3>
+          {integrations.length > 0 ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Provider</th><th>Connection</th><th>Market data</th><th>Probe</th></tr>
+                </thead>
+                <tbody>
+                  {integrations.map((integration) => (
+                    <tr key={integration.provider}>
+                      <td><strong>{integration.display_name}</strong><small>{integration.provider}</small></td>
+                      <td>
+                        <span className={`system-badge ${stateClass(integration.capabilities.connection)}`}>
+                          {STATE_LABELS[integration.capabilities.connection] ?? integration.capabilities.connection}
+                        </span>
+                      </td>
+                      <td>
+                        {STATE_LABELS[integration.capabilities.market_data] ?? integration.capabilities.market_data}
+                      </td>
+                      <td>{integration.probe_supported ? "Supported" : "Not available"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="system-state">No integrations are registered.</div>
+          )}
+
+          {architecture && architecture.limitations.length > 0 && (
+            <>
+              <h3 className="system-subtitle">Known limitations</h3>
+              <ul className="system-limitations">
+                {architecture.limitations.map((limitation) => (
+                  <li key={limitation}>{limitation}</li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          <div className="inline-help">
+            <Activity size={14} /> Checked {new Date(health.checked_at).toLocaleString()}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

@@ -1,14 +1,35 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Table,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
 
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
+
+
+# ---------------------------------------------------------------------------
+# Existing Deriv4 tables. Column definitions are unchanged so that databases
+# created by earlier releases keep working.
+# ---------------------------------------------------------------------------
 
 
 class User(Base):
@@ -21,9 +42,7 @@ class User(Base):
     account: Mapped["TradingAccount | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan", uselist=False
     )
-    trades: Mapped[list["Trade"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
+    trades: Mapped[list["Trade"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
 
 class TradingAccount(Base):
@@ -90,3 +109,510 @@ class AgentSettings(Base):
     daily_loss_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     demo_automation_enabled: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+# ---------------------------------------------------------------------------
+# Control plane: identity, access control, audit, automation jobs.
+# ---------------------------------------------------------------------------
+
+role_permissions = Table(
+    "role_permissions",
+    Base.metadata,
+    Column("role_id", ForeignKey("roles.id", ondelete="CASCADE"), primary_key=True),
+    Column("permission_id", ForeignKey("permissions.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+
+
+class Role(Base):
+    __tablename__ = "roles"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    description: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    permissions: Mapped[list[Permission]] = relationship(secondary=role_permissions)
+
+
+class UserRole(Base):
+    __tablename__ = "user_roles"
+    __table_args__ = (UniqueConstraint("user_id", "role_id", name="uq_user_roles_user_role"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    role_id: Mapped[int] = mapped_column(ForeignKey("roles.id", ondelete="CASCADE"), index=True)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class ApiKey(Base):
+    __tablename__ = "api_keys"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    key_prefix: Mapped[str] = mapped_column(String(12), index=True)
+    hashed_key: Mapped[str] = mapped_column(String(128), unique=True)
+    scopes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class MfaCredential(Base):
+    """MFA enrolment record. Verification is not implemented in Phase 1."""
+
+    __tablename__ = "mfa_credentials"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    method: Mapped[str] = mapped_column(String(16), default="totp")
+    secret_encrypted: Mapped[str] = mapped_column(String(1024))
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        Index("ix_audit_events_created_at", "created_at"),
+        Index("ix_audit_events_actor_action", "actor_user_id", "action"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    actor_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    action: Mapped[str] = mapped_column(String(64), index=True)
+    resource_type: Mapped[str] = mapped_column(String(48), default="")
+    resource_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(16), default="success")
+    ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AutomationJob(Base):
+    __tablename__ = "automation_jobs"
+    __table_args__ = (UniqueConstraint("name", name="uq_automation_jobs_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(96))
+    kind: Mapped[str] = mapped_column(String(48), default="scheduled")
+    schedule: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SystemHealthSnapshot(Base):
+    __tablename__ = "system_health_snapshots"
+    __table_args__ = (Index("ix_health_component_created", "component", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    component: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(16))
+    latency_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# ---------------------------------------------------------------------------
+# Market data and intelligence.
+# ---------------------------------------------------------------------------
+
+
+class BrokerConnection(Base):
+    __tablename__ = "broker_connections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", "environment", name="uq_broker_connection_owner"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="demo")
+    status: Mapped[str] = mapped_column(String(16), default="disconnected")
+    encrypted_credentials: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class Instrument(Base):
+    __tablename__ = "instruments"
+    __table_args__ = (UniqueConstraint("provider", "symbol", name="uq_instruments_provider_symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    display_name: Mapped[str] = mapped_column(String(128))
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    market: Mapped[str] = mapped_column(String(48), default="")
+    submarket: Mapped[str] = mapped_column(String(48), default="")
+    currency: Mapped[str] = mapped_column(String(16), default="")
+    exchange_is_open: Mapped[bool] = mapped_column(Boolean, default=False)
+    metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class MarketDataCursor(Base):
+    """Freshness metadata for a market-data stream. Raw ticks are not stored here."""
+
+    __tablename__ = "market_data_cursors"
+    __table_args__ = (UniqueConstraint("provider", "symbol", "timeframe", name="uq_market_data_cursor"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    timeframe: Mapped[str] = mapped_column(String(16), default="tick")
+    last_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    source: Mapped[str] = mapped_column(String(64), default="")
+    status: Mapped[str] = mapped_column(String(16), default="unverified")
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+
+
+class MarketBehaviourProfile(Base):
+    __tablename__ = "market_behaviour_profiles"
+    __table_args__ = (Index("ix_mbp_division_symbol", "division", "symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    regime: Mapped[str] = mapped_column(String(32), default="unknown")
+    volatility: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    trend_strength: Mapped[Decimal | None] = mapped_column(Numeric(12, 6), nullable=True)
+    features: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    sample_size: Mapped[int] = mapped_column(Integer, default=0)
+    valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    valid_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PatternRecord(Base):
+    __tablename__ = "pattern_records"
+    __table_args__ = (Index("ix_pattern_symbol_key", "symbol", "pattern_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    pattern_key: Mapped[str] = mapped_column(String(64))
+    occurrences: Mapped[int] = mapped_column(Integer, default=0)
+    success_rate: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
+    sample_size: Mapped[int] = mapped_column(Integer, default=0)
+    context: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StrategyDefinition(Base):
+    __tablename__ = "strategy_definitions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    versions: Mapped[list["StrategyVersion"]] = relationship(
+        back_populates="strategy", cascade="all, delete-orphan"
+    )
+
+
+class StrategyVersion(Base):
+    __tablename__ = "strategy_versions"
+    __table_args__ = (UniqueConstraint("strategy_id", "version", name="uq_strategy_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    strategy_id: Mapped[int] = mapped_column(
+        ForeignKey("strategy_definitions.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    parameters: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    code_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    strategy: Mapped[StrategyDefinition] = relationship(back_populates="versions")
+
+
+class Bot(Base):
+    """A bot/agent registry entry. Live execution is off unless explicitly enabled."""
+
+    __tablename__ = "bots"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_bots_user_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(64))
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    strategy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("strategy_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="paused")
+    live_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    config: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Signal(Base):
+    __tablename__ = "signals"
+    __table_args__ = (Index("ix_signals_symbol_created", "symbol", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    bot_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bots.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    direction: Mapped[str] = mapped_column(String(8))
+    confidence: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
+    strategy_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("strategy_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    features: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+# ---------------------------------------------------------------------------
+# Execution, portfolio and risk records.
+# ---------------------------------------------------------------------------
+
+
+class Order(Base):
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_orders_idempotency_key"),
+        CheckConstraint("quantity > 0", name="ck_orders_quantity_positive"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    bot_id: Mapped[int | None] = mapped_column(ForeignKey("bots.id", ondelete="SET NULL"), nullable=True)
+    signal_id: Mapped[int | None] = mapped_column(
+        ForeignKey("signals.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    side: Mapped[str] = mapped_column(String(8))
+    order_type: Mapped[str] = mapped_column(String(16), default="market")
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8))
+    limit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    idempotency_key: Mapped[str] = mapped_column(String(96))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class Execution(Base):
+    __tablename__ = "executions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    provider_execution_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    filled_quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    fill_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    fee: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    status: Mapped[str] = mapped_column(String(20), default="submitted")
+    raw: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class Position(Base):
+    __tablename__ = "positions"
+    __table_args__ = (Index("ix_positions_account_symbol", "account_id", "symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("trading_accounts.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    average_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    realized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class PortfolioSnapshot(Base):
+    __tablename__ = "portfolio_snapshots"
+    __table_args__ = (Index("ix_portfolio_account_taken", "account_id", "taken_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("trading_accounts.id", ondelete="CASCADE"), index=True)
+    equity: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    cash: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    gross_exposure: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    drawdown: Mapped[Decimal] = mapped_column(Numeric(12, 6), default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(16), default="USD")
+    taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    provenance: Mapped[str] = mapped_column(String(64), default="unknown")
+
+
+class RiskAssessment(Base):
+    __tablename__ = "risk_assessments"
+    __table_args__ = (Index("ix_risk_subject", "subject_type", "subject_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    subject_type: Mapped[str] = mapped_column(String(24))
+    subject_id: Mapped[str] = mapped_column(String(64))
+    scope: Mapped[str] = mapped_column(String(16), index=True)
+    verdict: Mapped[str] = mapped_column(String(20), index=True)
+    score: Mapped[Decimal | None] = mapped_column(Numeric(8, 4), nullable=True)
+    breaches: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    inputs: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class BacktestRecord(Base):
+    __tablename__ = "backtest_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    strategy_version_id: Mapped[int] = mapped_column(
+        ForeignKey("strategy_versions.id", ondelete="CASCADE"), index=True
+    )
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    timeframe: Mapped[str] = mapped_column(String(16), default="1h")
+    data_range_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    data_range_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ModelVersion(Base):
+    __tablename__ = "model_versions"
+    __table_args__ = (UniqueConstraint("division", "name", "version", name="uq_model_version"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    name: Mapped[str] = mapped_column(String(96))
+    version: Mapped[str] = mapped_column(String(32))
+    artifact_uri: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="experimental")
+    metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+# ---------------------------------------------------------------------------
+# Phase 3: quantum research records.
+#
+# These tables store what was actually run: the experiment spec, the provider
+# that executed it, whether that provider was a simulator or hardware, and the
+# measured metrics. A row can never claim hardware execution unless the provider
+# kind recorded here is ``hardware``.
+# ---------------------------------------------------------------------------
+
+
+class QuantumExperiment(Base):
+    __tablename__ = "quantum_experiments"
+    __table_args__ = (UniqueConstraint("key", "spec_hash", name="uq_quantum_experiment_spec"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(24), index=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    seed: Mapped[int] = mapped_column(Integer, default=0)
+    spec_hash: Mapped[str] = mapped_column(String(64), index=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="registered")
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    runs: Mapped[list["QuantumRun"]] = relationship(back_populates="experiment", cascade="all, delete-orphan")
+
+
+class QuantumRun(Base):
+    __tablename__ = "quantum_runs"
+    __table_args__ = (Index("ix_quantum_runs_experiment_created", "experiment_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    experiment_id: Mapped[int] = mapped_column(
+        ForeignKey("quantum_experiments.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(48), index=True)
+    provider_kind: Mapped[str] = mapped_column(String(16))
+    is_hardware: Mapped[bool] = mapped_column(Boolean, default=False)
+    simulator_status: Mapped[str] = mapped_column(String(16))
+    hardware_status: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    artifacts: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    duration_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    experiment: Mapped[QuantumExperiment] = relationship(back_populates="runs")
+
+
+class ResearchHypothesis(Base):
+    __tablename__ = "research_hypotheses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    statement: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="proposed", index=True)
+    experiment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("quantum_experiments.id", ondelete="SET NULL"), nullable=True
+    )
+    validation: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class QuantumBenchmark(Base):
+    __tablename__ = "quantum_benchmarks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    problem: Mapped[str] = mapped_column(String(48), index=True)
+    size: Mapped[int] = mapped_column(Integer)
+    classical_objective: Mapped[float] = mapped_column(Float)
+    quantum_objective: Mapped[float] = mapped_column(Float)
+    classical_seconds: Mapped[float] = mapped_column(Float)
+    quantum_seconds: Mapped[float] = mapped_column(Float)
+    winner: Mapped[str] = mapped_column(String(16))
+    provider: Mapped[str] = mapped_column(String(48))
+    is_hardware: Mapped[bool] = mapped_column(Boolean, default=False)
+    spec_hash: Mapped[str] = mapped_column(String(128))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class PatternDiscovery(Base):
+    __tablename__ = "pattern_discoveries"
+    __table_args__ = (Index("ix_pattern_discoveries_symbol_created", "symbol", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    division: Mapped[str] = mapped_column(String(16), index=True)
+    symbol: Mapped[str] = mapped_column(String(48), index=True)
+    source: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(32))
+    position: Mapped[int] = mapped_column(Integer)
+    score: Mapped[float] = mapped_column(Float)
+    classical_score: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16), default="experimental")
+    spec_hash: Mapped[str] = mapped_column(String(128), index=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
