@@ -432,6 +432,38 @@ export interface DriftSummary {
   created_at: string;
 }
 
+export interface ChampionEvent {
+  id: number;
+  champion_id: number;
+  division: string;
+  symbol: string;
+  strategy_key: string;
+  action: "promoted" | "replaced" | "reinstated" | "demoted" | string;
+  actor: string;
+  reason: string;
+  evidence: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ProviderConnectivity {
+  provider: string;
+  state: string;
+  error: string | null;
+  observed_at: string | null;
+  retry_allowed: boolean;
+}
+
+export interface DataIntegrity {
+  datasets: number;
+  dataset_versions: number;
+  behaviour_profiles: number;
+  evaluations: number;
+  champions: number;
+  drift_observations: number;
+  champion_events: number;
+  providers: ProviderConnectivity[];
+}
+
 export interface IntelligenceSummary {
   as_of: string;
   tasks: {
@@ -442,6 +474,7 @@ export interface IntelligenceSummary {
   };
   champions: ChampionSummary[];
   drift: DriftSummary[];
+  data_integrity: DataIntegrity;
   live_eligible_champions: 0;
   note: string;
 }
@@ -481,3 +514,7 @@ export const getIntelligenceSummary = () => api<IntelligenceSummary>("/intellige
 export const surveyResearch = () =>
   api<{ dispatched: number; tasks: string[] }>("/intelligence/survey", { method: "POST" });
 export const getGovernanceState = () => api<GovernanceState>("/governance/state");
+export const getChampionHistory = (division: string, symbol: string) =>
+  api<{ events: ChampionEvent[] }>(
+    `/intelligence/champions/${encodeURIComponent(division)}/${encodeURIComponent(symbol)}/history`,
+  );

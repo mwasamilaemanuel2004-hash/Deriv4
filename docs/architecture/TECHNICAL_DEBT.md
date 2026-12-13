@@ -278,12 +278,12 @@ per-provider backoff, so a provider that recovers between cycles is noticed late
 and one that fails repeatedly is probed at the director's pace rather than its
 own. Needed: a per-provider `next_probe_at` with exponential backoff.
 
-### 33. Champion events are not exposed in the UI
+### 33. Champion decisions are shown, not yet acted on — PARTLY FIXED
 
-`strategy_champion_events` is readable through
-`GET /api/intelligence/champions/{division}/{symbol}/history`, but the frontend
-does not render it. An operator can see the current status and not the decision
-that produced it. Needed: a history panel on the strategy workspace.
+`IntelligencePanel` now renders the data-integrity strip (row counts and the
+newest recorded provider state, with the provider error) and loads
+`GET /api/intelligence/champions/{division}/{symbol}/history` on request. Still
+missing: a demote action in the UI, so a demotion is currently an API call.
 
 ### 34. A demotion does not trigger a re-evaluation
 

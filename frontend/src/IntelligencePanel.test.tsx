@@ -46,6 +46,24 @@ const intelligence = {
       created_at: "2026-01-01T11:30:00Z",
     },
   ],
+  data_integrity: {
+    datasets: 3,
+    dataset_versions: 3,
+    behaviour_profiles: 1,
+    evaluations: 2,
+    champions: 1,
+    drift_observations: 1,
+    champion_events: 2,
+    providers: [
+      {
+        provider: "deriv",
+        state: "connected",
+        error: null,
+        observed_at: "2026-01-01T11:00:00Z",
+        retry_allowed: true,
+      },
+    ],
+  },
   live_eligible_champions: 0 as const,
   note: "champions are research designations",
 };
@@ -68,6 +86,7 @@ const governance = {
 const getIntelligenceSummary = vi.fn();
 const getGovernanceState = vi.fn();
 const surveyResearch = vi.fn();
+const getChampionHistory = vi.fn();
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -76,6 +95,7 @@ vi.mock("./api", async () => {
     getIntelligenceSummary: () => getIntelligenceSummary(),
     getGovernanceState: () => getGovernanceState(),
     surveyResearch: () => surveyResearch(),
+    getChampionHistory: (division: string, symbol: string) => getChampionHistory(division, symbol),
   };
 });
 
@@ -84,6 +104,7 @@ describe("IntelligencePanel", () => {
     getIntelligenceSummary.mockReset();
     getGovernanceState.mockReset();
     surveyResearch.mockReset();
+    getChampionHistory.mockReset();
   });
 
   it("shows the live lock, tasks, champions and drift", async () => {
@@ -98,6 +119,65 @@ describe("IntelligencePanel", () => {
     expect(screen.getAllByText("trend.sma_cross").length).toBeGreaterThan(0);
     expect(screen.getByText("stable")).toBeTruthy();
     expect(screen.getByText("not eligible")).toBeTruthy();
+    expect(screen.getByText("deriv: connected")).toBeTruthy();
+    expect(screen.getByText("3 dataset(s)")).toBeTruthy();
+  });
+
+  it("shows a disconnected provider with its error instead of a healthy badge", async () => {
+    getIntelligenceSummary.mockResolvedValue({
+      ...intelligence,
+      data_integrity: {
+        ...intelligence.data_integrity,
+        datasets: 0,
+        providers: [
+          {
+            provider: "deriv",
+            state: "disconnected",
+            error: "Deriv rejected the WebSocket handshake with HTTP 520",
+            observed_at: "2026-01-01T11:00:00Z",
+            retry_allowed: false,
+          },
+        ],
+      },
+    });
+    getGovernanceState.mockResolvedValue(governance);
+
+    render(<IntelligencePanel />);
+
+    expect(await screen.findByText("deriv: disconnected")).toBeTruthy();
+    expect(screen.getByText(/HTTP 520/)).toBeTruthy();
+    expect(screen.getByText(/No market data has been stored/)).toBeTruthy();
+  });
+
+  it("loads the champion decision history on request", async () => {
+    getIntelligenceSummary.mockResolvedValue(intelligence);
+    getGovernanceState.mockResolvedValue(governance);
+    getChampionHistory.mockResolvedValue({
+      events: [
+        {
+          id: 2,
+          champion_id: 1,
+          division: "deriv",
+          symbol: "R_100",
+          strategy_key: "trend.sma_cross",
+          action: "demoted",
+          actor: "ops@example.com",
+          reason: "two degrading windows in the last fortnight",
+          evidence: { forced: false },
+          created_at: "2026-01-01T11:45:00Z",
+        },
+      ],
+    });
+
+    render(<IntelligencePanel />);
+
+    const button = await screen.findByRole("button", { name: "History" });
+    button.click();
+
+    expect(await screen.findByText(/Champion decisions for deriv\/R_100/)).toBeTruthy();
+    expect(screen.getByText("ops@example.com")).toBeTruthy();
+    expect(screen.getByText("demoted")).toBeTruthy();
+    expect(getChampionHistory).toHaveBeenCalledWith("deriv", "R_100");
   });
 
   it("states that no champion exists instead of inventing one", async () => {
