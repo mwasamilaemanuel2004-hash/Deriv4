@@ -1,0 +1,167 @@
+# AGENTS.md
+
+Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE).
+Phase 1 delivered the institutional foundation, Phase 2 the classical AI layer,
+Phase 3 the quantum research layer, Phase 4 the research lab and validation
+layer, Phase 4C/4D the background worker, dataset versioning, institutional
+validation suite and the validation centre, and Phase 5 the autonomous background
+layer (research director, champion/challenger, drift, governance and execution
+modes).
+
+## Layout
+
+- `backend/app` — FastAPI application. Entry point `app/main.py`.
+- `backend/app/security` — passwords, token crypto, JWT, RBAC, audit, rate limit, headers, MFA.
+- `backend/app/markets` — division contracts, registry, Deriv division adapters.
+- `backend/app/orchestration` — `risk_guardian.py` (leaf module) and `mother_brain.py`.
+- `backend/app/integrations` — provider adapters, the integration registry, and
+  `connectivity.py` (the single record of provider state that gates research).
+- `backend/app/quantum` — Phase 3 research layer: `contracts`, `simulator`,
+  `providers`, `qml`, `optimization`, `patterns`, `research`. Pure numpy; no
+  order path, no hardware in this build. Phase 4 added `hybrid.py` (execution
+  planning).
+- `backend/app/research` — Phase 4 validation layer: `series`, `metrics`,
+  `strategies`, `backtest`, `datafeed`, `scheduler`. No order path.
+- `backend/app/markets/behaviour.py` — MBPI profiles (regime, volatility,
+  autocorrelation, motifs, sessions, strategy compatibility).
+- `backend/app/orchestration/risk_metrics.py` — VaR/CVaR/drawdown/concentration
+  measurement; feeds optional Guardian limits.
+- `backend/app/api/system.py` — system health, architecture, integrations, Mother Brain, audit.
+- `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
+- `backend/app/api/research.py` — validation API (`research.read` / `research.operate`).
+- `backend/app/workers/` — `runtime.py` (queue, claims, retries, dead letter,
+  heartbeat) and `handlers.py` (job kinds). `backend/scripts/worker.py` is the CLI.
+- `backend/app/data/datasets.py` — ingestion, quality report, content hash,
+  version lineage, freshness gate.
+- `backend/app/validation/` — `replay.py`, `risk_scenarios.py`, `security_checks.py`.
+- `backend/app/security/redaction.py` — shared credential redactor.
+- `backend/app/markets/readiness.py` — division readiness from evidence.
+- `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
+- `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
+  gated on recorded provider connectivity), `champion.py` (six evidence gates,
+  promotion, demotion and `strategy_champion_events` history), `drift.py`
+  (champion monitoring).
+- `backend/app/governance/` — `incidents.py`: incidents, `system_flags`,
+  emergency stop. `backend/app/execution/modes.py` is the only execution gate.
+- `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
+- `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
+  `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
+  `0006_autonomous_operations`, `0007_champion_history`). The current head is
+  asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
+  `.github/workflows/ci.yml`; bump all three when adding a migration.
+- `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
+- `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
+  `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),
+  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5).
+- `docs/` — architecture, security, integrations, operations, testing, roadmap,
+  `quantum/` and `research/`.
+
+## Commands
+
+```bash
+# backend (use the repo venv)
+cd backend
+../.venv/bin/python -m unittest discover -s tests -v
+../.venv/bin/ruff check app tests && ../.venv/bin/ruff format --check app tests
+../.venv/bin/mypy app
+../.venv/bin/bandit -r app -ll -q
+../.venv/bin/pip-audit -r requirements.txt
+../.venv/bin/python scripts/benchmark.py
+../.venv/bin/python scripts/quantum_benchmark.py
+
+# frontend
+cd frontend
+npm run lint && npm run build && npm test
+
+# worker (one pass, validation jobs only)
+cd backend && ../.venv/bin/python scripts/worker.py --once --seed-validation
+
+# stack
+docker compose build && docker compose up -d
+```
+
+## Conventions and invariants
+
+- `app.config.Settings` is instantiated at import time; tests must set env before
+  importing `app.*` (see `tests/support.py`).
+- `app/health.py` holds `AdapterHealth` to avoid a circular import between
+  `app.markets` and `app.integrations`. Import it from there, not from
+  `app.markets.contracts` (which only re-exports it).
+- `risk_guardian.py` must stay a leaf module (only `app.enums`).
+- `BrainDecision` refuses to construct an executing decision under a veto
+  (`RiskOverrideError`). Never weaken this.
+- Live orders: `LIVE_TRADING_ENABLED` defaults to false and `POST /api/trades`
+  returns 403 for live accounts while false. Agents never submit live orders.
+- Capability labels are honest: only mark `VERIFIED` after exercising the real
+  provider. Non-Deriv providers must report `UNAVAILABLE`.
+- Never fabricate balances, trades, P&L or connection status.
+- SQLite is used for tests only; migrations must stay portable to PostgreSQL.
+- `models.py` uses `mapped_column`; the `role_permissions` `Table` needs
+  `Column(...)` (a `MappedColumn` breaks SQLAlchemy).
+- Quantum honesty: `RunProvenance.is_hardware` comes from the provider kind, never
+  from a caller flag. A hardware provider that is not reachable raises; it never
+  returns an optimistic default. `hardware` stays `unknown` until a real backend
+  answers a job. Do not add a config switch that claims hardware.
+- The Mother Brain `RESEARCH` stage only accepts `validated` evidence, adds at
+  most `0.10` confidence, and runs before the risk gate. Never move research
+  after risk and never let evidence satisfy a risk veto.
+- Quantum results are `experimental` until an independent re-run validates them;
+  a discovery is not a trading signal.
+- New quantum tables live in migration `0003`; update `QUANTUM_TABLES` in
+  `tests/test_migrations.py` if you add one.
+- Frontend tests rely on `src/test-setup.ts` calling `cleanup()` after each test.
+  Keep it, otherwise duplicate-text queries fail.
+- A `PriceSeries` must carry a `source` label. Never relabel fixture data as a
+  feed; tests use `test.*` labels.
+- A backtest status is derived from the six checks in `backtest.evaluate`, never
+  asserted by a caller. `validated` requires every check to pass.
+- `research` endpoints must answer `409` with the adapter's reason when no series
+  is available. Never substitute synthetic prices.
+- Behaviour profiles are versioned: persist a new row and close the previous one
+  with `valid_to`; do not overwrite.
+- `RiskLimits` optional fields default to `None` (not configured). Keep that
+  default so the Guardian behaves exactly as in Phase 1 until limits are set.
+- Hybrid quantum routing: a classical fallback is opt-in, recorded as
+  `kind=classical` with `classical_fallback=1.0`, and never labelled quantum or
+  hardware.
+- Migration `0004` only adds indexes. If you add tables, update
+  `tests/test_migrations.py` sets and bump the schema revision assertion in
+  `tests/test_api_system.py` and `.github/workflows/ci.yml` (currently `0006`).
+- The worker is the only place scheduled work executes. API routes enqueue;
+  they never run a job inline. Do not add an execution adapter import to
+  `app/workers/handlers.py` or to anything under `app/validation/`.
+- A finished job must stay claimable (`CLAIMABLE_STATUSES` in
+  `app/workers/runtime.py`). Removing `succeeded`/`skipped` silently stops every
+  cadence after its first run; the regression test is
+  `test_scheduled_job_runs_again_on_its_next_cadence`.
+- Job errors are redacted before storage. Keep `redact()` in `_finish`.
+- Execution modes: `research` is the default and the only safe default. Live
+  routing needs `LIVE_TRADING_ENABLED=true` **and** an unexpired
+  `execution_authorizations` row **and** `risk_approved` **and** a clear
+  emergency stop. Never weaken one of those four checks to make a test pass; the
+  regression tests are in `tests/test_execution_modes.py`.
+- A champion is a research designation. `promote_if_eligible` must never write an
+  authorization, a mode or an order, and every API response keeps
+  `live_eligible: false`.
+- The director queues work; it never runs it. New intents must be justified by a
+  recorded fact (readiness, dataset age, champion presence), and a division with
+  no adapter must produce no task.
+- Incidents are keyed and idempotent: raising the same key updates the open row
+  and keeps the last five observations in `detail.history`.
+- Validation statuses are earned: `passed` means exercised, `blocked` means the
+  component does not exist, `unverified` means the tool is missing. Never fold
+  blocked or unverified into passed to make a suite green.
+- `MAX_REPLAY_BARS` (2000) and `MAX_STORED_BARS` (5000) are deliberate caps. Do
+  not raise them to make a large dataset "work"; see `TECHNICAL_DEBT.md`.
+- Readiness comes from adapter + dataset evidence (`app/markets/readiness.py`).
+  Do not let configuration alone mark a division `verified`.
+- The `worker` compose service must keep `LIVE_TRADING_ENABLED=false` and never
+  mount broker credentials.
+
+## Environment
+
+- Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not
+  installed globally.
+- Tests create a per-process SQLite file in `/tmp`; an exported `DATABASE_URL` is
+  overridden by `tests/support.py`.
+- Alembic CLI works from `backend/` and reads `DATABASE_URL` from the environment.

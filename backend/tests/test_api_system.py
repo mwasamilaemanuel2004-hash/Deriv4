@@ -1,0 +1,382 @@
+import unittest
+
+import support  # noqa: F401  (must be imported before app modules)
+from fastapi.testclient import TestClient
+
+from app.database import SessionLocal
+from app.main import app
+from app.models import AuditEvent, TradingAccount, User
+from app.security import assign_role, encrypt_token
+
+PASSWORD = "password1234"
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class SystemApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        support.fresh_database()
+        cls.client = TestClient(app)
+
+    def register(self, email: str) -> dict[str, object]:
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+        self.assertEqual(response.status_code, 201, response.text)
+        return response.json()
+
+    def promote(self, email: str, role: str) -> None:
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == email).one()
+            assign_role(db, user.id, role)
+            db.commit()
+
+    def test_healthz_is_unchanged(self) -> None:
+        response = self.client.get("/api/healthz")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
+    def test_openapi_keeps_existing_routes(self) -> None:
+        response = self.client.get("/api/openapi.json")
+
+        self.assertEqual(response.status_code, 200)
+        schema = response.text
+        self.assertIn('"/api/markets"', schema)
+        self.assertIn('"/api/agents/demo-cycle"', schema)
+        self.assertIn('"/api/system/health"', schema)
+
+    def test_security_headers_are_present(self) -> None:
+        response = self.client.get("/api/healthz")
+
+        self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(response.headers["X-Frame-Options"], "DENY")
+        self.assertEqual(response.headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+    def test_register_login_and_me(self) -> None:
+        payload = self.register("session@example.com")
+        token = str(payload["access_token"])
+
+        me = self.client.get("/api/auth/me", headers=auth(token))
+        login = self.client.post(
+            "/api/auth/login", json={"email": "session@example.com", "password": PASSWORD}
+        )
+
+        self.assertEqual(me.status_code, 200)
+        self.assertEqual(me.json()["email"], "session@example.com")
+        self.assertEqual(login.status_code, 200)
+
+    def test_duplicate_registration_is_rejected(self) -> None:
+        self.register("duplicate@example.com")
+        response = self.client.post(
+            "/api/auth/register", json={"email": "duplicate@example.com", "password": PASSWORD}
+        )
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_failed_login_is_audited(self) -> None:
+        self.register("audited@example.com")
+        self.client.post(
+            "/api/auth/login", json={"email": "audited@example.com", "password": "wrong-password"}
+        )
+
+        with SessionLocal() as db:
+            event = (
+                db.query(AuditEvent)
+                .filter(AuditEvent.action == "auth.login", AuditEvent.outcome == "denied")
+                .first()
+            )
+        self.assertIsNotNone(event)
+        self.assertIsNone(event.actor_user_id)
+
+    def test_system_health_reports_database_and_schema(self) -> None:
+        response = self.client.get("/api/system/health")
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["status"], "ok")
+        self.assertEqual(body["schema_revision"], "0007")
+        self.assertFalse(body["execution"]["live_trading_enabled"])
+        self.assertFalse(body["execution"]["mother_brain_routes_orders"])
+        database = next(item for item in body["components"] if item["name"] == "database")
+        self.assertEqual(database["status"], "ok")
+        unimplemented = next(item for item in body["components"] if item["name"] == "integration:binance")
+        self.assertEqual(unimplemented["status"], "unavailable")
+
+    def test_integrations_require_authentication(self) -> None:
+        self.assertEqual(self.client.get("/api/system/integrations").status_code, 401)
+
+    def test_integrations_list_is_honest(self) -> None:
+        token = str(self.register("integrations@example.com")["access_token"])
+        response = self.client.get("/api/system/integrations", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200)
+        providers = {item["provider"]: item for item in response.json()}
+        self.assertEqual(providers["deriv"]["capabilities"]["market_discovery"], "implemented")
+        self.assertEqual(providers["binance"]["capabilities"]["connection"], "unavailable")
+        self.assertEqual(providers["ultron_mcp"]["capabilities"]["job_execution"], "unavailable")
+
+    def test_architecture_reports_seven_divisions(self) -> None:
+        token = str(self.register("architecture@example.com")["access_token"])
+        response = self.client.get("/api/system/architecture", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(len(body["divisions"]), 7)
+        states = {division["division"]: division["state"] for division in body["divisions"]}
+        self.assertEqual(states["deriv"], "implemented")
+        self.assertEqual(states["forex"], "unavailable")
+
+    def test_trader_cannot_read_audit_events(self) -> None:
+        token = str(self.register("trader-audit@example.com")["access_token"])
+        response = self.client.get("/api/system/audit-events", headers=auth(token))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_admin_can_read_audit_events(self) -> None:
+        payload = self.register("admin-audit@example.com")
+        self.promote("admin-audit@example.com", "admin")
+        response = self.client.get("/api/system/audit-events", headers=auth(str(payload["access_token"])))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(len(response.json()), 0)
+
+    def test_trader_cannot_probe_integrations(self) -> None:
+        token = str(self.register("trader-probe@example.com")["access_token"])
+        response = self.client.post("/api/system/integrations/binance/probe", headers=auth(token))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_unimplemented_integration_probe_is_refused(self) -> None:
+        payload = self.register("admin-probe@example.com")
+        self.promote("admin-probe@example.com", "admin")
+        response = self.client.post(
+            "/api/system/integrations/binance/probe", headers=auth(str(payload["access_token"]))
+        )
+
+        self.assertEqual(response.status_code, 409)
+
+    def test_unknown_integration_probe_is_404(self) -> None:
+        payload = self.register("admin-unknown@example.com")
+        self.promote("admin-unknown@example.com", "admin")
+        response = self.client.post(
+            "/api/system/integrations/unknown/probe", headers=auth(str(payload["access_token"]))
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def evaluation_payload(self, **overrides: object) -> dict[str, object]:
+        payload: dict[str, object] = {
+            "symbol": "R_100",
+            "division": "deriv",
+            "data": {"usable": True, "reason": "fresh", "freshness_seconds": 1.0},
+            "intelligence": {"regime": "trending", "confidence": 0.8},
+            "strategy": {"key": "s1", "direction": "long", "size": 1, "confidence": 0.8},
+            "risk": {"equity": 1000, "proposed_size": 1, "market_open": True},
+            "policy": {"environment": "demo"},
+        }
+        payload.update(overrides)
+        return payload
+
+    def test_mother_brain_approves_but_never_routes_in_phase_1(self) -> None:
+        token = str(self.register("brain@example.com")["access_token"])
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(token),
+            json=self.evaluation_payload(),
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        # Risk approves the intent, but no gateway exists, so the platform waits.
+        self.assertEqual(body["command"], "WAIT")
+        self.assertFalse(body["execution_permitted"])
+        self.assertTrue(body["advisory_only"])
+        stages = {stage["stage"]: stage["passed"] for stage in body["stages"]}
+        self.assertTrue(stages["hard_risk"])
+        self.assertFalse(stages["execution"])
+        self.assertIn("gateway", body["reason"].lower())
+
+    def test_mother_brain_emergency_mode_on_kill_switch(self) -> None:
+        token = str(self.register("brain-kill@example.com")["access_token"])
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(token),
+            json=self.evaluation_payload(risk={"equity": 1000, "proposed_size": 1, "kill_switch": True}),
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["command"], "EMERGENCY_MODE")
+        self.assertFalse(response.json()["execution_permitted"])
+
+    def test_mother_brain_never_permits_live_execution_by_default(self) -> None:
+        token = str(self.register("brain-live@example.com")["access_token"])
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(token),
+            json=self.evaluation_payload(policy={"environment": "live"}),
+        )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["command"], "WAIT")
+        self.assertFalse(body["execution_permitted"])
+
+    def test_live_trade_is_blocked_while_disabled(self) -> None:
+        payload = self.register("live-guard@example.com")
+        token = str(payload["access_token"])
+        user_id = int(payload["user"]["id"])  # type: ignore[index]
+        with SessionLocal() as db:
+            db.add(
+                TradingAccount(
+                    user_id=user_id,
+                    account_type="live",
+                    login_id="CR000000",
+                    currency="USD",
+                    encrypted_token=encrypt_token("fake-token"),
+                )
+            )
+            db.commit()
+
+        response = self.client.post(
+            "/api/trades",
+            headers=auth(token),
+            json={
+                "symbol": "R_100",
+                "contract_type": "CALL",
+                "stake": 1,
+                "duration": 5,
+                "duration_unit": "t",
+                "acknowledge_live_risk": True,
+            },
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("Live trading is disabled", response.json()["detail"])
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ProbeTruthTests(unittest.TestCase):
+    """A probe must record what actually happened and gate the research queue."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def setUp(self) -> None:
+        support.fresh_database()
+
+    def admin_token(self) -> str:
+        response = self.client.post(
+            "/api/auth/register", json={"email": "probe-admin@example.com", "password": PASSWORD}
+        )
+        token = str(response.json()["access_token"])
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "probe-admin@example.com").one()
+            assign_role(db, user.id, "admin")
+            db.commit()
+        return token
+
+    def test_deriv_probe_is_supported_and_records_a_real_failure(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+        from app.integrations import connectivity
+        from app.models import Incident
+
+        token = self.admin_token()
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["state"], "disconnected")
+        self.assertTrue(body["last_error"])
+
+        with SessionLocal() as db:
+            observed = connectivity.latest(db, "deriv")
+            assert observed is not None
+            self.assertEqual(observed.state, "disconnected")
+            self.assertIn("Could not reach", observed.error or "")
+            incident = db.query(Incident).filter(Incident.key == "provider:deriv:unreachable").one()
+            self.assertEqual(incident.status, "open")
+            self.assertEqual(incident.detail["error"], observed.error)
+
+
+class ProbeEvidenceTests(unittest.TestCase):
+    """A stored probe must carry enough evidence to be audited later."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def setUp(self) -> None:
+        support.fresh_database()
+
+    def admin_token(self) -> str:
+        response = self.client.post(
+            "/api/auth/register", json={"email": "evidence-admin@example.com", "password": PASSWORD}
+        )
+        token = str(response.json()["access_token"])
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "evidence-admin@example.com").one()
+            assign_role(db, user.id, "admin")
+            db.commit()
+        return token
+
+    def test_probe_response_and_record_share_one_correlation_id(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+        from app.models import SystemHealthSnapshot
+
+        token = self.admin_token()
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        correlation_id = body["detail"]["correlation_id"]
+        self.assertEqual(len(correlation_id), 32)
+
+        with SessionLocal() as db:
+            row = (
+                db.query(SystemHealthSnapshot)
+                .filter(SystemHealthSnapshot.component == "integration:deriv")
+                .order_by(SystemHealthSnapshot.id.desc())
+                .first()
+            )
+        assert row is not None
+        detail = row.detail
+        self.assertEqual(detail["correlation_id"], correlation_id)
+        self.assertEqual(detail["probe_version"], "probe.v1")
+        self.assertEqual(detail["endpoint"], "ws://127.0.0.1:1/websockets/v3")
+        self.assertIsInstance(detail["latency_ms"], float)
+        self.assertFalse(detail["authenticated"])
+        self.assertEqual(detail["source"], "system.probe")
+        # One probe is one observation: the failure must not be recorded twice.
+        with SessionLocal() as db:
+            count = (
+                db.query(SystemHealthSnapshot)
+                .filter(SystemHealthSnapshot.component == "integration:deriv")
+                .count()
+            )
+        self.assertEqual(count, 1)
+
+    def test_each_probe_gets_its_own_correlation_id(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+
+        token = self.admin_token()
+        ids = []
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            for _ in range(2):
+                response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+                ids.append(response.json()["detail"]["correlation_id"])
+        self.assertNotEqual(ids[0], ids[1])

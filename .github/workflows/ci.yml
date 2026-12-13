@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  backend:
+    name: Backend quality and tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +23,47 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: backend/requirements.txt
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Compile check
+        working-directory: backend
+        run: python -m compileall -q app
+
+      - name: Lint
+        working-directory: backend
+        run: |
+          ruff check app tests
+          ruff format --check app tests
+
+      - name: Type check
+        working-directory: backend
+        run: mypy app
+
+      - name: Static security scan
+        working-directory: backend
+        run: bandit -r app -ll -q
+
+      - name: Dependency audit
+        working-directory: backend
+        run: pip-audit -r requirements.txt --progress-spinner off
+
+      - name: Unit and integration tests (includes migration tests)
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+
+  frontend:
+    name: Frontend quality and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -31,23 +72,32 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Validate backend
-        working-directory: backend
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m compileall -q app
-          python -m unittest discover -s tests -v
-
-      - name: Build frontend
+      - name: Install dependencies
         working-directory: frontend
-        run: |
-          npm ci
-          npm run build
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type check and build
+        working-directory: frontend
+        run: npm run build
+
+      - name: Tests
+        working-directory: frontend
+        run: npm test
+
+  stack:
+    name: Docker stack and endpoint contract
+    runs-on: ubuntu-latest
+    needs: [backend]
+    steps:
+      - uses: actions/checkout@v4
 
       - name: Generate local secrets
         run: |
-          python - <<'PY' > /tmp/deriv4.env
+          python - <<'PY' > .env
           import base64
           import os
           print("POSTGRES_DB=deriv")
@@ -57,29 +107,114 @@ jobs:
           print("TOKEN_ENCRYPTION_KEY=" + base64.urlsafe_b64encode(os.urandom(32)).decode())
           print("DERIV_APP_ID=1089")
           print("MAX_TRADE_STAKE=100")
+          print("ENVIRONMENT=production")
+          print("LIVE_TRADING_ENABLED=false")
           PY
-          cp /tmp/deriv4.env .env
 
       - name: Build and start stack
         run: |
           docker compose build
           docker compose up -d
 
-      - name: Check API and market endpoint
+      - name: Check API health, routes and execution policy
         run: |
-          for i in $(seq 1 30); do
+          for i in $(seq 1 45); do
             if curl -fsS http://127.0.0.1:8080/api/healthz >/dev/null; then break; fi
             sleep 2
           done
           curl -fsS http://127.0.0.1:8080/api/healthz
           python - <<'PY'
+          import json
           import urllib.request
+
           with urllib.request.urlopen("http://127.0.0.1:8080/api/openapi.json", timeout=10) as response:
               schema = response.read().decode()
-          if '"/api/markets"' not in schema or '"/api/agents/demo-cycle"' not in schema:
-              raise SystemExit("Market or agent API route is missing from the OpenAPI schema")
-          print("API health and market/agent routes are available.")
+          for route in (
+              '"/api/markets"',
+              '"/api/agents/demo-cycle"',
+              '"/api/system/health"',
+              '"/api/quantum/providers"',
+              '"/api/quantum/verification"',
+              '"/api/quantum/experiments"',
+              '"/api/research/strategies"',
+              '"/api/research/backtests"',
+              '"/api/research/profiles"',
+              '"/api/research/labs"',
+              '"/api/research/jobs"',
+              '"/api/research/labs/{name}/run"',
+              '"/api/research/risk/{symbol}"',
+              '"/api/system/divisions"',
+              '"/api/validation/summary"',
+              '"/api/validation/run"',
+              '"/api/validation/runs"',
+              '"/api/validation/runs/{run_id}"',
+              '"/api/validation/jobs/{name}/cancel"',
+              '"/api/intelligence/summary"',
+              '"/api/intelligence/tasks"',
+              '"/api/intelligence/evaluations"',
+              '"/api/intelligence/champions"',
+              '"/api/intelligence/drift"',
+              '"/api/intelligence/survey"',
+              '"/api/intelligence/evaluate"',
+              '"/api/governance/state"',
+              '"/api/governance/incidents"',
+              '"/api/governance/emergency-stop"',
+              '"/api/governance/mode"',
+              '"/api/governance/authorizations"',
+          ):
+              if route not in schema:
+                  raise SystemExit(f"{route} is missing from the OpenAPI schema")
+
+          with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
+              health = json.loads(response.read().decode())
+          if health["schema_revision"] != "0007":
+              raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
+          if health["execution"]["live_trading_enabled"] is not False:
+              raise SystemExit("live trading must be disabled by default")
+          if health["execution"]["mother_brain_routes_orders"] is not False:
+              raise SystemExit("Mother Brain must not route orders")
+          print("API health, routes and execution policy verified.")
           PY
+
+      - name: Worker drains a validation job inside the stack
+        run: |
+          docker compose run --rm --no-deps worker python scripts/worker.py --once --seed-validation
+          python - <<'PY'
+          import subprocess
+
+          sql = (
+              "select kind, status, passed, failed from validation_runs order by id desc limit 5;"
+          )
+          out = subprocess.run(
+              ["docker", "compose", "exec", "-T", "db", "psql", "-U", "deriv", "-d", "deriv", "-tAc", sql],
+              capture_output=True,
+              text=True,
+              check=True,
+          ).stdout.strip()
+          print(out)
+          if not out:
+              raise SystemExit("the worker recorded no validation run")
+          PY
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from research_tasks;" | grep -qv '^0$' \
+            || { echo "the director recorded no research task" >&2; exit 1; }
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from system_health_snapshots where component = 'operations';" | grep -qv '^0$' \
+            || { echo "the health job recorded no snapshot" >&2; exit 1; }
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from worker_heartbeats where status <> 'absent';" | grep -qv '^0$' \
+            || { echo "worker heartbeat missing" >&2; exit 1; }
+
+      - name: Check response security headers
+        run: |
+          headers=$(curl -fsSI http://127.0.0.1:8080/api/healthz | tr 'A-Z' 'a-z')
+          echo "$headers"
+          for header in "x-content-type-options: nosniff" "x-frame-options: deny" "referrer-policy: no-referrer"; do
+            if ! printf '%s' "$headers" | grep -q "$header"; then
+              echo "Missing header: $header" >&2
+              exit 1
+            fi
+          done
 
       - name: Stop stack
         if: always()

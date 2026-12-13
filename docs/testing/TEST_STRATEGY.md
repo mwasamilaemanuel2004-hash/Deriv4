@@ -1,0 +1,288 @@
+# Test Strategy
+
+## Layers
+
+| Layer | Tool | Where | Runs in CI |
+| --- | --- | --- | --- |
+| Backend unit | `unittest` | `backend/tests/test_risk_guardian.py`, `test_mother_brain.py`, `test_market_divisions.py`, `test_integrations.py`, `test_security.py` | yes |
+| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py`, `test_quantum_api.py` | yes |
+| Quantum simulator correctness | `unittest` | `backend/tests/test_quantum_simulator.py` | yes |
+| Quantum providers and honesty | `unittest` | `backend/tests/test_quantum_providers.py` | yes |
+| Quantum ML | `unittest` | `backend/tests/test_quantum_qml.py` | yes |
+| Quantum optimisation | `unittest` | `backend/tests/test_quantum_optimization.py` | yes |
+| Research engine and validation | `unittest` | `backend/tests/test_quantum_research.py` | yes |
+| Price series and metrics | `unittest` | `backend/tests/test_research_metrics.py` | yes |
+| Backtest proof protocol | `unittest` | `backend/tests/test_research_backtest.py` | yes |
+| Market behaviour profiles | `unittest` | `backend/tests/test_market_behaviour.py` | yes |
+| Risk measurement and Guardian limits | `unittest` | `backend/tests/test_risk_metrics.py` | yes |
+| Lab scheduler and cycle runner | `unittest` | `backend/tests/test_research_scheduler.py` | yes |
+| Research API and permissions | `unittest` + `TestClient` | `backend/tests/test_research_api.py` | yes |
+| Hybrid quantum routing | `unittest` | `backend/tests/test_quantum_hybrid.py` | yes |
+| Validation panel | Vitest + Testing Library | `frontend/src/ValidationPanel.test.tsx` | yes |
+| Worker runtime, queue, retries, dead letter | `unittest` | `backend/tests/test_worker_runtime.py` | yes |
+| Dataset ingestion, versioning, readiness | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Replay determinism, no look-ahead, resume | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Risk scenarios and security checks | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Validation centre API and permissions | `unittest` + `TestClient` | `backend/tests/test_api_validation.py` | yes |
+| Credential redaction | `unittest` | `backend/tests/test_security_redaction.py` | yes |
+| Operations panel | Vitest + Testing Library | `frontend/src/OperationsPanel.test.tsx` | yes |
+| Worker drains a job inside the stack | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
+| Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
+| Provider connectivity, honest failures, champion history and retention | `unittest` + a local WebSocket server | `backend/tests/test_evidence_integrity.py` | yes |
+| Deriv probe endpoint records real state | `unittest` + `TestClient` | `backend/tests/test_api_system.py::ProbeTruthTests` | yes |
+| Champion demotion permissions and evidence | `unittest` + `TestClient` | `backend/tests/test_api_intelligence.py::ChampionGovernanceApiTests` | yes |
+| Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
+| Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
+| Frontend unit | Vitest + jsdom | `frontend/src/api.test.ts` | yes |
+| Frontend component | Vitest + Testing Library | `frontend/src/SystemPanel.test.tsx`, `ResearchPanel.test.tsx` | yes |
+| Type checking | `mypy`, `tsc -b` | `backend/app`, `frontend/src` | yes |
+| Linting | `ruff`, `eslint` | both | yes |
+| Static security | `bandit -ll` | `backend/app` | yes |
+| Dependency audit | `pip-audit` | `backend/requirements.txt` | yes |
+| Deployment | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
+| Performance | `scripts/benchmark.py`, `scripts/quantum_benchmark.py` | manual | no |
+
+## What the Phase 4C/4D tests prove
+
+### Worker runtime
+
+- A due job is claimed exactly once; a job that is not due is not claimed.
+- A scheduled job runs again when its cadence arrives (regression for jobs that
+  used to stop after one run).
+- Success advances `next_run_at` by the cadence and records duration.
+- `skipped` is recorded without a retry; a handler exception is retried with
+  backoff and then dead-lettered after `max_attempts`.
+- A run left `running` by a dead worker is reclaimed and failed.
+- Stored errors are redacted before they reach the database.
+- The heartbeat counts completions and failures and reports `absent` with no row.
+
+### Datasets
+
+- Ingest creates version 1 with provenance; identical content is deduplicated;
+  changed content creates version 2 with a parent link.
+- Duplicates, ordering violations, gaps and non-positive prices fail the quality
+  report; oversized history is refused.
+- `version_series` round-trips the stored sample.
+- Freshness gate refuses data older than twice the cadence and readiness reports
+  `stale`, not `verified`.
+
+### Replay
+
+- Two runs produce the same decision digest and equity.
+- Different bars produce a different digest.
+- No look-ahead is proven by perturbing the future.
+- A checkpointed run resumes to the same digest as an uninterrupted run.
+- Costs reduce equity; an unbounded window is refused.
+
+### Evidence integrity
+
+- A recorded provider disconnection replaces per-symbol backfill intents with one
+  `provider.connectivity` task; a dispatch enqueues `ops.provider_check` and no
+  backfill.
+- A failed backfill stores the provider's own error text, opens exactly one
+  critical incident, and marks the research task `blocked`. A division with no
+  provider is never blamed on one.
+- `ops.provider_check` against an unreachable endpoint records `disconnected` and
+  leaves the incident open; against a local WebSocket server that answers
+  `active_symbols` it records `connected` and resolves the incident with
+  `resolved_by = ops.provider_check`.
+- Retention keeps `failed` and `dead_letter` runs and any run with an error,
+  deletes only successful old runs, and audits the deletion.
+- Promotion, replacement, reinstatement and demotion each write a
+  `strategy_champion_events` row; a demotion needs a written reason and at least
+  two degrading observations inside the window; a re-promotion reuses the scope
+  row instead of violating the unique constraint.
+
+### Probe evidence
+
+`ProbeEvidenceTests` (`tests/test_api_system.py`) asserts that a probe leaves a
+record that can be audited later: the response and the stored
+`system_health_snapshots` row share one `correlation_id`, the row carries the
+endpoint, the latency, `probe_version` and the authentication state, and one
+probe writes exactly one observation row even when it fails.
+
+### Risk scenarios and security checks
+
+- The suite runs, never fails silently, and marks unexercised scenarios `blocked`
+  rather than `passed`.
+- Execution scenarios (RS-12 … RS-15) stay blocked while no gateway exists.
+- Checks that need an external tool report `unverified`.
+- Live trading is off and Mother Brain does not route orders.
+
+### Validation API
+
+- Reads need `system.read`; queueing and cancelling need `system.operate`.
+- `POST /api/validation/run` enqueues and never executes inline.
+- Unknown kinds are 422; cancelling an unknown job is 404.
+- Division readiness reports `no_adapter` for the six divisions without an
+  adapter, and never reports a fabricated connection.
+
+## What the Phase 5 tests prove
+
+### Worker priority, leases and retention
+
+- Lower priority numbers are claimed first, including end-to-end through
+  `run_until_idle` (`tests/test_worker_priority.py`).
+- A claim records `claimed_by` and `lease_expires_at`; an expired lease fails the
+  orphaned run, re-arms the job and leaves a live lease untouched.
+- `prune_history` deletes only finished runs older than the window and never
+  touches a running row.
+
+### Research director
+
+- A division with no adapter produces no task; Deriv produces one task per
+  symbol that has never been ingested.
+- A fresh dataset removes the gap and queues an evaluation; a dataset older than
+  the window becomes `data.stale`.
+- An unknown strategy key queues nothing.
+- `dispatch` is idempotent: a second survey re-uses the same jobs and tasks.
+
+### Champion / challenger
+
+- `status` is `validated` if and only if every gate passed, and the gate names are
+  stable.
+- A rejected evaluation is never promoted; a validated one becomes a champion
+  with `live_eligible: false`.
+- A challenger that does not beat the incumbent by the margin is refused and the
+  incumbent keeps the title; a better challenger replaces it in place, with one
+  row per division/symbol.
+
+### Drift
+
+- A missing baseline is `insufficient`; a negative recent window against a
+  positive baseline is `degrading`.
+- A `degrading` observation opens exactly one incident across repeated runs; a
+  `stable` observation opens none.
+
+### Governance and execution modes
+
+- Raising the same incident key twice keeps one row; a resolved incident reopens
+  on recurrence and keeps the previous observation in `detail.history`.
+- The emergency stop sets the flag, records the actor and opens a critical
+  incident; flags are upserted.
+- `research` and `backtest` never route orders; `paper` and `sandbox` need risk
+  approval and an unexpired authorization; `live` needs the configuration flag,
+  risk approval, an authorization and a clear emergency stop.
+- Expired and revoked authorizations stop execution; a zero size is refused.
+- `set_mode(live)` is refused by default and every decision, allowed or refused,
+  is recorded.
+- The APIs enforce `intelligence.read/operate`, `governance.read/operate` and
+  `admin.users` for authorization grants.
+
+## Test environment
+
+`backend/tests/support.py` is imported before any `app.*` module. It:
+
+- forces `DATABASE_URL` to a per-process SQLite file under `/tmp` (ignoring an
+  inherited value),
+- sets `ENVIRONMENT=test`, `LIVE_TRADING_ENABLED=false` and high rate limits,
+- generates a Fernet key if none is set,
+- exposes `fresh_database()`, `legacy_database()`, `alembic()` and
+  `database_tables()`.
+
+Every test module that needs a database calls `fresh_database()` in
+`setUpClass`, so module order does not matter.
+
+## What the tests prove
+
+### Risk Guardian
+
+- Clean context allows; position-size breach reduces to the cap.
+- Daily loss, drawdown, consecutive losses, exposure, correlated exposure, closed
+  market, paused bot, non-positive equity all block with the correct scope.
+- Kill switch returns `EMERGENCY_STOP`.
+- Invalid limit configuration raises `RiskConfigurationError`.
+
+### Mother Brain
+
+- Happy path returns `TRADE` with all five stages in order.
+- Unusable data, unknown regime, missing intent, live policy, risk veto, closed
+  market and kill switch each produce the expected command and never permit
+  execution.
+- Oversized intent returns `REDUCE`, not `TRADE`.
+- Operator `PAUSE` is honoured; operator `TRADE` is rejected.
+- Operator `PAUSE` cannot downgrade `EMERGENCY_MODE`.
+- `BrainDecision` raises `RiskOverrideError` when constructed to bypass a veto.
+
+### Divisions
+
+- Seven divisions declared; only Deriv is `IMPLEMENTED`.
+- Cross-division market data, strategy and execution components are rejected.
+- Duplicate registration is rejected.
+
+### Integrations
+
+- All required providers are registered.
+- Non-Deriv providers report `UNAVAILABLE` and refuse probes.
+- Ultron never reports connected and refuses probes.
+- A Deriv health probe against an unreachable endpoint reports `DISCONNECTED`
+  with an error and no permissions (no network required).
+
+### Security
+
+- Password hash round trip; invalid hash rejected without raising.
+- Token envelope round trip; legacy unprefixed values decrypt; rotation works;
+  corrupt tokens raise `HTTPException`.
+- JWT round trip; tampered tokens raise `InvalidTokenError`.
+- Rate limiter blocks after the limit and is per identity and per bucket.
+- RBAC: default role, admin permissions, trader lacks `audit.read`,
+  `require_permission` raises 403.
+- Audit redaction replaces sensitive keys.
+
+### API integration
+
+- `/api/healthz` unchanged; OpenAPI still contains the market and agent routes.
+- Security headers present on responses.
+- Register/login/me; duplicate registration returns 409.
+- Denied login writes an audit event with no actor.
+- System health reports the schema revision and disabled execution flags.
+- Integrations require auth and report honest states.
+- Seven divisions in the architecture report.
+- Trader gets 403 on audit events and on probes; admin gets 200/409/404.
+- Mother Brain endpoint: `TRADE`, `EMERGENCY_MODE` and `WAIT` for live.
+- A live account is refused while `LIVE_TRADING_ENABLED=false` before any
+  provider call.
+
+### Migrations
+
+- `alembic upgrade head` produces exactly the model schema (table and column
+  parity with `Base.metadata`).
+- Head revision is `0002`.
+- `downgrade 0001` removes only the platform tables; re-upgrade restores them.
+- A legacy database without `alembic_version` is adopted: stamped `0001`,
+  upgraded, and existing user rows survive.
+
+## Commands
+
+```bash
+cd backend && ../.venv/bin/python -m unittest discover -s tests -v
+cd backend && ../.venv/bin/ruff check app tests && ../.venv/bin/ruff format --check app tests
+cd backend && ../.venv/bin/mypy app
+cd backend && ../.venv/bin/bandit -r app -ll -q
+cd backend && ../.venv/bin/pip-audit -r requirements.txt
+cd frontend && npm run lint && npm run build && npm test
+```
+
+## Gaps
+
+- No browser end-to-end test (Playwright). The SystemPanel is covered by
+  component tests only.
+- No load test. `scripts/benchmark.py` measures single-request latency.
+- Deriv-dependent paths are not exercised in CI because they need live network
+  access and a token. They are covered by unit tests for the failure path only.
+- No coverage threshold is enforced yet. The suite is broad but coverage is not
+  measured in CI.
+- The champion/drift tests use a deterministic synthetic series to exercise the
+  gate arithmetic. They do not prove profitability on a real market, and they are
+  not a substitute for the Deriv-backed lab, which stays `skipped` when the feed
+  is unreachable.
+- No test drives a second worker process against the same database. Lease
+  recovery is tested by constructing the orphaned row, not by killing a worker.
+
+## Policy
+
+- A failing test is never skipped to make CI green. Fix the code or revert the
+  change.
+- New behaviour requires a test in the same change.
+- Tests must not fabricate broker responses: adapters are tested through their
+  failure paths or against real endpoints.

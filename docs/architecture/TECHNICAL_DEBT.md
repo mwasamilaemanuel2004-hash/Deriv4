@@ -1,0 +1,293 @@
+# Technical Debt
+
+Ordered by risk. Every item states what exists today so it can be verified.
+
+## High
+
+### 1. Only one market division has adapters
+
+`app/markets/registry.py` registers a bundle for `deriv` only. The other six
+divisions are declared `UNAVAILABLE` and reported that way. Consequence: no
+forex, crypto, stocks, commodities, indices or metals data exists.
+
+Needed: per-division market data adapters with documented, credentialed APIs.
+
+### 2. Mother Brain is advisory only
+
+`MotherBrain.decide()` is deterministic and tested, and
+`/api/system/mother-brain/evaluate` exposes it. It does not call any execution
+path. `ExecutionPolicy.gateway_enabled` defaults to the value the API builds,
+which is `False` for live and `True` for demo, but no gateway consumes it yet.
+
+Needed: a single execution gateway that consumes `BrainDecision` and is the only
+code allowed to submit orders.
+
+### 3. Market data has no cache or rate control
+
+`/api/markets`, `/api/account` and `/api/trades/analyze` open a new Deriv
+WebSocket connection per request. `DerivConnection` reconnects per call.
+
+Needed: a shared connection pool per provider, a short-lived cache for active
+symbols, and explicit backoff accounting.
+
+### 4. No background worker
+
+`automation_jobs` and `system_health_snapshots` exist, and Phase 4 added lab job
+rows with cadence arithmetic (`app/research/scheduler.py`) and a
+`POST /api/research/labs/{name}/run` trigger. Nothing schedules them: a lab stays
+`pending` until a caller runs it, and health is still computed on request.
+
+Needed: one worker process that consumes due jobs, with retries and
+dead-letter handling. The job contract and idempotent job row already exist.
+
+### 5. Quantum results run on a simulator or a classical fallback only
+
+`app/quantum/providers.py` connects only `deriv4.statevector`. Every hardware
+adapter (`ibm.quantum`, `aws.braket`, `dwave.annealer`) reports `unavailable`
+because no credentials are configured, and `hardware` is `unknown` everywhere.
+Consequence: no result in this build involves quantum hardware, and none should
+be read as evidence about hardware behaviour.
+
+Phase 4 added `app/quantum/hybrid.py`, which routes problems above the 10-qubit
+research budget to verified hardware when available and otherwise to an opt-in
+classical fallback recorded as classical. That does not change the status of the
+adapters: they are still `unavailable`.
+
+Needed: a credentialed provider, a submission path with job polling, calibration
+capture, and a hardware-verified status that is only set after a real job
+returns. Until then the honest status is `unknown`.
+
+## Medium
+
+### 6. Pattern discovery has no volume data
+
+`app/quantum/patterns.py` derives drift, volatility, drawdown, skew, range and
+level from prices only. Liquidity and order-flow questions cannot be answered
+from the Deriv tick stream, and the documentation says so.
+
+Needed: a venue with volume or order-book data, plus a feature set that includes
+it, before any liquidity claim is made.
+
+### 7. Research scope is declared, partly wired
+
+`pattern_lab_catalogue()` lists seven labs; only Deriv has a symbol family list.
+Phase 4 added `default_jobs()` for five Deriv instruments, a cycle runner that
+fetches a series, records a behaviour profile and runs pattern discovery, and a
+manual trigger endpoint. What is missing is the worker that calls the runner on
+its cadence, and adapters for the other six divisions.
+
+Needed: the worker from item 4, plus per-division data adapters.
+
+### 8. Rate limiting is per process
+
+`RateLimitMiddleware` uses an in-memory fixed window. Behind multiple replicas
+each replica enforces its own limit. nginx covers the single-replica deployment.
+
+Needed: Redis-backed counters if replicas are added.
+
+### 9. MFA is schema and policy only
+
+`mfa_credentials` exists and `app/security/mfa.py` defines TOTP provisioning and
+verification, but no endpoint enrols a factor and login does not check one.
+
+### 10. Tick history is not persisted
+
+`market_data_cursors` and `instruments` exist; raw ticks do not. That is
+deliberate: ticks do not belong in the primary relational database.
+
+Needed: a time-series or object-store strategy before any model training.
+
+### 11. Audit events are not immutable
+
+`audit_events` rows are written through the application session factory. An
+operator with database access can alter them.
+
+Needed: append-only role, WORM storage or hash chaining.
+
+### 12. Live trading switch is process-wide
+
+`LIVE_TRADING_ENABLED` is global. There is no per-account or per-bot live
+enablement, and no second approver.
+
+### 13. No strategy or bot runtime
+
+`strategy_definitions`, `strategy_versions` and `bots` exist with no engine that
+loads or runs them. `StrategyEngine` in `app/markets/contracts.py` is the
+intended seam. Phase 4 added four reference strategies and a backtest engine that
+can evaluate them, but no live strategy loop.
+
+### 13a. Backtest engine is deliberately simple
+
+One position at a time, full notional, long-or-flat, no funding, no borrow, no
+partial fills. It exists to reject bad strategies early, not to model a venue.
+Needed before any capital decision: venue-accurate fills, position sizing from
+the Risk Guardian, and per-instrument contract mechanics.
+
+### 13b. Research lab scheduler has no persistence of intermediate state
+
+A lab cycle is atomic per run. A crash mid-cycle leaves the job row untouched and
+the next run starts from scratch. Acceptable while runs take milliseconds;
+revisit when a cycle spans multiple instruments or network calls.
+
+## Low
+
+### 14. SQLite is the test database
+
+Tests run on SQLite; production is PostgreSQL. Dialect-specific SQL would only be
+caught in the CI stack job. Keep migrations portable.
+
+### 15. `main.py` is large
+
+726 lines with auth, account, trades, agents and the Deriv error mapping. It
+should be split into routers when the execution gateway lands.
+
+### 16. Frontend has no routing
+
+`Dashboard.tsx` renders everything on one page and uses anchor links. Institutional
+navigation (Home, Markets, Portfolio, Bots, Settings) needs a router.
+
+### 17. `request.state` is unused
+
+`get_current_user` sets `request.state.user`; only audit uses it indirectly. A
+structured request-context object would simplify logging.
+
+### 18. Bundle size
+
+The production JS bundle is ~177 kB (55 kB gzip). Acceptable; revisit after the
+router and charting land.
+
+## Phase 4C / 4D additions
+
+### 19. Replay is quadratic
+
+`app/validation/replay.py` re-evaluates the strategy over the window ending at
+each bar, which is the honest reference implementation and the reason the
+no-look-ahead proof is trustworthy. Cost is ~160 ms for 500 bars and ~2.5 s for
+2000, so `MAX_REPLAY_BARS = 2000` refuses anything larger with a stated reason.
+
+Needed: a streaming strategy protocol (`update(bar) -> position`) so replay is
+linear, then the reference path is kept as a test oracle for the fast one.
+
+### 20. Tick history is not stored
+
+Dataset versions hold metadata, quality and a bounded sample (`MAX_STORED_BARS =
+5000`). Tick-level research over weeks of data would bloat PostgreSQL.
+
+Needed: a time-series store (TimescaleDB, or Parquet on object storage) with the
+relational row kept as the provenance pointer. Do not raise `MAX_STORED_BARS`
+instead; that trades a real cost for a fake capability.
+
+### 21. Four risk scenarios cannot run
+
+RS-12 (order rejection handling), RS-13 (partial fill reconciliation), RS-14
+(slippage attribution) and RS-15 (execution halt) need an execution gateway.
+They report `blocked` and force the suite to `partial`. That is the intended
+signal: the platform has not proven execution safety because it has no execution
+path.
+
+### 22. Two security checks are unverified in the worker
+
+SEC-10 (`pip-audit`) and SEC-11 (secret scan) need tools that are not installed
+in the runtime image. They report `unverified`, and CI runs them as real gates.
+Either add the tools to a worker image variant or accept `partial` here.
+
+### 23. One worker, no parallel execution
+
+Claims are serialized by a conditional update and each claim takes a lease, so a
+second worker is safe, but the loop processes one job at a time: a long replay
+still delays a security check behind it. Priority ordering now exists (Phase 5),
+so a health check or a data gap is claimed first, but it cannot pre-empt a run in
+flight. Needed: per-kind concurrency limits and a worker pool once the job mix
+justifies it.
+
+### 24. Retention deletes history, not with an audit trail — PARTLY FIXED
+
+`prune_history` now keeps `failed`/`dead_letter` runs and any run with an error,
+and writes an `audit_events` row with the deleted count. Still missing:
+`job_runs.started_at` is not partitioned, so the table will need that before
+volume matters.
+
+### 25. Dataset quality does not gate on jumps
+
+`validate_series` blocks duplicates, ordering, gaps and non-positive prices. Price
+jumps are measured (`detect_price_jumps`) and used by the risk scenarios but are
+not part of the ingest pass/fail rule, because a legitimate 25% move exists in
+some markets. Needed: a per-division jump threshold policy recorded with the
+dataset so the decision is auditable.
+
+### 26. Validation runs are system-wide, not per account
+
+`validation_runs`, `datasets` and `job_runs` are operational records with no
+`user_id`. That is deliberate: they describe the platform, not a trader's
+account. Anything that later carries account-specific evidence (per-account risk
+replays, per-bot performance) must add an owner column and a query filter, and
+must not reuse these tables without one.
+
+### 27. Learning is model selection, not model fitting
+
+`app/intelligence/champion.py` promotes among registered strategy keys using
+out-of-sample evidence. It does not fit parameters, search hyperparameters or
+synthesise strategies, and `drift_observations` does not retrain anything.
+Anything stronger needs a training pipeline and a model registry
+(`model_versions` is still empty by design). Needed: a parameter search with
+its own leakage controls, and a registry that ties a promoted champion to the
+exact fitted artefact.
+
+### 28. No alert delivery
+
+Incidents, the emergency stop and health snapshots are rows and API responses.
+Nobody is paged. Needed: an outbound notification adapter (email/Slack/webhook)
+with its own retry policy, plus a rule for who is woken for which severity.
+
+### 29. Drift thresholds are global
+
+`evaluate_drift` uses one threshold (`0.5` by default) and one window for every
+division and strategy. A slow trend strategy and a fast reversion strategy should
+not share a drift budget. Needed: per-strategy thresholds recorded with the
+strategy definition and justified by its own evidence.
+
+### 30. No agent-to-agent coordination
+
+Phase 5 has no message bus and no multi-agent protocol. The research director is a
+deterministic planner; there is no LLM in the control loop. That is a deliberate
+choice (an LLM in the loop is neither reproducible nor cheap to audit), but it
+means "multi-agent coordination" is genuinely absent rather than merely
+incomplete.
+
+## Accepted trade-offs
+
+- The Fernet envelope keeps the existing key format. AES-256-GCM is not adopted
+  because the stored ciphertext format is already authenticated encryption and a
+  migration would risk existing credentials for no measurable gain.
+- Two JSON columns (`agent_runs.agents`, `audit_events.detail`) are used where a
+  normalised table would be heavier. Both are append-mostly and queried by id.
+
+### 31. The connectivity gate only knows the divisions it is told about
+
+`app/integrations/connectivity.py` maps a division to a provider through a
+hard-coded `DIVISION_PROVIDERS` dict, which today holds only `deriv`. When a
+second adapter is implemented, that mapping has to be derived from the registry
+rather than maintained by hand, or a new division will keep retrying a dead
+provider. Needed: `provider_for()` reading `AdapterDescriptor.divisions`.
+
+### 32. Provider checks are not scheduled
+
+`ops.provider_check` runs only when the research director proposes it, which
+happens on a director cycle. There is no independent probe cadence and no
+per-provider backoff, so a provider that recovers between cycles is noticed late,
+and one that fails repeatedly is probed at the director's pace rather than its
+own. Needed: a per-provider `next_probe_at` with exponential backoff.
+
+### 33. Champion decisions are shown, not yet acted on — PARTLY FIXED
+
+`IntelligencePanel` now renders the data-integrity strip (row counts and the
+newest recorded provider state, with the provider error) and loads
+`GET /api/intelligence/champions/{division}/{symbol}/history` on request. Still
+missing: a demote action in the UI, so a demotion is currently an API call.
+
+### 34. A demotion does not trigger a re-evaluation
+
+After a demotion the next director cycle proposes an evaluation, because
+`current_champion()` returns `None`. Nothing enqueues one immediately, so the
+scope can sit without a champion until the next cycle. Needed: enqueue the
+evaluation as part of the demotion transaction, or accept the delay explicitly.

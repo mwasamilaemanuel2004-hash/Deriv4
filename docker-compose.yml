@@ -21,9 +21,23 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY in .env}
       DERIV_APP_ID: ${DERIV_APP_ID:-1089}
+      DERIV_WS_URL: ${DERIV_WS_URL:-wss://ws.derivws.com/websockets/v3}
       MIN_TRADE_STAKE: ${MIN_TRADE_STAKE:-0.35}
       MIN_CRYPTO_TRADE_STAKE: ${MIN_CRYPTO_TRADE_STAKE:-5}
       MAX_TRADE_STAKE: ${MAX_TRADE_STAKE:-100}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      LIVE_TRADING_ENABLED: ${LIVE_TRADING_ENABLED:-false}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
+      TOKEN_ENCRYPTION_ROTATION_KEYS: ${TOKEN_ENCRYPTION_ROTATION_KEYS:-}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-1440}
+      RATE_LIMIT_AUTH_PER_MINUTE: ${RATE_LIMIT_AUTH_PER_MINUTE:-10}
+      RATE_LIMIT_DEFAULT_PER_MINUTE: ${RATE_LIMIT_DEFAULT_PER_MINUTE:-120}
+      AUDIT_LOG_ENABLED: ${AUDIT_LOG_ENABLED:-true}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
+      ULTRON_MCP_URL: ${ULTRON_MCP_URL:-https://automations.51ultron.com/mcp}
+      ULTRON_ENABLED: ${ULTRON_ENABLED:-false}
+      ULTRON_TOKEN: ${ULTRON_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -32,6 +46,26 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
+
+  worker:
+    build: ./backend
+    command: ["python", "scripts/worker.py", "--loop", "--seed", "--interval", "30"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY in .env}
+      DERIV_APP_ID: ${DERIV_APP_ID:-1089}
+      DERIV_WS_URL: ${DERIV_WS_URL:-wss://ws.derivws.com/websockets/v3}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      LIVE_TRADING_ENABLED: "false"
+      AUDIT_LOG_ENABLED: ${AUDIT_LOG_ENABLED:-true}
+      WORKER_ID: ${WORKER_ID:-worker-1}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
   web:

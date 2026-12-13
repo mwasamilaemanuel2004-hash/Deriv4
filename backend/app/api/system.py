@@ -1,0 +1,583 @@
+"""System, architecture and intelligence endpoints.
+
+Every response distinguishes what is implemented from what is merely declared.
+Nothing in this router submits an order.
+"""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Annotated, Literal, cast
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.enums import (
+    CapabilityState,
+    DecisionCommand,
+    MarketDivision,
+    PipelineStage,
+    ResearchEvidenceStatus,
+    RiskScope,
+    RiskVerdict,
+)
+from app.integrations import connectivity
+from app.integrations.contracts import ProbeNotSupported
+from app.integrations.registry import integration_registry
+from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
+from app.markets.readiness import readiness_summary
+from app.markets.registry import division_registry
+from app.migrations import current_revision
+from app.models import (
+    AuditEvent,
+    AutomationJob,
+    RiskAssessment,
+    User,
+)
+from app.orchestration.mother_brain import (
+    BrainContext,
+    ExecutionPolicy,
+    MotherBrain,
+    ResearchEvidence,
+)
+from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
+from app.security.audit import record_audit
+from app.security.rbac import require_permission
+
+router = APIRouter(prefix="/api/system", tags=["system"])
+
+SystemReader = Annotated[User, Depends(require_permission("system.read"))]
+SystemOperator = Annotated[User, Depends(require_permission("system.operate"))]
+AuditReader = Annotated[User, Depends(require_permission("audit.read"))]
+DbSession = Annotated[Session, Depends(get_db)]
+
+mother_brain = MotherBrain()
+
+
+class ComponentHealth(BaseModel):
+    name: str
+    status: Literal["ok", "degraded", "down", "unavailable", "stale", "unknown"]
+    detail: str = ""
+
+
+class HealthOut(BaseModel):
+    status: Literal["ok", "degraded", "down"]
+    version: str
+    phase: str
+    environment: str
+    schema_revision: str | None
+    checked_at: datetime
+    components: list[ComponentHealth]
+    execution: dict[str, object]
+
+
+class IntegrationOut(BaseModel):
+    provider: str
+    display_name: str
+    kind: str
+    divisions: list[str]
+    docs_url: str
+    credential_requirements: list[str]
+    capabilities: dict[str, str]
+    probe_supported: bool
+    notes: str
+
+
+class IntegrationHealthOut(BaseModel):
+    provider: str
+    state: str
+    authenticated: bool | None
+    permissions: list[str]
+    data_freshness_seconds: float | None
+    last_error: str | None
+    rate_limit: str | None
+    retry_policy: str
+    checked_at: datetime
+    detail: dict[str, object]
+
+
+class DivisionOut(BaseModel):
+    division: str
+    title: str
+    scope: str
+    state: str
+    providers: list[str]
+    registered: bool
+    execution_available: bool
+    notes: str
+
+
+class ArchitectureOut(BaseModel):
+    phase: str
+    pipeline: list[str]
+    decision_commands: list[str]
+    risk_scopes: list[str]
+    risk_verdicts: list[str]
+    divisions: list[DivisionOut]
+    execution_policy: dict[str, object]
+    limitations: list[str]
+
+
+class DataInputs(BaseModel):
+    usable: bool = False
+    reason: str = ""
+    freshness_seconds: float | None = None
+
+
+class IntelligenceInputs(BaseModel):
+    regime: str = "unknown"
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+
+
+class StrategyInputs(BaseModel):
+    key: str = "unspecified"
+    direction: Literal["long", "short", "none"] = "none"
+    size: Decimal = Field(default=Decimal("0"), ge=0)
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+
+
+class RiskInputs(BaseModel):
+    equity: Decimal = Field(gt=0)
+    proposed_size: Decimal = Field(default=Decimal("0"), ge=0)
+    daily_pnl: Decimal = Decimal("0")
+    drawdown_pct: Decimal = Field(default=Decimal("0"), ge=0)
+    gross_exposure: Decimal = Field(default=Decimal("0"), ge=0)
+    correlated_exposure: Decimal = Field(default=Decimal("0"), ge=0)
+    consecutive_losses: int = Field(default=0, ge=0)
+    open_positions: int = Field(default=0, ge=0)
+    market_open: bool = True
+    kill_switch: bool = False
+    bot_paused: bool = False
+    strategy_approved: bool = True
+
+
+class PolicyInputs(BaseModel):
+    environment: Literal["demo", "live"] = "demo"
+    daily_loss_limit: Decimal | None = Field(default=None, gt=0)
+    max_drawdown_pct: Decimal | None = Field(default=Decimal("10"), gt=0)
+    max_exposure_pct: Decimal | None = Field(default=Decimal("20"), gt=0)
+    max_position_size_pct: Decimal | None = Field(default=Decimal("5"), gt=0)
+    max_correlated_exposure_pct: Decimal | None = Field(default=Decimal("30"), gt=0)
+    max_consecutive_losses: int | None = Field(default=5, ge=1)
+
+
+class ResearchInputs(BaseModel):
+    """Optional research evidence. Only validated evidence may move a decision."""
+
+    source: str = Field(default="research", max_length=64)
+    status: Literal["validated", "experimental"] = "experimental"
+    agrees_with_intent: bool = True
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+    detail: str = Field(default="", max_length=512)
+
+
+class EvaluationRequest(BaseModel):
+    symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,48}$")
+    division: MarketDivision = MarketDivision.DERIV
+    data: DataInputs = DataInputs()
+    intelligence: IntelligenceInputs = IntelligenceInputs()
+    strategy: StrategyInputs = StrategyInputs()
+    risk: RiskInputs
+    policy: PolicyInputs = PolicyInputs()
+    operator_command: DecisionCommand | None = None
+    research: ResearchInputs | None = None
+
+
+class EvaluationOut(BaseModel):
+    symbol: str
+    division: str
+    command: str
+    reason: str
+    execution_permitted: bool
+    approved_size: str
+    risk_verdict: str
+    stages: list[dict[str, object]]
+    breaches: list[dict[str, object]]
+    advisory_only: bool = True
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    action: str
+    resource_type: str
+    resource_id: str | None
+    outcome: str
+    ip_address: str | None
+    detail: dict[str, object]
+    created_at: datetime
+
+
+def _db_check(db: Session) -> ComponentHealth:
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:  # pragma: no cover - only reachable on a broken database
+        return ComponentHealth(name="database", status="down", detail=type(exc).__name__)
+    return ComponentHealth(name="database", status="ok", detail="Database connection is responsive.")
+
+
+def _research_check(db: Session) -> ComponentHealth:
+    """Report the lab scheduler's real state; never a green placeholder."""
+    row = db.scalar(
+        select(AutomationJob)
+        .where(AutomationJob.kind == "research.lab")
+        .order_by(AutomationJob.last_run_at.desc().nulls_last())
+        .limit(1)
+    )
+    if row is None or row.last_run_at is None:
+        return ComponentHealth(
+            name="research:scheduler",
+            status="unknown",
+            detail="No lab cycle has run yet. Labs are declared but unscheduled.",
+        )
+    last_run = row.last_run_at
+    if last_run.tzinfo is None:
+        last_run = last_run.replace(tzinfo=UTC)
+    age_minutes = (datetime.now(UTC) - last_run).total_seconds() / 60.0
+    raw_cadence = (row.payload or {}).get("cadence_minutes", 60)
+    cadence = raw_cadence if isinstance(raw_cadence, int) and raw_cadence > 0 else 60
+    outcome = (row.payload or {}).get("last_outcome")
+    status_value = outcome.get("status") if isinstance(outcome, dict) else None
+    if status_value == "failed":
+        return ComponentHealth(
+            name="research:scheduler",
+            status="degraded",
+            detail=f"The last lab cycle ({row.name}) failed.",
+        )
+    if status_value == "skipped_no_data":
+        return ComponentHealth(
+            name="research:scheduler",
+            status="stale",
+            detail=f"The last lab cycle ({row.name}) was skipped: no market data.",
+        )
+    if age_minutes > cadence * 2:
+        return ComponentHealth(
+            name="research:scheduler",
+            status="stale",
+            detail=f"The last lab cycle ({row.name}) ran {age_minutes:.0f} minutes ago.",
+        )
+    return ComponentHealth(
+        name="research:scheduler",
+        status="ok",
+        detail=f"The last lab cycle ({row.name}) completed {age_minutes:.0f} minutes ago.",
+    )
+
+
+def _integration_checks() -> list[ComponentHealth]:
+    checks: list[ComponentHealth] = []
+    for provider in integration_registry.providers():
+        adapter = integration_registry.get(provider)
+        if adapter is None:  # pragma: no cover - defensive
+            continue
+        descriptor = adapter.descriptor()
+        if provider == "deriv":
+            checks.append(
+                ComponentHealth(
+                    name="integration:deriv",
+                    status="ok",
+                    detail="Deriv adapter implemented. Probe to verify live connectivity.",
+                )
+            )
+        else:
+            # A provider without an adapter is unavailable by design; it is not an
+            # impairment of a working component, so it must not degrade overall health.
+            checks.append(
+                ComponentHealth(
+                    name=f"integration:{provider}",
+                    status="unavailable",
+                    detail=descriptor.notes or "Adapter declared but not implemented.",
+                )
+            )
+    return checks
+
+
+def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "down"]:
+    if any(component.status == "down" for component in components):
+        return "down"
+    if any(component.status in {"degraded", "stale"} for component in components):
+        return "degraded"
+    return "ok"
+
+
+def execution_policy_snapshot() -> dict[str, object]:
+    return {
+        "live_trading_enabled": settings.live_trading_enabled,
+        "demo_agent_execution": "available when enabled per user",
+        "max_trade_stake": str(settings.max_trade_stake),
+        "min_trade_stake": str(settings.min_trade_stake),
+        "min_crypto_trade_stake": str(settings.min_crypto_trade_stake),
+        "mother_brain_routes_orders": False,
+        "note": (
+            "Live orders require LIVE_TRADING_ENABLED=true and an explicit per-trade acknowledgement. "
+            "Mother Brain decisions are advisory; no execution gateway exists yet."
+        ),
+    }
+
+
+@router.get("/health", response_model=HealthOut)
+def system_health(db: DbSession) -> HealthOut:
+    components = [_db_check(db), _research_check(db), *_integration_checks()]
+    return HealthOut(
+        status=_overall(components),
+        version="0.2.0",
+        phase="phase-5-autonomous-operations",
+        environment=settings.environment,
+        schema_revision=current_revision(),
+        checked_at=datetime.now(UTC),
+        components=components,
+        execution=execution_policy_snapshot(),
+    )
+
+
+@router.get("/divisions")
+def divisions(_: SystemReader, db: DbSession) -> dict[str, object]:
+    """Per-division readiness, combining adapter and stored-data evidence."""
+
+    return readiness_summary(db)
+
+
+@router.get("/architecture", response_model=ArchitectureOut)
+def architecture(_: SystemReader) -> ArchitectureOut:
+    return ArchitectureOut(
+        phase="phase-5-autonomous-operations",
+        pipeline=[stage.value for stage in PipelineStage],
+        decision_commands=[command.value for command in DecisionCommand],
+        risk_scopes=[scope.value for scope in RiskScope],
+        risk_verdicts=[verdict.value for verdict in RiskVerdict],
+        divisions=[DivisionOut.model_validate(report) for report in division_registry.spec_reports()],
+        execution_policy=execution_policy_snapshot(),
+        limitations=[
+            "Only the Deriv division has market data and execution adapters.",
+            "Mother Brain decisions are advisory and are not routed to any broker.",
+            "Six market divisions are declared boundaries without adapters.",
+            "Quantum results come from the local statevector simulator; no hardware provider is connected.",
+            "Research evidence is experimental until an independent re-run validates it.",
+            "Scheduled work runs only in the worker process; queued jobs do not run without it.",
+            "Four risk scenarios stay blocked until an execution gateway exists.",
+        ],
+    )
+
+
+@router.get("/integrations", response_model=list[IntegrationOut])
+def list_integrations(_: SystemReader) -> list[IntegrationOut]:
+    return [IntegrationOut.model_validate(descriptor) for descriptor in integration_registry.describe()]
+
+
+@router.post("/integrations/{provider}/probe", response_model=IntegrationHealthOut)
+async def probe_integration(
+    provider: str,
+    request: Request,
+    user: SystemOperator,
+    db: DbSession,
+) -> IntegrationHealthOut:
+    try:
+        health = await integration_registry.probe(provider)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown integration: {provider}") from exc
+    except ProbeNotSupported as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # One id ties the response, the recorded snapshot, the incident and the audit
+    # row together, so a stored result can be traced back to the request.
+    correlation_id = uuid4().hex
+    evidence: dict[str, object] = {
+        "checked_at": health.checked_at.isoformat(),
+        "source": "system.probe",
+        "correlation_id": correlation_id,
+        "endpoint": health.detail.get("endpoint"),
+        "latency_ms": health.detail.get("latency_ms"),
+        "probe_version": health.detail.get("probe_version"),
+        "authenticated": health.authenticated,
+        "permissions": list(health.permissions),
+        "actor": user.email,
+    }
+    # A manual probe feeds the same record the worker reads, so an operator's
+    # probe pauses backfills exactly like an automated check would.
+    connectivity.record(
+        db,
+        provider,
+        health.state.value,
+        error=health.last_error,
+        detail=evidence,
+    )
+    if connectivity.is_blocked(health.state.value):
+        connectivity.open_unreachable_incident(
+            db,
+            provider,
+            health.last_error or f"probe reported {health.state.value}",
+            source="system.probe",
+        )
+    record_audit(
+        action="system.integration.probe",
+        actor_user_id=user.id,
+        resource_type="integration",
+        resource_id=provider,
+        outcome="success" if health.state.value == "connected" else "failure",
+        request=request,
+        detail={
+            "state": health.state.value,
+            "retry_allowed": not connectivity.is_blocked(health.state.value),
+            "correlation_id": correlation_id,
+        },
+    )
+    return IntegrationHealthOut(
+        provider=health.provider,
+        state=health.state.value,
+        authenticated=health.authenticated,
+        permissions=list(health.permissions),
+        data_freshness_seconds=health.data_freshness_seconds,
+        last_error=health.last_error,
+        rate_limit=health.rate_limit,
+        retry_policy=health.retry_policy,
+        checked_at=health.checked_at,
+        detail={**health.detail, "correlation_id": correlation_id},
+    )
+
+
+@router.post("/mother-brain/evaluate", response_model=EvaluationOut)
+def evaluate(
+    body: EvaluationRequest,
+    request: Request,
+    user: Annotated[User, Depends(require_permission("trade.read"))],
+    db: DbSession,
+) -> EvaluationOut:
+    """Read-only Mother Brain evaluation. It cannot place an order."""
+
+    limits = RiskLimits(
+        max_drawdown_pct=body.policy.max_drawdown_pct,
+        daily_loss_limit=body.policy.daily_loss_limit,
+        max_consecutive_losses=body.policy.max_consecutive_losses,
+        max_exposure_pct=body.policy.max_exposure_pct,
+        max_position_size_pct=body.policy.max_position_size_pct,
+        max_correlated_exposure_pct=body.policy.max_correlated_exposure_pct,
+    )
+    brain = MotherBrain(guardian=RiskGuardian(limits))
+    context = BrainContext(
+        symbol=body.symbol,
+        division=body.division,
+        data=DataQuality(
+            state=CapabilityState.VERIFIED if body.data.usable else CapabilityState.UNAVAILABLE,
+            usable=body.data.usable,
+            reason=body.data.reason or ("Data is usable." if body.data.usable else "Data is not usable."),
+            freshness_seconds=body.data.freshness_seconds,
+        ),
+        intelligence=MarketIntelligence(
+            symbol=body.symbol,
+            division=body.division,
+            regime=body.intelligence.regime,
+            confidence=body.intelligence.confidence,
+        ),
+        intent=StrategyIntent(
+            strategy_key=body.strategy.key,
+            division=body.division,
+            symbol=body.symbol,
+            direction=body.strategy.direction,
+            size=body.strategy.size,
+            rationale="Submitted for evaluation.",
+            confidence=body.strategy.confidence,
+        ),
+        risk=RiskContext(
+            equity=body.risk.equity,
+            proposed_size=body.risk.proposed_size,
+            daily_pnl=body.risk.daily_pnl,
+            drawdown_pct=body.risk.drawdown_pct,
+            gross_exposure=body.risk.gross_exposure,
+            correlated_exposure=body.risk.correlated_exposure,
+            consecutive_losses=body.risk.consecutive_losses,
+            open_positions=body.risk.open_positions,
+            market_open=body.risk.market_open,
+            kill_switch=body.risk.kill_switch,
+            bot_paused=body.risk.bot_paused,
+            strategy_approved=body.risk.strategy_approved,
+        ),
+        policy=ExecutionPolicy(
+            # No gateway exists in Phase 1, so nothing can be routed even when every
+            # gate passes. The decision still shows what the policy would allow.
+            gateway_enabled=False,
+            live_allowed=settings.live_trading_enabled,
+            environment=body.policy.environment,
+            demo_allowed=True,
+        ),
+        operator_command=body.operator_command,
+        research=(
+            ResearchEvidence(
+                source=body.research.source,
+                status=ResearchEvidenceStatus(body.research.status),
+                agrees_with_intent=body.research.agrees_with_intent,
+                confidence=body.research.confidence,
+                detail=body.research.detail,
+            )
+            if body.research is not None
+            else None
+        ),
+    )
+    decision = brain.decide(context)
+
+    db.add(
+        RiskAssessment(
+            subject_type="symbol",
+            subject_id=body.symbol,
+            scope=RiskScope.TRADE.value,
+            verdict=decision.risk.verdict.value,
+            score=None,
+            breaches=[
+                {"code": breach.code, "scope": breach.scope.value, "message": breach.message}
+                for breach in decision.risk.breaches
+            ],
+            inputs={
+                "division": body.division.value,
+                "command": decision.command.value,
+                "proposed_size": str(body.risk.proposed_size),
+                "environment": body.policy.environment,
+            },
+        )
+    )
+    db.commit()
+    record_audit(
+        action="system.mother_brain.evaluate",
+        actor_user_id=user.id,
+        resource_type="symbol",
+        resource_id=body.symbol,
+        request=request,
+        detail={"command": decision.command.value, "verdict": decision.risk.verdict.value},
+    )
+
+    payload = decision.as_dict()
+    return EvaluationOut(
+        symbol=body.symbol,
+        division=body.division.value,
+        command=str(payload["command"]),
+        reason=str(payload["reason"]),
+        execution_permitted=bool(payload["execution_permitted"]),
+        approved_size=str(payload["approved_size"]),
+        risk_verdict=str(payload["risk_verdict"]),
+        stages=cast(list[dict[str, object]], payload["stages"]),
+        breaches=cast(list[dict[str, object]], payload["breaches"]),
+    )
+
+
+@router.get("/audit-events", response_model=list[AuditEventOut])
+def list_audit_events(
+    user: AuditReader,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[AuditEventOut]:
+    events = db.scalars(
+        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit)
+    )
+    return [
+        AuditEventOut(
+            id=event.id,
+            action=event.action,
+            resource_type=event.resource_type,
+            resource_id=event.resource_id,
+            outcome=event.outcome,
+            ip_address=event.ip_address,
+            detail=event.detail,
+            created_at=event.created_at,
+        )
+        for event in events
+    ]

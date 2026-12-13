@@ -1,0 +1,174 @@
+import unittest
+
+import support  # noqa: F401  (must be imported before app modules)
+from sqlalchemy import inspect, text
+
+from app.database import Base, SessionLocal, engine
+from app.migrations import run_migrations
+from app.models import User
+from app.security import hash_password
+
+PLATFORM_TABLES = {
+    "roles",
+    "permissions",
+    "role_permissions",
+    "user_roles",
+    "api_keys",
+    "mfa_credentials",
+    "audit_events",
+    "automation_jobs",
+    "system_health_snapshots",
+    "broker_connections",
+    "instruments",
+    "market_data_cursors",
+    "market_behaviour_profiles",
+    "pattern_records",
+    "strategy_definitions",
+    "strategy_versions",
+    "bots",
+    "signals",
+    "orders",
+    "executions",
+    "positions",
+    "portfolio_snapshots",
+    "risk_assessments",
+    "backtest_records",
+    "model_versions",
+}
+
+QUANTUM_TABLES = {
+    "quantum_experiments",
+    "quantum_runs",
+    "research_hypotheses",
+    "quantum_benchmarks",
+    "pattern_discoveries",
+}
+
+LEGACY_TABLES = {"users", "trading_accounts", "trades", "agent_runs", "agent_settings"}
+
+
+class MigrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        support.fresh_database()
+
+    def tearDown(self) -> None:
+        support.fresh_database()
+
+    def test_migrations_create_the_model_schema(self) -> None:
+        migrated = support.database_tables() - {"alembic_version"}
+        declared = set(Base.metadata.tables)
+
+        self.assertEqual(migrated, declared)
+        self.assertTrue(PLATFORM_TABLES.issubset(migrated))
+        self.assertTrue(QUANTUM_TABLES.issubset(migrated))
+        self.assertTrue(LEGACY_TABLES.issubset(migrated))
+
+    def test_migrated_columns_match_models(self) -> None:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name, table in Base.metadata.tables.items():
+                migrated_columns = {column["name"] for column in inspector.get_columns(table_name)}
+                declared_columns = {column.name for column in table.columns}
+                self.assertEqual(migrated_columns, declared_columns, f"column drift in {table_name}")
+
+    def test_head_revision_is_recorded(self) -> None:
+        with engine.connect() as connection:
+            revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+        self.assertEqual(revision, "0007")
+
+    def test_phase5_tables_exist(self) -> None:
+        migrated = support.database_tables()
+        for table in (
+            "research_tasks",
+            "strategy_evaluations",
+            "strategy_champions",
+            "drift_observations",
+            "incidents",
+            "execution_authorizations",
+            "execution_mode_events",
+            "system_flags",
+        ):
+            self.assertIn(table, migrated)
+
+    def test_champion_history_is_reversible(self) -> None:
+        support.alembic("downgrade", "0006")
+        tables = support.database_tables()
+        self.assertNotIn("strategy_champion_events", tables)
+        self.assertIn("strategy_champions", tables)
+        support.alembic("upgrade", "head")
+        self.assertIn("strategy_champion_events", support.database_tables())
+
+    def test_phase5_downgrade_is_reversible(self) -> None:
+        support.alembic("downgrade", "0005")
+        tables = support.database_tables()
+        self.assertNotIn("research_tasks", tables)
+        self.assertNotIn("incidents", tables)
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("automation_jobs")}
+        self.assertNotIn("priority", columns)
+        support.alembic("upgrade", "head")
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("automation_jobs")}
+        self.assertIn("priority", columns)
+
+    def test_downgrade_removes_only_platform_tables(self) -> None:
+        support.alembic("downgrade", "0001")
+        tables_after_downgrade = support.database_tables()
+
+        self.assertTrue(LEGACY_TABLES.issubset(tables_after_downgrade))
+        self.assertFalse(PLATFORM_TABLES & tables_after_downgrade)
+        self.assertFalse(QUANTUM_TABLES & tables_after_downgrade)
+
+        support.alembic("upgrade", "head")
+        self.assertTrue(PLATFORM_TABLES.issubset(support.database_tables()))
+        self.assertTrue(QUANTUM_TABLES.issubset(support.database_tables()))
+
+    def test_research_indexes_exist_and_downgrade_cleanly(self) -> None:
+        expected = {
+            "backtest_records": {
+                "ix_backtest_records_symbol_status",
+                "ix_backtest_records_status_finished",
+            },
+            "automation_jobs": {
+                "ix_automation_jobs_kind_status",
+                "ix_automation_jobs_next_run",
+            },
+        }
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertTrue(names.issubset(found), f"missing indexes on {table}: {names - found}")
+
+        support.alembic("downgrade", "0003")
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertFalse(names & found, f"indexes survived downgrade on {table}")
+
+        support.alembic("upgrade", "head")
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table, names in expected.items():
+                found = {index["name"] for index in inspector.get_indexes(table)}
+                self.assertTrue(names.issubset(found))
+
+    def test_legacy_database_is_adopted_without_data_loss(self) -> None:
+        support.legacy_database()
+        with SessionLocal() as db:
+            db.add(User(email="legacy@example.com", password_hash=hash_password("password1234")))
+            db.commit()
+
+        report = run_migrations()
+
+        self.assertTrue(report["adopted_existing_schema"])
+        self.assertTrue(PLATFORM_TABLES.issubset(support.database_tables()))
+        with SessionLocal() as db:
+            self.assertIsNotNone(db.query(User).filter(User.email == "legacy@example.com").first())
+
+
+if __name__ == "__main__":
+    unittest.main()

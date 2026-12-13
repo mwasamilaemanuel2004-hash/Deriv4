@@ -1,0 +1,521 @@
+"""Institutional backtesting and proof centre.
+
+A backtest is an experiment, not a certificate. ``evaluate`` always runs the
+full battery (in-sample, out-of-sample, walk-forward stability, Monte Carlo,
+cost stress and parameter sensitivity) and derives a status from the evidence.
+``validated`` therefore requires several independent results to agree; a single
+profitable backtest can only ever reach ``tested``.
+"""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from random import Random
+from statistics import fmean
+from typing import Literal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import BacktestRecord, StrategyDefinition, StrategyVersion
+from app.research.metrics import Trade, compute_metrics
+from app.research.series import PriceSeries
+from app.research.strategies import StrategySpec, positions_for
+
+ProofStatus = Literal["insufficient_data", "rejected", "tested", "validated"]
+
+
+@dataclass(frozen=True)
+class CostModel:
+    fee_bps: float = 0.0
+    spread_bps: float = 1.0
+    slippage_bps: float = 0.5
+
+    def __post_init__(self) -> None:
+        if min(self.fee_bps, self.spread_bps, self.slippage_bps) < 0:
+            raise ValueError("costs cannot be negative")
+
+    @property
+    def total_bps(self) -> float:
+        return self.fee_bps + self.spread_bps + self.slippage_bps
+
+    def scaled(self, factor: float) -> "CostModel":
+        return CostModel(
+            fee_bps=self.fee_bps * factor,
+            spread_bps=self.spread_bps * factor,
+            slippage_bps=self.slippage_bps * factor,
+        )
+
+    def as_dict(self) -> dict[str, float]:
+        return {
+            "fee_bps": self.fee_bps,
+            "spread_bps": self.spread_bps,
+            "slippage_bps": self.slippage_bps,
+            "total_bps": self.total_bps,
+        }
+
+
+@dataclass(frozen=True)
+class BacktestResult:
+    spec: StrategySpec
+    symbol: str
+    division: str
+    source: str
+    starting_equity: float
+    costs: CostModel
+    equity: tuple[float, ...]
+    positions: tuple[int, ...]
+    trades: tuple[Trade, ...]
+    metrics: dict[str, float | int | None]
+
+    @property
+    def net_profit(self) -> float:
+        return self.equity[-1] - self.starting_equity
+
+
+def run_backtest(
+    series: PriceSeries,
+    spec: StrategySpec,
+    *,
+    costs: CostModel | None = None,
+    starting_equity: float = 10_000.0,
+    bars_per_year: float = 252.0,
+    ruin_runs: int = 200,
+    seed: int = 0,
+) -> BacktestResult:
+    if starting_equity <= 0:
+        raise ValueError("starting equity must be positive")
+    cost_model = costs or CostModel()
+    cost_rate = cost_model.total_bps / 10_000.0
+    prices = series.prices
+    positions = positions_for(spec, series)
+
+    equity: list[float] = [starting_equity]
+    trades: list[Trade] = []
+    previous_position = 0
+    open_entry: tuple[int, float, float] | None = None  # index, price, equity before costs
+
+    for index in range(1, len(prices)):
+        position = positions[index]
+        running = equity[-1]
+        if position != previous_position:
+            cost = abs(position - previous_position) * cost_rate * running
+            if previous_position == 0:
+                open_entry = (index, prices[index], running)
+                running -= cost
+            elif position == 0:
+                running -= cost
+                if open_entry is not None:
+                    trades.append(
+                        Trade(
+                            entry_index=open_entry[0],
+                            exit_index=index,
+                            entry_price=open_entry[1],
+                            exit_price=prices[index],
+                            direction=previous_position,
+                            pnl=running - open_entry[2],
+                        )
+                    )
+                open_entry = None
+            else:
+                half = cost / 2.0
+                running -= half
+                if open_entry is not None:
+                    trades.append(
+                        Trade(
+                            entry_index=open_entry[0],
+                            exit_index=index,
+                            entry_price=open_entry[1],
+                            exit_price=prices[index],
+                            direction=previous_position,
+                            pnl=running - open_entry[2],
+                        )
+                    )
+                open_entry = (index, prices[index], running)
+                running -= half
+        equity.append(running * (1.0 + position * (prices[index] / prices[index - 1] - 1.0)))
+        previous_position = position
+
+    if open_entry is not None and positions[-1] != 0 and len(prices) - 1 > open_entry[0]:
+        trades.append(
+            Trade(
+                entry_index=open_entry[0],
+                exit_index=len(prices) - 1,
+                entry_price=open_entry[1],
+                exit_price=prices[-1],
+                direction=positions[-1],
+                pnl=equity[-1] - open_entry[2],
+            )
+        )
+
+    metrics = compute_metrics(
+        tuple(trades),
+        tuple(equity),
+        positions,
+        starting_equity=starting_equity,
+        bars_per_year=bars_per_year,
+        ruin_runs=ruin_runs,
+        seed=seed,
+    )
+    return BacktestResult(
+        spec=spec,
+        symbol=series.symbol,
+        division=series.division,
+        source=series.source,
+        starting_equity=starting_equity,
+        costs=cost_model,
+        equity=tuple(equity),
+        positions=positions,
+        trades=tuple(trades),
+        metrics=metrics.as_dict(),
+    )
+
+
+@dataclass(frozen=True)
+class ValidationPolicy:
+    train_fraction: float = 0.6
+    walk_forward_windows: int = 4
+    monte_carlo_runs: int = 200
+    ruin_threshold_pct: float = 50.0
+    min_trades: int = 12
+    cost_stress_multiplier: float = 2.0
+    min_oos_profit_factor: float = 1.05
+    min_positive_window_fraction: float = 0.6
+    max_ruin_probability: float = 0.1
+    min_consistency: float = 0.5
+
+    def __post_init__(self) -> None:
+        if not 0.3 <= self.train_fraction <= 0.8:
+            raise ValueError("train_fraction must be between 0.3 and 0.8")
+        if self.walk_forward_windows < 2:
+            raise ValueError("at least two walk-forward windows are required")
+        if self.cost_stress_multiplier <= 1.0:
+            raise ValueError("cost stress must increase costs")
+
+
+@dataclass(frozen=True)
+class WindowResult:
+    index: int
+    bars: int
+    net_profit: float
+    profit_factor: float | None
+    max_drawdown_pct: float
+    trades: int
+
+
+@dataclass(frozen=True)
+class ProofReport:
+    spec: StrategySpec
+    symbol: str
+    division: str
+    source: str
+    sample_size: int
+    in_sample: dict[str, float | int | None]
+    out_of_sample: dict[str, float | int | None]
+    walk_forward: tuple[WindowResult, ...]
+    monte_carlo: dict[str, float | int | None]
+    stress: dict[str, dict[str, float | int | None]]
+    sensitivity: dict[str, dict[str, float | int | None]]
+    status: ProofStatus
+    reasons: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def fingerprint(self) -> str:
+        return self.spec.fingerprint()
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "spec": {
+                "key": self.spec.key,
+                "family": self.spec.family,
+                "params": dict(sorted(self.spec.params.items())),
+                "fingerprint": self.fingerprint,
+            },
+            "symbol": self.symbol,
+            "division": self.division,
+            "source": self.source,
+            "sample_size": self.sample_size,
+            "status": self.status,
+            "in_sample": self.in_sample,
+            "out_of_sample": self.out_of_sample,
+            "walk_forward": [
+                {
+                    "index": window.index,
+                    "bars": window.bars,
+                    "net_profit": round(window.net_profit, 6),
+                    "profit_factor": window.profit_factor,
+                    "max_drawdown_pct": round(window.max_drawdown_pct, 6),
+                    "trades": window.trades,
+                }
+                for window in self.walk_forward
+            ],
+            "monte_carlo": self.monte_carlo,
+            "stress": self.stress,
+            "sensitivity": self.sensitivity,
+            "reasons": list(self.reasons),
+            "note": (
+                "Status is derived from every check below. A single profitable backtest "
+                "can reach 'tested', never 'validated'. Monte Carlo resamples the "
+                "observed trades, which is an assumption, not a prediction."
+            ),
+        }
+
+
+def evaluate(
+    series: PriceSeries,
+    spec: StrategySpec,
+    *,
+    costs: CostModel | None = None,
+    policy: ValidationPolicy | None = None,
+    starting_equity: float = 10_000.0,
+    seed: int = 0,
+) -> ProofReport:
+    rules = policy or ValidationPolicy()
+    cost_model = costs or CostModel()
+    try:
+        train, test = series.split(rules.train_fraction)
+    except ValueError as error:
+        return ProofReport(
+            spec=spec,
+            symbol=series.symbol,
+            division=series.division,
+            source=series.source,
+            sample_size=len(series),
+            in_sample={},
+            out_of_sample={},
+            walk_forward=(),
+            monte_carlo={},
+            stress={},
+            sensitivity={},
+            status="insufficient_data",
+            reasons=(str(error),),
+        )
+
+    in_sample = run_backtest(train, spec, costs=cost_model, starting_equity=starting_equity, seed=seed)
+    out_sample = run_backtest(test, spec, costs=cost_model, starting_equity=starting_equity, seed=seed)
+
+    windows = _walk_forward(test, spec, cost_model, rules, starting_equity, seed)
+    positive_windows = sum(1 for window in windows if window.net_profit > 0)
+    positive_fraction = positive_windows / len(windows) if windows else 0.0
+
+    monte_carlo = _monte_carlo(
+        tuple(trade.pnl for trade in out_sample.trades),
+        starting_equity=starting_equity,
+        policy=rules,
+        seed=seed,
+    )
+    stress = {
+        f"costs_x{factor:g}": run_backtest(
+            test,
+            spec,
+            costs=cost_model.scaled(factor),
+            starting_equity=starting_equity,
+            seed=seed,
+        ).metrics
+        for factor in (1.0, rules.cost_stress_multiplier)
+    }
+    sensitivity = _sensitivity(test, spec, cost_model, starting_equity, seed)
+
+    reasons: list[str] = []
+    oos_trades = int(out_sample.metrics["total_trades"] or 0)
+    oos_profit_factor = out_sample.metrics["profit_factor"]
+    oos_net = float(out_sample.metrics["net_profit"] or 0.0)
+    oos_consistency = out_sample.metrics["consistency"]
+    ruin = monte_carlo.get("ruin_probability")
+
+    if oos_trades < rules.min_trades:
+        reasons.append(f"out-of-sample trades {oos_trades} < required {rules.min_trades}")
+    if oos_net <= 0:
+        reasons.append(f"out-of-sample net profit {oos_net:.4f} is not positive")
+    if oos_profit_factor is None or oos_profit_factor < rules.min_oos_profit_factor:
+        reasons.append(f"out-of-sample profit factor {oos_profit_factor} < {rules.min_oos_profit_factor}")
+    if positive_fraction < rules.min_positive_window_fraction:
+        reasons.append(f"only {positive_fraction:.0%} of walk-forward windows are positive")
+    if ruin is None or ruin > rules.max_ruin_probability:
+        reasons.append(f"Monte Carlo ruin probability {ruin} > {rules.max_ruin_probability}")
+    stressed_net = float(stress[f"costs_x{rules.cost_stress_multiplier:g}"]["net_profit"] or 0.0)
+    if stressed_net <= 0:
+        reasons.append(f"strategy loses money at {rules.cost_stress_multiplier:g}x costs")
+    if oos_consistency is None or oos_consistency < rules.min_consistency:
+        reasons.append(f"out-of-sample consistency {oos_consistency} < {rules.min_consistency}")
+
+    if oos_trades < rules.min_trades:
+        status: ProofStatus = "insufficient_data"
+    elif oos_net <= 0 or (ruin is not None and ruin > 2 * rules.max_ruin_probability):
+        status = "rejected"
+    elif reasons:
+        status = "tested"
+    else:
+        status = "validated"
+
+    return ProofReport(
+        spec=spec,
+        symbol=series.symbol,
+        division=series.division,
+        source=series.source,
+        sample_size=len(series),
+        in_sample=in_sample.metrics,
+        out_of_sample=out_sample.metrics,
+        walk_forward=windows,
+        monte_carlo=monte_carlo,
+        stress=stress,
+        sensitivity=sensitivity,
+        status=status,
+        reasons=tuple(reasons),
+    )
+
+
+def _walk_forward(
+    series: PriceSeries,
+    spec: StrategySpec,
+    costs: CostModel,
+    policy: ValidationPolicy,
+    starting_equity: float,
+    seed: int,
+) -> tuple[WindowResult, ...]:
+    size = len(series) // policy.walk_forward_windows
+    if size < 8:
+        return ()
+    windows = []
+    for index in range(policy.walk_forward_windows):
+        start = index * size
+        stop = len(series) if index == policy.walk_forward_windows - 1 else start + size
+        window = series.slice(start, stop)
+        result = run_backtest(window, spec, costs=costs, starting_equity=starting_equity, seed=seed)
+        windows.append(
+            WindowResult(
+                index=index,
+                bars=len(window),
+                net_profit=float(result.metrics["net_profit"] or 0.0),
+                profit_factor=result.metrics["profit_factor"],
+                max_drawdown_pct=float(result.metrics["max_drawdown_pct"] or 0.0),
+                trades=int(result.metrics["total_trades"] or 0),
+            )
+        )
+    return tuple(windows)
+
+
+def _monte_carlo(
+    pnls: tuple[float, ...],
+    *,
+    starting_equity: float,
+    policy: ValidationPolicy,
+    seed: int,
+) -> dict[str, float | int | None]:
+    if not pnls:
+        return {"runs": 0, "ruin_probability": None, "p05": None, "p50": None, "p95": None}
+    rng = Random(seed)
+    floor = starting_equity * (1.0 - policy.ruin_threshold_pct / 100.0)
+    finals: list[float] = []
+    ruined = 0
+    for _ in range(policy.monte_carlo_runs):
+        equity = starting_equity
+        hit = False
+        for _ in range(len(pnls)):
+            equity += pnls[rng.randrange(len(pnls))]
+            if equity <= floor:
+                hit = True
+                break
+        if hit:
+            ruined += 1
+        finals.append(equity)
+    finals.sort()
+    return {
+        "runs": policy.monte_carlo_runs,
+        "ruin_probability": ruined / policy.monte_carlo_runs,
+        "p05": round(_percentile(finals, 0.05), 6),
+        "p50": round(_percentile(finals, 0.50), 6),
+        "p95": round(_percentile(finals, 0.95), 6),
+        "mean": round(fmean(finals), 6),
+    }
+
+
+def _percentile(sorted_values: list[float], fraction: float) -> float:
+    if not sorted_values:
+        return 0.0
+    position = min(len(sorted_values) - 1, max(0, int(round(fraction * (len(sorted_values) - 1)))))
+    return sorted_values[position]
+
+
+def _sensitivity(
+    series: PriceSeries,
+    spec: StrategySpec,
+    costs: CostModel,
+    starting_equity: float,
+    seed: int,
+) -> dict[str, dict[str, float | int | None]]:
+    results: dict[str, dict[str, float | int | None]] = {}
+    for name, value in spec.resolved().items():
+        for factor in (0.75, 1.25):
+            variant = round(value * factor, 6)
+            if name in {"fast", "slow", "lookback", "exit_lookback"}:
+                variant = max(1.0, float(int(round(variant))))
+            if name == "fast" and variant >= spec.resolved()["slow"]:
+                continue
+            params = dict(spec.resolved())
+            params[name] = variant
+            try:
+                variant_spec = StrategySpec(
+                    key=spec.key,
+                    family=spec.family,
+                    params=params,
+                    allow_short=spec.allow_short,
+                )
+                result = run_backtest(
+                    series, variant_spec, costs=costs, starting_equity=starting_equity, seed=seed
+                )
+            except ValueError:
+                continue
+            results[f"{name}@{variant:g}"] = {
+                "net_profit": result.metrics["net_profit"],
+                "profit_factor": result.metrics["profit_factor"],
+            }
+    return results
+
+
+def persist_report(
+    session: Session,
+    report: ProofReport,
+    *,
+    created_by: int | None = None,
+    timeframe: str = "1h",
+) -> BacktestRecord:
+    key = f"{report.division}:{report.spec.key}"
+    strategy = session.scalar(select(StrategyDefinition).where(StrategyDefinition.key == key))
+    if strategy is None:
+        strategy = StrategyDefinition(
+            key=key,
+            division=report.division,
+            name=report.spec.key,
+            description=f"{report.spec.family} reference strategy",
+            status="research",
+            created_by=created_by,
+        )
+        session.add(strategy)
+        session.flush()
+    version = session.scalar(
+        select(StrategyVersion).where(
+            StrategyVersion.strategy_id == strategy.id,
+            StrategyVersion.version == 1,
+        )
+    )
+    if version is None:
+        version = StrategyVersion(
+            strategy_id=strategy.id,
+            version=1,
+            parameters=dict(report.spec.resolved()),
+            status="research",
+        )
+        session.add(version)
+        session.flush()
+    record = BacktestRecord(
+        strategy_version_id=version.id,
+        symbol=report.symbol,
+        timeframe=timeframe,
+        status=report.status,
+        metrics=report.as_dict(),
+        finished_at=datetime.now(UTC),
+    )
+    session.add(record)
+    session.commit()
+    session.refresh(record)
+    return record
