@@ -2,7 +2,7 @@
 
 Deriv4 is a self-hostable Deriv trading workspace with a React dashboard, FastAPI service, PostgreSQL database, and Docker Compose deployment. It supports manually submitted demo/live Rise/Fall contracts and optional demo-only agent execution through Deriv's WebSocket API. Live agent orders are never submitted automatically.
 
-> **Trading risk:** Live trades use real funds and can lose the full stake. Start with a demo account. The server requires an explicit acknowledgement before each live trade and enforces `MAX_TRADE_STAKE` in the account's currency.
+> **Trading risk:** Live trades use real funds and can lose the full stake. Start with a demo account. Live order submission is disabled by default (`LIVE_TRADING_ENABLED=false`); when enabled, the server still requires an explicit acknowledgement before each live trade and enforces `MAX_TRADE_STAKE` in the account's currency.
 
 ## Run locally with Docker
 
@@ -24,7 +24,7 @@ Requirements: Docker Engine and Docker Compose v2.
    ```
 4. Open [http://localhost:8080](http://localhost:8080), create a Deriv4 login, then connect a Deriv API token. Create the token from your Deriv account settings with the permissions required for account reads and trading. Connect a demo token first.
 
-The database schema is created when the API starts. PostgreSQL data is kept in the `postgres_data` Docker volume. Use `docker compose logs -f api` to inspect API startup or connection errors.
+The database schema is created or migrated when the API starts (Alembic). PostgreSQL data is kept in the `postgres_data` Docker volume. Use `docker compose logs -f api` to inspect API startup or connection errors.
 
 ## Configuration
 
@@ -35,6 +35,15 @@ The database schema is created when the API starts. PostgreSQL data is kept in t
 | `TOKEN_ENCRYPTION_KEY` | Fernet key used to encrypt Deriv API tokens at rest |
 | `DERIV_APP_ID` | Deriv application ID used for WebSocket connections |
 | `MAX_TRADE_STAKE` | Maximum stake allowed per contract, in the connected account's currency |
+| `LIVE_TRADING_ENABLED` | Master switch for live orders. Default `false`; `POST /api/trades` returns 403 for live accounts while false |
+| `TOKEN_ENCRYPTION_ROTATION_KEYS` | Comma-separated old Fernet keys, used only for decryption during rotation |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call the API directly |
+| `JWT_EXPIRE_MINUTES` | Session lifetime, default 1440 |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | Per-IP limit on login/register, default 10 |
+| `RATE_LIMIT_DEFAULT_PER_MINUTE` | Per-user/IP limit on other routes, default 120 |
+| `AUDIT_LOG_ENABLED` | Write audit events, default `true` |
+| `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | SQLAlchemy pool sizing for PostgreSQL |
+| `ULTRON_MCP_URL`, `ULTRON_ENABLED`, `ULTRON_TOKEN` | 51Ultron automation contract; disabled and unused in Phase 1 |
 
 The web container exposes port `8080` on the host and proxies API requests internally. For a public deployment, place it behind HTTPS, restrict host access, use unique production secrets, and configure encrypted backups for both the database and `TOKEN_ENCRYPTION_KEY`.
 
@@ -48,6 +57,13 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - A five-role agent desk (market availability, quantitative signal, risk, profit-goal, and execution supervision) with user-isolated run history, daily profit targets, and daily loss stops.
 - Demo-only agent execution after the user enables it and all market, EV, stake, exposure, and daily-limit gates pass. Live agents provide analysis/signals; live orders remain manual.
 - PostgreSQL persistence, service health checks, and Docker Compose orchestration.
+- Role-based access control (`admin`, `trader`, `viewer`, `risk_operator`) with a default `trader` role for existing accounts.
+- Audit trail for authentication (including denied logins), account changes, agent settings, demo cycles and order submission, with automatic secret redaction.
+- Application-level rate limiting, security response headers, and a versioned encryption envelope that keeps existing Deriv tokens readable during key rotation.
+- Alembic migrations with a safe adoption path for databases created by earlier releases.
+- Seven market division contracts (Deriv, Forex, Crypto, Stocks, Commodities, Indices, Metals). Only Deriv has adapters; the other six report `unavailable` and never appear connected.
+- An independent Risk Guardian with veto power and a single advisory Mother Brain (`DATA -> INTELLIGENCE -> STRATEGY -> HARD RISK -> EXECUTION`). Neither routes orders in this phase.
+- A System status panel and `/api/system/*` endpoints that report component health, the schema revision, integration capability states and the execution policy.
 
 The agent desk uses transparent statistical/rule-based playbooks in this release; it is not a general-purpose AI prediction system and cannot guarantee a profit target. Configure both a daily UTC settled-profit target and settled-loss stop in the dashboard. These controls use settled P/L from trades opened that UTC day. The target stops new demo entries when reached; it does not cause the system to increase risk to chase a target.
 
@@ -69,3 +85,39 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `POST /api/trades`, `GET /api/trades`
 - `GET /api/agents/team`, `GET/PUT /api/agents/settings`, `POST /api/agents/scan`, `POST /api/agents/demo-cycle`, `GET /api/agents/runs`
 - `GET /api/healthz`
+- `GET /api/system/health` (public), `GET /api/system/architecture`, `GET /api/system/integrations` (`system.read`), `POST /api/system/integrations/{provider}/probe` (`system.operate`), `POST /api/system/mother-brain/evaluate` (`trade.read`), `GET /api/system/audit-events` (`audit.read`)
+
+## Tests and quality gates
+
+```sh
+cd backend
+../.venv/bin/python -m unittest discover -s tests -v   # unit, integration and migration tests
+../.venv/bin/ruff check app tests && ../.venv/bin/mypy app
+../.venv/bin/bandit -r app -ll -q && ../.venv/bin/pip-audit -r requirements.txt
+
+cd ../frontend
+npm run lint && npm run build && npm test
+```
+
+CI runs all of the above, then builds the Docker stack and asserts `/api/healthz`, the OpenAPI routes, the schema revision, the disabled live-trading flag and the security headers. Performance baselines are recorded in `docs/operations/PERFORMANCE_BASELINE.md` and reproducible with `backend/scripts/benchmark.py`.
+
+## Architecture and security documentation
+
+- `docs/architecture/CURRENT_SYSTEM_AUDIT.md`, `TARGET_ARCHITECTURE.md`, `TECHNICAL_DEBT.md`, `EXISTING_FEATURE_INVENTORY.md`
+- `docs/architecture/MARKET_DIVISIONS.md`, `MOTHER_BRAIN_CONTRACT.md`, `RISK_GUARDIAN_CONTRACT.md`
+- `docs/security/SECURITY_ARCHITECTURE.md`, `docs/security/THREAT_MODEL.md`
+- `docs/integrations/INTEGRATION_REGISTRY.md`, `docs/integrations/51ULTRON_MCP.md`
+- `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`
+- `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
+
+## Phase 1 status (honest summary)
+
+Implemented and tested: security foundation, RBAC, audit, migrations, division
+contracts, Risk Guardian, advisory Mother Brain, integration registry, system API
+and the system status panel.
+
+Implemented but not enforced: MFA (schema and helpers only).
+
+Not implemented: any broker other than Deriv, the execution gateway, background
+workers, strategy or bot runtimes, tick history storage, and the institutional
+frontend navigation.

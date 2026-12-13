@@ -20,7 +20,7 @@ class DerivConnection:
         self._socket: ClientConnection | None = None
 
     async def __aenter__(self) -> "DerivConnection":
-        uri = f"wss://ws.derivws.com/websockets/v3?app_id={settings.deriv_app_id}"
+        uri = f"{settings.deriv_ws_url}?app_id={settings.deriv_app_id}"
         try:
             self._socket = await websockets.connect(uri, open_timeout=10, close_timeout=5)
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
@@ -68,10 +68,7 @@ class DerivConnection:
         history = response.get("history", {})
         prices = history.get("prices", [])
         times = history.get("times", [])
-        return [
-            (int(timestamp), float(price))
-            for timestamp, price in zip(times, prices)
-        ]
+        return [(int(timestamp), float(price)) for timestamp, price in zip(times, prices, strict=False)]
 
 
 @asynccontextmanager

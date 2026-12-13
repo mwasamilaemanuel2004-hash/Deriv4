@@ -1,0 +1,470 @@
+"""System, architecture and intelligence endpoints.
+
+Every response distinguishes what is implemented from what is merely declared.
+Nothing in this router submits an order.
+"""
+
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Annotated, Literal, cast
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from app.config import settings
+from app.database import get_db
+from app.enums import (
+    CapabilityState,
+    DecisionCommand,
+    MarketDivision,
+    PipelineStage,
+    RiskScope,
+    RiskVerdict,
+)
+from app.integrations.contracts import ProbeNotSupported
+from app.integrations.registry import integration_registry
+from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
+from app.markets.registry import division_registry
+from app.migrations import current_revision
+from app.models import AuditEvent, RiskAssessment, SystemHealthSnapshot, User
+from app.orchestration.mother_brain import (
+    BrainContext,
+    ExecutionPolicy,
+    MotherBrain,
+)
+from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
+from app.security.audit import record_audit
+from app.security.rbac import require_permission
+
+router = APIRouter(prefix="/api/system", tags=["system"])
+
+SystemReader = Annotated[User, Depends(require_permission("system.read"))]
+SystemOperator = Annotated[User, Depends(require_permission("system.operate"))]
+AuditReader = Annotated[User, Depends(require_permission("audit.read"))]
+DbSession = Annotated[Session, Depends(get_db)]
+
+mother_brain = MotherBrain()
+
+
+class ComponentHealth(BaseModel):
+    name: str
+    status: Literal["ok", "degraded", "down", "unavailable"]
+    detail: str = ""
+
+
+class HealthOut(BaseModel):
+    status: Literal["ok", "degraded", "down"]
+    version: str
+    phase: str
+    environment: str
+    schema_revision: str | None
+    checked_at: datetime
+    components: list[ComponentHealth]
+    execution: dict[str, object]
+
+
+class IntegrationOut(BaseModel):
+    provider: str
+    display_name: str
+    kind: str
+    divisions: list[str]
+    docs_url: str
+    credential_requirements: list[str]
+    capabilities: dict[str, str]
+    probe_supported: bool
+    notes: str
+
+
+class IntegrationHealthOut(BaseModel):
+    provider: str
+    state: str
+    authenticated: bool | None
+    permissions: list[str]
+    data_freshness_seconds: float | None
+    last_error: str | None
+    rate_limit: str | None
+    retry_policy: str
+    checked_at: datetime
+    detail: dict[str, object]
+
+
+class DivisionOut(BaseModel):
+    division: str
+    title: str
+    scope: str
+    state: str
+    providers: list[str]
+    registered: bool
+    execution_available: bool
+    notes: str
+
+
+class ArchitectureOut(BaseModel):
+    phase: str
+    pipeline: list[str]
+    decision_commands: list[str]
+    risk_scopes: list[str]
+    risk_verdicts: list[str]
+    divisions: list[DivisionOut]
+    execution_policy: dict[str, object]
+    limitations: list[str]
+
+
+class DataInputs(BaseModel):
+    usable: bool = False
+    reason: str = ""
+    freshness_seconds: float | None = None
+
+
+class IntelligenceInputs(BaseModel):
+    regime: str = "unknown"
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+
+
+class StrategyInputs(BaseModel):
+    key: str = "unspecified"
+    direction: Literal["long", "short", "none"] = "none"
+    size: Decimal = Field(default=Decimal("0"), ge=0)
+    confidence: Decimal = Field(default=Decimal("0"), ge=0, le=1)
+
+
+class RiskInputs(BaseModel):
+    equity: Decimal = Field(gt=0)
+    proposed_size: Decimal = Field(default=Decimal("0"), ge=0)
+    daily_pnl: Decimal = Decimal("0")
+    drawdown_pct: Decimal = Field(default=Decimal("0"), ge=0)
+    gross_exposure: Decimal = Field(default=Decimal("0"), ge=0)
+    correlated_exposure: Decimal = Field(default=Decimal("0"), ge=0)
+    consecutive_losses: int = Field(default=0, ge=0)
+    open_positions: int = Field(default=0, ge=0)
+    market_open: bool = True
+    kill_switch: bool = False
+    bot_paused: bool = False
+    strategy_approved: bool = True
+
+
+class PolicyInputs(BaseModel):
+    environment: Literal["demo", "live"] = "demo"
+    daily_loss_limit: Decimal | None = Field(default=None, gt=0)
+    max_drawdown_pct: Decimal | None = Field(default=Decimal("10"), gt=0)
+    max_exposure_pct: Decimal | None = Field(default=Decimal("20"), gt=0)
+    max_position_size_pct: Decimal | None = Field(default=Decimal("5"), gt=0)
+    max_correlated_exposure_pct: Decimal | None = Field(default=Decimal("30"), gt=0)
+    max_consecutive_losses: int | None = Field(default=5, ge=1)
+
+
+class EvaluationRequest(BaseModel):
+    symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,48}$")
+    division: MarketDivision = MarketDivision.DERIV
+    data: DataInputs = DataInputs()
+    intelligence: IntelligenceInputs = IntelligenceInputs()
+    strategy: StrategyInputs = StrategyInputs()
+    risk: RiskInputs
+    policy: PolicyInputs = PolicyInputs()
+    operator_command: DecisionCommand | None = None
+
+
+class EvaluationOut(BaseModel):
+    symbol: str
+    division: str
+    command: str
+    reason: str
+    execution_permitted: bool
+    approved_size: str
+    risk_verdict: str
+    stages: list[dict[str, object]]
+    breaches: list[dict[str, object]]
+    advisory_only: bool = True
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    action: str
+    resource_type: str
+    resource_id: str | None
+    outcome: str
+    ip_address: str | None
+    detail: dict[str, object]
+    created_at: datetime
+
+
+def _db_check(db: Session) -> ComponentHealth:
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:  # pragma: no cover - only reachable on a broken database
+        return ComponentHealth(name="database", status="down", detail=type(exc).__name__)
+    return ComponentHealth(name="database", status="ok", detail="Database connection is responsive.")
+
+
+def _integration_checks() -> list[ComponentHealth]:
+    checks: list[ComponentHealth] = []
+    for provider in integration_registry.providers():
+        adapter = integration_registry.get(provider)
+        if adapter is None:  # pragma: no cover - defensive
+            continue
+        descriptor = adapter.descriptor()
+        if provider == "deriv":
+            checks.append(
+                ComponentHealth(
+                    name="integration:deriv",
+                    status="ok",
+                    detail="Deriv adapter implemented. Probe to verify live connectivity.",
+                )
+            )
+        else:
+            # A provider without an adapter is unavailable by design; it is not an
+            # impairment of a working component, so it must not degrade overall health.
+            checks.append(
+                ComponentHealth(
+                    name=f"integration:{provider}",
+                    status="unavailable",
+                    detail=descriptor.notes or "Adapter declared but not implemented.",
+                )
+            )
+    return checks
+
+
+def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "down"]:
+    if any(component.status == "down" for component in components):
+        return "down"
+    if any(component.status == "degraded" for component in components):
+        return "degraded"
+    return "ok"
+
+
+def execution_policy_snapshot() -> dict[str, object]:
+    return {
+        "live_trading_enabled": settings.live_trading_enabled,
+        "demo_agent_execution": "available when enabled per user",
+        "max_trade_stake": str(settings.max_trade_stake),
+        "min_trade_stake": str(settings.min_trade_stake),
+        "min_crypto_trade_stake": str(settings.min_crypto_trade_stake),
+        "mother_brain_routes_orders": False,
+        "note": (
+            "Live orders require LIVE_TRADING_ENABLED=true and an explicit per-trade acknowledgement. "
+            "Mother Brain decisions are advisory in Phase 1."
+        ),
+    }
+
+
+@router.get("/health", response_model=HealthOut)
+def system_health(db: DbSession) -> HealthOut:
+    components = [_db_check(db), *_integration_checks()]
+    return HealthOut(
+        status=_overall(components),
+        version="0.2.0",
+        phase="phase-1-foundation",
+        environment=settings.environment,
+        schema_revision=current_revision(),
+        checked_at=datetime.now(UTC),
+        components=components,
+        execution=execution_policy_snapshot(),
+    )
+
+
+@router.get("/architecture", response_model=ArchitectureOut)
+def architecture(_: SystemReader) -> ArchitectureOut:
+    return ArchitectureOut(
+        phase="phase-1-foundation",
+        pipeline=[stage.value for stage in PipelineStage],
+        decision_commands=[command.value for command in DecisionCommand],
+        risk_scopes=[scope.value for scope in RiskScope],
+        risk_verdicts=[verdict.value for verdict in RiskVerdict],
+        divisions=[DivisionOut.model_validate(report) for report in division_registry.spec_reports()],
+        execution_policy=execution_policy_snapshot(),
+        limitations=[
+            "Only the Deriv division has market data and execution adapters.",
+            "Mother Brain decisions are advisory and are not routed to any broker.",
+            "Six market divisions are declared boundaries without adapters.",
+        ],
+    )
+
+
+@router.get("/integrations", response_model=list[IntegrationOut])
+def list_integrations(_: SystemReader) -> list[IntegrationOut]:
+    return [IntegrationOut.model_validate(descriptor) for descriptor in integration_registry.describe()]
+
+
+@router.post("/integrations/{provider}/probe", response_model=IntegrationHealthOut)
+async def probe_integration(
+    provider: str,
+    request: Request,
+    user: SystemOperator,
+    db: DbSession,
+) -> IntegrationHealthOut:
+    try:
+        health = await integration_registry.probe(provider)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"Unknown integration: {provider}") from exc
+    except ProbeNotSupported as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    db.add(
+        SystemHealthSnapshot(
+            component=f"integration:{provider}",
+            status=health.state.value,
+            latency_ms=health.detail.get("latency_ms")
+            if isinstance(health.detail.get("latency_ms"), int)
+            else None,
+            detail={"state": health.state.value, "error": health.last_error},
+        )
+    )
+    db.commit()
+    record_audit(
+        action="system.integration.probe",
+        actor_user_id=user.id,
+        resource_type="integration",
+        resource_id=provider,
+        outcome="success" if health.state.value == "connected" else "failure",
+        request=request,
+        detail={"state": health.state.value},
+    )
+    return IntegrationHealthOut(
+        provider=health.provider,
+        state=health.state.value,
+        authenticated=health.authenticated,
+        permissions=list(health.permissions),
+        data_freshness_seconds=health.data_freshness_seconds,
+        last_error=health.last_error,
+        rate_limit=health.rate_limit,
+        retry_policy=health.retry_policy,
+        checked_at=health.checked_at,
+        detail=health.detail,
+    )
+
+
+@router.post("/mother-brain/evaluate", response_model=EvaluationOut)
+def evaluate(
+    body: EvaluationRequest,
+    request: Request,
+    user: Annotated[User, Depends(require_permission("trade.read"))],
+    db: DbSession,
+) -> EvaluationOut:
+    """Read-only Mother Brain evaluation. It cannot place an order."""
+
+    limits = RiskLimits(
+        max_drawdown_pct=body.policy.max_drawdown_pct,
+        daily_loss_limit=body.policy.daily_loss_limit,
+        max_consecutive_losses=body.policy.max_consecutive_losses,
+        max_exposure_pct=body.policy.max_exposure_pct,
+        max_position_size_pct=body.policy.max_position_size_pct,
+        max_correlated_exposure_pct=body.policy.max_correlated_exposure_pct,
+    )
+    brain = MotherBrain(guardian=RiskGuardian(limits))
+    context = BrainContext(
+        symbol=body.symbol,
+        division=body.division,
+        data=DataQuality(
+            state=CapabilityState.VERIFIED if body.data.usable else CapabilityState.UNAVAILABLE,
+            usable=body.data.usable,
+            reason=body.data.reason or ("Data is usable." if body.data.usable else "Data is not usable."),
+            freshness_seconds=body.data.freshness_seconds,
+        ),
+        intelligence=MarketIntelligence(
+            symbol=body.symbol,
+            division=body.division,
+            regime=body.intelligence.regime,
+            confidence=body.intelligence.confidence,
+        ),
+        intent=StrategyIntent(
+            strategy_key=body.strategy.key,
+            division=body.division,
+            symbol=body.symbol,
+            direction=body.strategy.direction,
+            size=body.strategy.size,
+            rationale="Submitted for evaluation.",
+            confidence=body.strategy.confidence,
+        ),
+        risk=RiskContext(
+            equity=body.risk.equity,
+            proposed_size=body.risk.proposed_size,
+            daily_pnl=body.risk.daily_pnl,
+            drawdown_pct=body.risk.drawdown_pct,
+            gross_exposure=body.risk.gross_exposure,
+            correlated_exposure=body.risk.correlated_exposure,
+            consecutive_losses=body.risk.consecutive_losses,
+            open_positions=body.risk.open_positions,
+            market_open=body.risk.market_open,
+            kill_switch=body.risk.kill_switch,
+            bot_paused=body.risk.bot_paused,
+            strategy_approved=body.risk.strategy_approved,
+        ),
+        policy=ExecutionPolicy(
+            # No gateway exists in Phase 1, so nothing can be routed even when every
+            # gate passes. The decision still shows what the policy would allow.
+            gateway_enabled=False,
+            live_allowed=settings.live_trading_enabled,
+            environment=body.policy.environment,
+            demo_allowed=True,
+        ),
+        operator_command=body.operator_command,
+    )
+    decision = brain.decide(context)
+
+    db.add(
+        RiskAssessment(
+            subject_type="symbol",
+            subject_id=body.symbol,
+            scope=RiskScope.TRADE.value,
+            verdict=decision.risk.verdict.value,
+            score=None,
+            breaches=[
+                {"code": breach.code, "scope": breach.scope.value, "message": breach.message}
+                for breach in decision.risk.breaches
+            ],
+            inputs={
+                "division": body.division.value,
+                "command": decision.command.value,
+                "proposed_size": str(body.risk.proposed_size),
+                "environment": body.policy.environment,
+            },
+        )
+    )
+    db.commit()
+    record_audit(
+        action="system.mother_brain.evaluate",
+        actor_user_id=user.id,
+        resource_type="symbol",
+        resource_id=body.symbol,
+        request=request,
+        detail={"command": decision.command.value, "verdict": decision.risk.verdict.value},
+    )
+
+    payload = decision.as_dict()
+    return EvaluationOut(
+        symbol=body.symbol,
+        division=body.division.value,
+        command=str(payload["command"]),
+        reason=str(payload["reason"]),
+        execution_permitted=bool(payload["execution_permitted"]),
+        approved_size=str(payload["approved_size"]),
+        risk_verdict=str(payload["risk_verdict"]),
+        stages=cast(list[dict[str, object]], payload["stages"]),
+        breaches=cast(list[dict[str, object]], payload["breaches"]),
+    )
+
+
+@router.get("/audit-events", response_model=list[AuditEventOut])
+def list_audit_events(
+    user: AuditReader,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[AuditEventOut]:
+    events = db.scalars(
+        select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(limit)
+    )
+    return [
+        AuditEventOut(
+            id=event.id,
+            action=event.action,
+            resource_type=event.resource_type,
+            resource_id=event.resource_id,
+            outcome=event.outcome,
+            ip_address=event.ip_address,
+            detail=event.detail,
+            created_at=event.created_at,
+        )
+        for event in events
+    ]

@@ -1,10 +1,8 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
-from typing_extensions import Annotated
-
 
 Password = Annotated[str, StringConstraints(min_length=10, max_length=128)]
 

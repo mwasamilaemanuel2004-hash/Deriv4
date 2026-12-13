@@ -7,6 +7,7 @@ import {
   api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
   type User,
 } from "./api";
+import { SystemPanel } from "./SystemPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -273,6 +274,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <div className="sidebar-label">WORKSPACE</div>
         <a className="nav-item active" href="#overview"><Activity size={17} /> Overview</a>
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
+        <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
         <div className="sidebar-bottom">
           <div className="sidebar-safety"><ShieldCheckIcon /><span>Account tokens are encrypted at rest.</span></div>
           <div className="user-row"><div className="avatar">{user.email.slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{user.email}</strong><span>Deriv4 member</span></div><button className="icon-button" title="Sign out" onClick={onLogout}><LogOut size={17} /></button></div>
@@ -400,6 +402,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             </tbody></table></div>
           )}
         </section>
+        <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>
     </div>

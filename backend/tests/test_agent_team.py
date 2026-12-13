@@ -45,12 +45,8 @@ class AgentTeamTests(unittest.TestCase):
     def test_probability_uses_forward_contract_horizon(self) -> None:
         ticks = [(index, float(index)) for index in range(301)]
 
-        call_probability, call_samples, _, _ = estimate_win_probability(
-            ticks, "CALL", 2, "t"
-        )
-        put_probability, put_samples, _, _ = estimate_win_probability(
-            ticks, "PUT", 2, "t"
-        )
+        call_probability, call_samples, _, _ = estimate_win_probability(ticks, "CALL", 2, "t")
+        put_probability, put_samples, _, _ = estimate_win_probability(ticks, "PUT", 2, "t")
 
         self.assertEqual(call_probability, Decimal("1"))
         self.assertEqual(put_probability, Decimal("0"))
@@ -59,9 +55,7 @@ class AgentTeamTests(unittest.TestCase):
     def test_time_duration_uses_timestamp_horizon(self) -> None:
         ticks = [(index, float(index)) for index in range(601)]
 
-        probability, sample_size, _, _ = estimate_win_probability(
-            ticks, "CALL", 60, "s"
-        )
+        probability, sample_size, _, _ = estimate_win_probability(ticks, "CALL", 60, "s")
 
         self.assertEqual(probability, Decimal("1"))
         self.assertEqual(sample_size, 10)

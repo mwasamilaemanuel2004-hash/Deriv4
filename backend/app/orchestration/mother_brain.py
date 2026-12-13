@@ -1,0 +1,303 @@
+"""Mother Brain: the single orchestration contract.
+
+Pipeline: DATA -> INTELLIGENCE -> STRATEGY -> HARD RISK -> EXECUTION.
+
+Two invariants are enforced in code, not by convention:
+
+* a risk veto can never produce an executing command (``TRADE``);
+* ``execution_permitted`` can only be true for a ``TRADE`` command that the
+  Risk Guardian approved.
+
+Phase 1 does not route these decisions into live or demo order submission. The
+existing Deriv demo path in ``app.main`` remains the only execution path, and it
+is unchanged. :meth:`MotherBrain.decide` is a deterministic decision engine used
+for evaluation and tests.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+from app.enums import DecisionCommand, MarketDivision, PipelineStage, RiskVerdict
+from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
+from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
+
+OPERATOR_COMMANDS = {
+    DecisionCommand.PAUSE,
+    DecisionCommand.EXIT,
+    DecisionCommand.EMERGENCY_MODE,
+    DecisionCommand.SWITCH_STRATEGY,
+}
+
+PAUSE_CODES = {"daily_loss_limit", "max_drawdown", "consecutive_losses"}
+
+
+class RiskOverrideError(RuntimeError):
+    """Raised if a decision would bypass Risk Guardian."""
+
+
+@dataclass(frozen=True)
+class ExecutionPolicy:
+    """Whether the platform is allowed to route an approved intent to a broker."""
+
+    gateway_enabled: bool
+    live_allowed: bool
+    environment: str = "demo"
+    demo_allowed: bool = True
+
+    def permits(self) -> tuple[bool, str]:
+        if not self.gateway_enabled:
+            return False, "Execution gateway is disabled."
+        if self.environment == "live" and not self.live_allowed:
+            return False, "Live execution is disabled by platform policy."
+        if self.environment == "demo" and not self.demo_allowed:
+            return False, "Demo execution is disabled by platform policy."
+        return True, "Execution is permitted by policy."
+
+
+@dataclass(frozen=True)
+class BrainContext:
+    symbol: str
+    division: MarketDivision
+    data: DataQuality
+    intelligence: MarketIntelligence | None
+    intent: StrategyIntent | None
+    risk: RiskContext
+    policy: ExecutionPolicy
+    operator_command: DecisionCommand | None = None
+
+
+@dataclass(frozen=True)
+class StageResult:
+    stage: PipelineStage
+    passed: bool
+    detail: str
+
+
+@dataclass(frozen=True)
+class BrainDecision:
+    command: DecisionCommand
+    reason: str
+    stages: tuple[StageResult, ...]
+    risk: RiskDecision
+    approved_size: Decimal
+    execution_permitted: bool
+
+    def __post_init__(self) -> None:
+        if not self.stages:
+            raise ValueError("A decision must record its pipeline stages")
+        if self.execution_permitted and self.risk.veto:
+            raise RiskOverrideError("Execution cannot be permitted while risk veto is active")
+        if self.execution_permitted and self.command is not DecisionCommand.TRADE:
+            raise RiskOverrideError("Only a TRADE command may permit execution")
+        if self.risk.veto and self.command is DecisionCommand.TRADE:
+            raise RiskOverrideError("A risk veto cannot produce a TRADE command")
+        if self.approved_size < 0:
+            raise ValueError("approved_size cannot be negative")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "command": self.command.value,
+            "reason": self.reason,
+            "execution_permitted": self.execution_permitted,
+            "approved_size": str(self.approved_size),
+            "risk_verdict": self.risk.verdict.value,
+            "stages": [
+                {"stage": stage.stage.value, "passed": stage.passed, "detail": stage.detail}
+                for stage in self.stages
+            ],
+            "breaches": [
+                {
+                    "scope": breach.scope.value,
+                    "code": breach.code,
+                    "message": breach.message,
+                    "observed": breach.observed,
+                    "limit": breach.limit,
+                }
+                for breach in self.risk.breaches
+            ],
+        }
+
+
+@dataclass(frozen=True)
+class MotherBrainConfig:
+    min_intelligence_confidence: Decimal = Decimal("0.5")
+    min_strategy_confidence: Decimal = Decimal("0.5")
+
+
+class MotherBrain:
+    """Single central orchestrator. Construct once per process."""
+
+    def __init__(
+        self,
+        guardian: RiskGuardian | None = None,
+        config: MotherBrainConfig | None = None,
+    ) -> None:
+        self.guardian = guardian or RiskGuardian()
+        self.config = config or MotherBrainConfig()
+
+    def decide(self, context: BrainContext) -> BrainDecision:
+        stages: list[StageResult] = []
+
+        if context.operator_command is not None:
+            if context.operator_command not in OPERATOR_COMMANDS:
+                raise ValueError(
+                    f"Operator command {context.operator_command.value} is not an operator-overridable command"
+                )
+            return self._operator_decision(context, stages)
+
+        stages.append(
+            StageResult(
+                stage=PipelineStage.DATA,
+                passed=context.data.usable,
+                detail=context.data.reason,
+            )
+        )
+        if not context.data.usable:
+            return self._decision(context, DecisionCommand.WAIT, "Market data is not usable.", stages)
+
+        intelligence = context.intelligence
+        intelligence_ok = (
+            intelligence is not None
+            and intelligence.regime != "unknown"
+            and intelligence.confidence >= self.config.min_intelligence_confidence
+        )
+        stages.append(
+            StageResult(
+                stage=PipelineStage.INTELLIGENCE,
+                passed=intelligence_ok,
+                detail=(
+                    "No intelligence produced."
+                    if intelligence is None
+                    else f"regime={intelligence.regime}, confidence={intelligence.confidence}"
+                ),
+            )
+        )
+        if not intelligence_ok:
+            return self._decision(context, DecisionCommand.WAIT, "Intelligence gate not satisfied.", stages)
+
+        intent = context.intent
+        intent_ok = (
+            intent is not None
+            and intent.direction in ("long", "short")
+            and intent.size > 0
+            and intent.confidence >= self.config.min_strategy_confidence
+        )
+        stages.append(
+            StageResult(
+                stage=PipelineStage.STRATEGY,
+                passed=intent_ok,
+                detail=(
+                    "No strategy intent."
+                    if intent is None
+                    else f"direction={intent.direction}, size={intent.size}, confidence={intent.confidence}"
+                ),
+            )
+        )
+        if not intent_ok:
+            return self._decision(context, DecisionCommand.WAIT, "Strategy gate not satisfied.", stages)
+        assert intent is not None
+
+        risk = self.guardian.evaluate(context.risk)
+        risk_ok = not risk.veto and risk.verdict is not RiskVerdict.REDUCE
+        stages.append(
+            StageResult(
+                stage=PipelineStage.HARD_RISK,
+                passed=risk_ok,
+                detail=f"verdict={risk.verdict.value}",
+            )
+        )
+        if risk.verdict is RiskVerdict.EMERGENCY_STOP:
+            return self._decision(
+                context,
+                DecisionCommand.EMERGENCY_MODE,
+                "Risk Guardian emergency stop.",
+                stages,
+                risk=risk,
+            )
+        if risk.veto:
+            codes = {breach.code for breach in risk.breaches}
+            command = DecisionCommand.PAUSE if codes & PAUSE_CODES else DecisionCommand.BLOCK
+            return self._decision(
+                context,
+                command,
+                "Risk Guardian veto: " + "; ".join(risk.reasons),
+                stages,
+                risk=risk,
+            )
+        if risk.verdict is RiskVerdict.REDUCE:
+            return self._decision(
+                context,
+                DecisionCommand.REDUCE,
+                "Risk Guardian requires a reduced size: " + "; ".join(risk.reasons),
+                stages,
+                risk=risk,
+                approved_size=risk.approved_size,
+            )
+
+        permitted, policy_reason = context.policy.permits()
+        stages.append(StageResult(stage=PipelineStage.EXECUTION, passed=permitted, detail=policy_reason))
+        if not permitted:
+            return self._decision(context, DecisionCommand.WAIT, policy_reason, stages, risk=risk)
+
+        return self._decision(
+            context,
+            DecisionCommand.TRADE,
+            "All gates passed and execution policy permits routing.",
+            stages,
+            risk=risk,
+            approved_size=min(intent.size, risk.approved_size),
+            execution_permitted=True,
+        )
+
+    def _operator_decision(self, context: BrainContext, stages: list[StageResult]) -> BrainDecision:
+        assert context.operator_command is not None
+        risk = self.guardian.evaluate(context.risk)
+        stages.append(
+            StageResult(
+                stage=PipelineStage.HARD_RISK,
+                passed=not risk.veto,
+                detail=f"verdict={risk.verdict.value}",
+            )
+        )
+        command = context.operator_command
+        if command is DecisionCommand.EMERGENCY_MODE:
+            return self._decision(context, command, "Operator requested emergency mode.", stages, risk=risk)
+        if risk.verdict is RiskVerdict.EMERGENCY_STOP:
+            return self._decision(
+                context,
+                DecisionCommand.EMERGENCY_MODE,
+                "Risk Guardian emergency stop overrides the operator command.",
+                stages,
+                risk=risk,
+            )
+        return self._decision(
+            context,
+            command,
+            f"Operator requested {command.value}; no execution is routed in Phase 1.",
+            stages,
+            risk=risk,
+        )
+
+    def _decision(
+        self,
+        context: BrainContext,
+        command: DecisionCommand,
+        reason: str,
+        stages: list[StageResult],
+        *,
+        risk: RiskDecision | None = None,
+        approved_size: Decimal = Decimal("0"),
+        execution_permitted: bool = False,
+    ) -> BrainDecision:
+        return BrainDecision(
+            command=command,
+            reason=reason,
+            stages=tuple(stages),
+            risk=risk or self.guardian.evaluate(context.risk),
+            approved_size=approved_size,
+            execution_permitted=execution_permitted,
+        )
+
+
+def build_default_brain() -> MotherBrain:
+    return MotherBrain()

@@ -102,3 +102,73 @@ export interface AgentRun {
   analysis: TradeAnalysis;
   created_at: string;
 }
+
+export type CapabilityState =
+  | "implemented"
+  | "tested"
+  | "verified"
+  | "experimental"
+  | "unverified"
+  | "stale"
+  | "disconnected"
+  | "unavailable";
+
+export interface ComponentHealth {
+  name: string;
+  status: "ok" | "degraded" | "down" | "unavailable";
+  detail: string;
+}
+
+export interface SystemHealth {
+  status: "ok" | "degraded" | "down";
+  version: string;
+  phase: string;
+  environment: string;
+  schema_revision: string | null;
+  checked_at: string;
+  components: ComponentHealth[];
+  execution: {
+    live_trading_enabled: boolean;
+    mother_brain_routes_orders: boolean;
+    agents_live_execution: boolean;
+    [key: string]: unknown;
+  };
+}
+
+export interface IntegrationDescriptor {
+  provider: string;
+  display_name: string;
+  kind: string;
+  divisions: string[];
+  docs_url: string;
+  credential_requirements: string[];
+  capabilities: Record<string, CapabilityState>;
+  probe_supported: boolean;
+  notes: string;
+}
+
+export interface DivisionDescriptor {
+  division: string;
+  title: string;
+  scope: string;
+  state: CapabilityState;
+  providers: string[];
+  registered: boolean;
+  execution_available: boolean;
+  notes: string;
+}
+
+export interface ArchitectureReport {
+  phase: string;
+  pipeline: string[];
+  decision_commands: string[];
+  risk_scopes: string[];
+  risk_verdicts: string[];
+  divisions: DivisionDescriptor[];
+  execution_policy: Record<string, unknown>;
+  limitations: string[];
+}
+
+export const getSystemHealth = () => api<SystemHealth>("/system/health");
+export const getIntegrations = () => api<IntegrationDescriptor[]>("/system/integrations");
+export const getArchitecture = () => api<ArchitectureReport>("/system/architecture");
