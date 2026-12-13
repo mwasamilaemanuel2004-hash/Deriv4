@@ -10,6 +10,7 @@ from __future__ import annotations
 import tracemalloc
 from datetime import UTC, datetime
 from typing import cast
+from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -139,7 +140,12 @@ class DataBackfillHandler:
                 # The provider error is preserved verbatim: it is the only record
                 # of why the platform has no data for this symbol.
                 connectivity.record_unreachable(
-                    session, provider, str(error), source="data.backfill", now=_now()
+                    session,
+                    provider,
+                    str(error),
+                    source="data.backfill",
+                    detail={"job": job.name, "division": division, "symbol": symbol},
+                    now=_now(),
                 )
                 _complete_task(session, job.name, "blocked", {"reason": str(error)})
             return HandlerResult(status="skipped", detail={"reason": str(error), "provider": provider})
@@ -539,17 +545,31 @@ class ProviderCheckHandler:
             return HandlerResult(status="skipped", detail={"reason": str(error)})
 
         state = health.state.value
+        correlation_id = uuid4().hex
+        evidence: dict[str, object] = {
+            "checked_at": health.checked_at.isoformat(),
+            "source": "ops.provider_check",
+            "correlation_id": correlation_id,
+            "endpoint": health.detail.get("endpoint"),
+            "latency_ms": health.detail.get("latency_ms"),
+            "probe_version": health.detail.get("probe_version"),
+            "authenticated": health.authenticated,
+            "job": job.name,
+        }
         connectivity.record(
             session,
             provider,
             state,
             error=health.last_error,
-            detail={"checked_at": health.checked_at.isoformat(), "source": "ops.provider_check"},
+            detail=evidence,
             now=_now(),
         )
         if connectivity.is_blocked(state):
-            connectivity.record_unreachable(
-                session, provider, health.last_error or f"probe reported {state}", source="ops.provider_check"
+            connectivity.open_unreachable_incident(
+                session,
+                provider,
+                health.last_error or f"probe reported {state}",
+                source="ops.provider_check",
             )
             _complete_task(session, job.name, ResearchTaskStatus.BLOCKED.value, {"reason": health.last_error})
             return HandlerResult(
@@ -559,6 +579,7 @@ class ProviderCheckHandler:
                     "state": state,
                     "error": health.last_error,
                     "retry_allowed": False,
+                    "correlation_id": correlation_id,
                 },
             )
 
@@ -575,6 +596,7 @@ class ProviderCheckHandler:
                 "state": state,
                 "resolved_incident": resolved.id if resolved else None,
                 "retry_allowed": True,
+                "correlation_id": correlation_id,
             },
         )
 

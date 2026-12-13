@@ -11,13 +11,49 @@ The probe is a real, unauthenticated WebSocket request for `active_symbols`,
 made through the platform's own adapter (`app/integrations/deriv_adapter.py`),
 not through a separate diagnostic script.
 
+### Recorded probe (the authoritative evidence)
+
+Run through `POST /api/system/integrations/deriv/probe` against a migrated
+database, 2026-12-13T23:18:38Z:
+
+| Field | Value |
+| --- | --- |
+| provider | `deriv` |
+| state | `disconnected` |
+| endpoint | `wss://ws.derivws.com/websockets/v3` |
+| checked_at | `2026-12-13T23:18:38.160443Z` |
+| latency | 5135.55 ms |
+| probe_version | `probe.v1` |
+| authenticated | `false` (the probe sends no token) |
+| correlation_id | `9f9c20fb87564371a1f8702da6c4ca34` |
+| provider error | `Deriv rejected the WebSocket handshake with HTTP 520 (cloudflare cf-ray a698b068fce2d825-ORD). The TCP and TLS layers succeeded, so this is a provider or edge failure, not a network or app id problem.` |
+
+One probe produced exactly one `system_health_snapshots` row, one critical
+incident `provider:deriv:unreachable` (status `open`) and one audit event
+`system.integration.probe` with `outcome: failure` — all carrying the same
+correlation id.
+
+### Layer-by-layer classification
+
+| Layer | Measurement | Verdict |
+| --- | --- | --- |
+| DNS | `ws.derivws.com` → 104.18.13.218 / 104.18.12.218; `ws.binaryws.com` → 172.67.186.60 / 104.21.80.153 | resolves normally |
+| TCP + TLS | `openssl s_client`: TLSv1.3, `TLS_AES_256_GCM_SHA384`, cert `CN=derivws.com` issued by Google Trust Services, verify code 0 | handshake completes |
+| HTTP | every path on the WebSocket hosts, including `/`, returns **520** with `server: cloudflare`, `error code: 520` | origin failure behind the edge |
+| Other Deriv hosts | `https://deriv.com/` → 200, `https://api.deriv.com/` → 301 | the company's other edge-fronted properties are healthy |
+
+Repeat runs, same conclusion:
+
 | Endpoint | Result | Latency |
 | --- | --- | --- |
-| `wss://ws.derivws.com/websockets/v3?app_id=1089` | HTTP **520** from the Cloudflare edge, `cf-ray a698865acf2ef846-ORD` | 5142 ms |
-| `wss://ws.binaryws.com/websockets/v3?app_id=1089` | HTTP **520** from the Cloudflare edge, `cf-ray a698863adbc2891a-CMH` | 5164 ms |
+| `wss://ws.derivws.com/websockets/v3?app_id=1089` | HTTP **520**, `cf-ray a698b068fce2d825-ORD` | 5136 ms |
+| `wss://ws.binaryws.com/websockets/v3?app_id=1089` | HTTP **520**, `cf-ray a698b13c98dafced-ORD` | 5145 ms |
+| `https://ws.derivws.com/` (plain GET, no upgrade) | HTTP **520** | 5.1 s |
 
-Both hosts are behind the same edge and answer the same way, which rules out a
-single stale hostname. TCP and TLS complete; the WebSocket upgrade is what fails.
+A plain `GET` failing the same way matters: the request never reaches a
+WebSocket or application handler, so nothing in our client, handshake or app id
+can be the cause. Both hostnames are behind the same edge and answer
+identically, which rules out a single stale hostname.
 
 ## What this means
 
@@ -27,7 +63,8 @@ single stale hostname. TCP and TLS complete; the WebSocket upgrade is what fails
   handshake is rejected before any application-level authentication happens.
 - It is **not** a credential problem: the probe sends no token.
 - It is a **provider or edge failure**. A Cloudflare 520 is "origin returned an
-  unknown or empty reply", which only the provider can fix.
+  unknown or empty reply" — the edge is healthy, the origin behind it is not.
+  Only Deriv can fix that. `docs/architecture/BLOCKER_REGISTER.md` B1 tracks it.
 
 The error text the platform now stores says exactly this:
 
@@ -92,4 +129,9 @@ the probe.
 - `app/intelligence/director.py`: connectivity gate before backfills.
 - `app/workers/handlers.py`: `data.backfill` records the failure;
   `ops.provider_check` verifies and recovers.
-- `app/api/system.py`: the probe endpoint writes through the same module.
+- `app/api/system.py`: the probe endpoint writes through the same module and
+  records a `correlation_id`, the endpoint, the latency and the probe version
+  with every result.
+- `app/integrations/contracts.py`: `PROBE_CONTRACT_VERSION` (`probe.v1`) is
+  stored with each probe so a stored result can be read against the contract
+  that produced it.

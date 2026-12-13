@@ -12,7 +12,7 @@ from app.config import settings
 from app.deriv import DerivAPIError, DerivConnection
 from app.enums import CapabilityState, ConnectionState, MarketDivision
 from app.health import AdapterHealth
-from app.integrations.contracts import AdapterDescriptor, IntegrationAdapter
+from app.integrations.contracts import PROBE_CONTRACT_VERSION, AdapterDescriptor, IntegrationAdapter
 
 RETRY_POLICY = "single attempt per probe; callers retry with backoff"
 
@@ -73,6 +73,8 @@ class DerivAdapter(IntegrationAdapter):
                 detail={
                     "endpoint": settings.deriv_ws_url,
                     "latency_ms": round((perf_counter() - started) * 1000, 2),
+                    "probe_version": PROBE_CONTRACT_VERSION,
+                    "authenticated": False,
                 },
             )
         return AdapterHealth(
@@ -89,5 +91,7 @@ class DerivAdapter(IntegrationAdapter):
                 "endpoint": settings.deriv_ws_url,
                 "symbols": len(symbols),
                 "latency_ms": round((perf_counter() - started) * 1000, 2),
+                "probe_version": PROBE_CONTRACT_VERSION,
+                "authenticated": False,
             },
         )

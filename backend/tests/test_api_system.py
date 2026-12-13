@@ -306,3 +306,77 @@ class ProbeTruthTests(unittest.TestCase):
             incident = db.query(Incident).filter(Incident.key == "provider:deriv:unreachable").one()
             self.assertEqual(incident.status, "open")
             self.assertEqual(incident.detail["error"], observed.error)
+
+
+class ProbeEvidenceTests(unittest.TestCase):
+    """A stored probe must carry enough evidence to be audited later."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def setUp(self) -> None:
+        support.fresh_database()
+
+    def admin_token(self) -> str:
+        response = self.client.post(
+            "/api/auth/register", json={"email": "evidence-admin@example.com", "password": PASSWORD}
+        )
+        token = str(response.json()["access_token"])
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "evidence-admin@example.com").one()
+            assign_role(db, user.id, "admin")
+            db.commit()
+        return token
+
+    def test_probe_response_and_record_share_one_correlation_id(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+        from app.models import SystemHealthSnapshot
+
+        token = self.admin_token()
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        correlation_id = body["detail"]["correlation_id"]
+        self.assertEqual(len(correlation_id), 32)
+
+        with SessionLocal() as db:
+            row = (
+                db.query(SystemHealthSnapshot)
+                .filter(SystemHealthSnapshot.component == "integration:deriv")
+                .order_by(SystemHealthSnapshot.id.desc())
+                .first()
+            )
+        assert row is not None
+        detail = row.detail
+        self.assertEqual(detail["correlation_id"], correlation_id)
+        self.assertEqual(detail["probe_version"], "probe.v1")
+        self.assertEqual(detail["endpoint"], "ws://127.0.0.1:1/websockets/v3")
+        self.assertIsInstance(detail["latency_ms"], float)
+        self.assertFalse(detail["authenticated"])
+        self.assertEqual(detail["source"], "system.probe")
+        # One probe is one observation: the failure must not be recorded twice.
+        with SessionLocal() as db:
+            count = (
+                db.query(SystemHealthSnapshot)
+                .filter(SystemHealthSnapshot.component == "integration:deriv")
+                .count()
+            )
+        self.assertEqual(count, 1)
+
+    def test_each_probe_gets_its_own_correlation_id(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+
+        token = self.admin_token()
+        ids = []
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            for _ in range(2):
+                response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+                ids.append(response.json()["detail"]["correlation_id"])
+        self.assertNotEqual(ids[0], ids[1])

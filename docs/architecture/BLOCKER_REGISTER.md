@@ -11,7 +11,14 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Evidence: HTTP 520 from the Cloudflare edge on
   `wss://ws.derivws.com/websockets/v3` and `wss://ws.binaryws.com/websockets/v3`,
   measured 2026-12-13 with the platform's own probe
-  (`docs/integrations/DERIV_CONNECTIVITY.md`).
+  (`docs/integrations/DERIV_CONNECTIVITY.md`). Latest recorded probe:
+  correlation id `9f9c20fb87564371a1f8702da6c4ca34`, 5135.55 ms,
+  `cf-ray a698b068fce2d825-ORD`.
+- Classified by layer: DNS resolves, TLS 1.3 completes with a valid
+  `CN=derivws.com` certificate, and every path on both WebSocket hosts —
+  including a plain `GET /` with no upgrade — returns 520. `deriv.com` (200) and
+  `api.deriv.com` (301) are healthy, so the failure is the WebSocket origin
+  behind the edge, not the edge, the network, the app id or the credentials.
 - Effect: no tick history, no datasets, no behaviour profiles, no strategy
   evaluation. The `deriv` division reports `DISCONNECTED`.
 - Owner: the provider. Nothing in this repository can fix an origin 520.

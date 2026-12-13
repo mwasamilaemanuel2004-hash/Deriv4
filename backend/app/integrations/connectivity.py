@@ -106,7 +106,7 @@ def latest(session: Session, provider: str) -> Connectivity | None:
     )
 
 
-def record_unreachable(
+def open_unreachable_incident(
     session: Session,
     provider: str,
     error: str,
@@ -114,14 +114,13 @@ def record_unreachable(
     source: str,
     now: datetime | None = None,
 ) -> Incident:
-    """Record the connectivity failure and the incident that carries the error.
+    """Open the incident for a provider already recorded as unreachable.
 
-    The provider error is stored verbatim so a later reader can tell a provider
-    outage from a credential problem without re-running the request.
+    Callers that have written the snapshot themselves use this, so one probe
+    leaves one observation row and one incident rather than a duplicate pair.
     """
 
     moment = now or datetime.now(UTC)
-    record(session, provider, ConnectionState.DISCONNECTED.value, error=error, now=moment)
     return raise_incident(
         session,
         key=incident_key(provider),
@@ -131,6 +130,33 @@ def record_unreachable(
         detail={"provider": provider, "error": error, "paused_at": moment.isoformat()},
         now=moment,
     )
+
+
+def record_unreachable(
+    session: Session,
+    provider: str,
+    error: str,
+    *,
+    source: str,
+    detail: dict[str, object] | None = None,
+    now: datetime | None = None,
+) -> Incident:
+    """Record the connectivity failure and the incident that carries the error.
+
+    The provider error is stored verbatim so a later reader can tell a provider
+    outage from a credential problem without re-running the request.
+    """
+
+    moment = now or datetime.now(UTC)
+    record(
+        session,
+        provider,
+        ConnectionState.DISCONNECTED.value,
+        error=error,
+        detail={"source": source, **(detail or {})},
+        now=moment,
+    )
+    return open_unreachable_incident(session, provider, error, source=source, now=moment)
 
 
 def resolve_unreachable(

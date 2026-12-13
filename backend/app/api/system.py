@@ -7,6 +7,7 @@ Nothing in this router submits an order.
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated, Literal, cast
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -379,6 +380,20 @@ async def probe_integration(
     except ProbeNotSupported as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
+    # One id ties the response, the recorded snapshot, the incident and the audit
+    # row together, so a stored result can be traced back to the request.
+    correlation_id = uuid4().hex
+    evidence: dict[str, object] = {
+        "checked_at": health.checked_at.isoformat(),
+        "source": "system.probe",
+        "correlation_id": correlation_id,
+        "endpoint": health.detail.get("endpoint"),
+        "latency_ms": health.detail.get("latency_ms"),
+        "probe_version": health.detail.get("probe_version"),
+        "authenticated": health.authenticated,
+        "permissions": list(health.permissions),
+        "actor": user.email,
+    }
     # A manual probe feeds the same record the worker reads, so an operator's
     # probe pauses backfills exactly like an automated check would.
     connectivity.record(
@@ -386,16 +401,14 @@ async def probe_integration(
         provider,
         health.state.value,
         error=health.last_error,
-        detail={
-            "checked_at": health.checked_at.isoformat(),
-            "source": "system.probe",
-            "latency_ms": health.detail.get("latency_ms"),
-            "actor": user.email,
-        },
+        detail=evidence,
     )
     if connectivity.is_blocked(health.state.value):
-        connectivity.record_unreachable(
-            db, provider, health.last_error or f"probe reported {health.state.value}", source="system.probe"
+        connectivity.open_unreachable_incident(
+            db,
+            provider,
+            health.last_error or f"probe reported {health.state.value}",
+            source="system.probe",
         )
     record_audit(
         action="system.integration.probe",
@@ -407,6 +420,7 @@ async def probe_integration(
         detail={
             "state": health.state.value,
             "retry_allowed": not connectivity.is_blocked(health.state.value),
+            "correlation_id": correlation_id,
         },
     )
     return IntegrationHealthOut(
@@ -419,7 +433,7 @@ async def probe_integration(
         rate_limit=health.rate_limit,
         retry_policy=health.retry_policy,
         checked_at=health.checked_at,
-        detail=health.detail,
+        detail={**health.detail, "correlation_id": correlation_id},
     )
 
 

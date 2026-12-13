@@ -74,7 +74,7 @@
 - A checkpointed run resumes to the same digest as an uninterrupted run.
 - Costs reduce equity; an unbounded window is refused.
 
-### Evidence integrity (Phase 5 follow-up)
+### Evidence integrity
 
 - A recorded provider disconnection replaces per-symbol backfill intents with one
   `provider.connectivity` task; a dispatch enqueues `ops.provider_check` and no
@@ -92,6 +92,14 @@
   `strategy_champion_events` row; a demotion needs a written reason and at least
   two degrading observations inside the window; a re-promotion reuses the scope
   row instead of violating the unique constraint.
+
+### Probe evidence
+
+`ProbeEvidenceTests` (`tests/test_api_system.py`) asserts that a probe leaves a
+record that can be audited later: the response and the stored
+`system_health_snapshots` row share one `correlation_id`, the row carries the
+endpoint, the latency, `probe_version` and the authentication state, and one
+probe writes exactly one observation row even when it fails.
 
 ### Risk scenarios and security checks
 
