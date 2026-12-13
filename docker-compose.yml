@@ -48,6 +48,26 @@ services:
       retries: 5
     restart: unless-stopped
 
+  worker:
+    build: ./backend
+    command: ["python", "scripts/worker.py", "--loop", "--seed", "--interval", "30"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      TOKEN_ENCRYPTION_KEY: ${TOKEN_ENCRYPTION_KEY:?Set TOKEN_ENCRYPTION_KEY in .env}
+      DERIV_APP_ID: ${DERIV_APP_ID:-1089}
+      DERIV_WS_URL: ${DERIV_WS_URL:-wss://ws.derivws.com/websockets/v3}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      LIVE_TRADING_ENABLED: "false"
+      AUDIT_LOG_ENABLED: ${AUDIT_LOG_ENABLED:-true}
+      WORKER_ID: ${WORKER_ID:-worker-1}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
   web:
     build: ./frontend
     ports:

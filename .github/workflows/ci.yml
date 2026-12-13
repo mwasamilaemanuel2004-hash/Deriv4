@@ -143,13 +143,19 @@ jobs:
               '"/api/research/jobs"',
               '"/api/research/labs/{name}/run"',
               '"/api/research/risk/{symbol}"',
+              '"/api/system/divisions"',
+              '"/api/validation/summary"',
+              '"/api/validation/run"',
+              '"/api/validation/runs"',
+              '"/api/validation/runs/{run_id}"',
+              '"/api/validation/jobs/{name}/cancel"',
           ):
               if route not in schema:
                   raise SystemExit(f"{route} is missing from the OpenAPI schema")
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0004":
+          if health["schema_revision"] != "0005":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")
@@ -157,6 +163,27 @@ jobs:
               raise SystemExit("Mother Brain must not route orders")
           print("API health, routes and execution policy verified.")
           PY
+
+      - name: Worker drains a validation job inside the stack
+        run: |
+          docker compose run --rm --no-deps worker python scripts/worker.py --once --seed-validation
+          python - <<'PY'
+          import subprocess
+
+          sql = "select kind, status, passed, failed from validation_runs order by id desc limit 5;"
+          out = subprocess.run(
+              ["docker", "compose", "exec", "-T", "db", "psql", "-U", "deriv", "-d", "deriv", "-tAc", sql],
+              capture_output=True,
+              text=True,
+              check=True,
+          ).stdout.strip()
+          print(out)
+          if not out:
+              raise SystemExit("the worker recorded no validation run")
+          PY
+          docker compose exec -T db psql -U deriv -d deriv -tAc \
+            "select count(*) from worker_heartbeats where status <> 'absent';" | grep -qv '^0$' \
+            || { echo "worker heartbeat missing" >&2; exit 1; }
 
       - name: Check response security headers
         run: |

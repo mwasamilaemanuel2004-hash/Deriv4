@@ -199,6 +199,7 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
 .system-card p { margin: 6px 0 0; color: #8d9ba2; font-size: 10px; line-height: 1.5; }
 .system-subtitle { margin: 18px 0 8px; color: #cdd6d8; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
 .system-limitations { margin: 0; padding-left: 18px; color: #9caaaf; font-size: 10px; line-height: 1.7; }
+.system-list { margin: 0; padding-left: 18px; color: #c3a583; font-size: 10px; line-height: 1.7; }
 
 @media (max-width: 760px) {
   input, select, textarea { font-size: 16px; }

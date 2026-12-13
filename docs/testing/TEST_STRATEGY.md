@@ -19,6 +19,14 @@
 | Research API and permissions | `unittest` + `TestClient` | `backend/tests/test_research_api.py` | yes |
 | Hybrid quantum routing | `unittest` | `backend/tests/test_quantum_hybrid.py` | yes |
 | Validation panel | Vitest + Testing Library | `frontend/src/ValidationPanel.test.tsx` | yes |
+| Worker runtime, queue, retries, dead letter | `unittest` | `backend/tests/test_worker_runtime.py` | yes |
+| Dataset ingestion, versioning, readiness | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Replay determinism, no look-ahead, resume | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Risk scenarios and security checks | `unittest` | `backend/tests/test_validation_center.py` | yes |
+| Validation centre API and permissions | `unittest` + `TestClient` | `backend/tests/test_api_validation.py` | yes |
+| Credential redaction | `unittest` | `backend/tests/test_security_redaction.py` | yes |
+| Operations panel | Vitest + Testing Library | `frontend/src/OperationsPanel.test.tsx` | yes |
+| Worker drains a job inside the stack | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
 | Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
 | Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
 | Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
@@ -30,6 +38,54 @@
 | Dependency audit | `pip-audit` | `backend/requirements.txt` | yes |
 | Deployment | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
 | Performance | `scripts/benchmark.py`, `scripts/quantum_benchmark.py` | manual | no |
+
+## What the Phase 4C/4D tests prove
+
+### Worker runtime
+
+- A due job is claimed exactly once; a job that is not due is not claimed.
+- A scheduled job runs again when its cadence arrives (regression for jobs that
+  used to stop after one run).
+- Success advances `next_run_at` by the cadence and records duration.
+- `skipped` is recorded without a retry; a handler exception is retried with
+  backoff and then dead-lettered after `max_attempts`.
+- A run left `running` by a dead worker is reclaimed and failed.
+- Stored errors are redacted before they reach the database.
+- The heartbeat counts completions and failures and reports `absent` with no row.
+
+### Datasets
+
+- Ingest creates version 1 with provenance; identical content is deduplicated;
+  changed content creates version 2 with a parent link.
+- Duplicates, ordering violations, gaps and non-positive prices fail the quality
+  report; oversized history is refused.
+- `version_series` round-trips the stored sample.
+- Freshness gate refuses data older than twice the cadence and readiness reports
+  `stale`, not `verified`.
+
+### Replay
+
+- Two runs produce the same decision digest and equity.
+- Different bars produce a different digest.
+- No look-ahead is proven by perturbing the future.
+- A checkpointed run resumes to the same digest as an uninterrupted run.
+- Costs reduce equity; an unbounded window is refused.
+
+### Risk scenarios and security checks
+
+- The suite runs, never fails silently, and marks unexercised scenarios `blocked`
+  rather than `passed`.
+- Execution scenarios (RS-12 … RS-15) stay blocked while no gateway exists.
+- Checks that need an external tool report `unverified`.
+- Live trading is off and Mother Brain does not route orders.
+
+### Validation API
+
+- Reads need `system.read`; queueing and cancelling need `system.operate`.
+- `POST /api/validation/run` enqueues and never executes inline.
+- Unknown kinds are 422; cancelling an unknown job is 404.
+- Division readiness reports `no_adapter` for the six divisions without an
+  adapter, and never reports a fabricated connection.
 
 ## Test environment
 

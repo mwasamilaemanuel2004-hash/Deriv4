@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0004")
+        self.assertEqual(revision, "0005")
 
     def test_downgrade_removes_only_platform_tables(self) -> None:
         support.alembic("downgrade", "0001")

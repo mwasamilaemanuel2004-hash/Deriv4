@@ -27,6 +27,7 @@ from app.enums import (
 from app.integrations.contracts import ProbeNotSupported
 from app.integrations.registry import integration_registry
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
+from app.markets.readiness import readiness_summary
 from app.markets.registry import division_registry
 from app.migrations import current_revision
 from app.models import (
@@ -321,7 +322,7 @@ def system_health(db: DbSession) -> HealthOut:
     return HealthOut(
         status=_overall(components),
         version="0.2.0",
-        phase="phase-3-quantum-research",
+        phase="phase-4d-controlled-operationalization",
         environment=settings.environment,
         schema_revision=current_revision(),
         checked_at=datetime.now(UTC),
@@ -330,10 +331,17 @@ def system_health(db: DbSession) -> HealthOut:
     )
 
 
+@router.get("/divisions")
+def divisions(_: SystemReader, db: DbSession) -> dict[str, object]:
+    """Per-division readiness, combining adapter and stored-data evidence."""
+
+    return readiness_summary(db)
+
+
 @router.get("/architecture", response_model=ArchitectureOut)
 def architecture(_: SystemReader) -> ArchitectureOut:
     return ArchitectureOut(
-        phase="phase-3-quantum-research",
+        phase="phase-4d-controlled-operationalization",
         pipeline=[stage.value for stage in PipelineStage],
         decision_commands=[command.value for command in DecisionCommand],
         risk_scopes=[scope.value for scope in RiskScope],
@@ -346,6 +354,8 @@ def architecture(_: SystemReader) -> ArchitectureOut:
             "Six market divisions are declared boundaries without adapters.",
             "Quantum results come from the local statevector simulator; no hardware provider is connected.",
             "Research evidence is experimental until an independent re-run validates it.",
+            "Scheduled work runs only in the worker process; queued jobs do not run without it.",
+            "Four risk scenarios stay blocked until an execution gateway exists.",
         ],
     )
 

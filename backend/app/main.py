@@ -13,6 +13,7 @@ from app.agent_team import estimate_win_probability, review_trade
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
 from app.api.system import router as system_router
+from app.api.validation import router as validation_router
 from app.config import settings
 from app.database import SessionLocal, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
@@ -50,6 +51,7 @@ from app.security import (
     record_audit,
     verify_password,
 )
+from app.security.redaction import redact
 
 
 @asynccontextmanager
@@ -86,13 +88,14 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.include_router(system_router)
 app.include_router(quantum_router)
 app.include_router(research_router)
+app.include_router(validation_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
 def deriv_http_error(exc: DerivAPIError) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=redact(str(exc)))
 
 
 def require_account(db: Session, user: User) -> TradingAccount:

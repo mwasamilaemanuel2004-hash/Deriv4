@@ -103,4 +103,41 @@ class JobStatus(StrEnum):
     SUCCEEDED = "succeeded"
     SKIPPED = "skipped"
     FAILED = "failed"
+    DEAD_LETTER = "dead_letter"
     DISABLED = "disabled"
+
+
+class WorkerState(StrEnum):
+    IDLE = "idle"
+    BUSY = "busy"
+    STALE = "stale"
+    ABSENT = "absent"
+
+
+class DatasetStatus(StrEnum):
+    VERIFIED = "verified"
+    PARTIAL = "partial"
+    STALE = "stale"
+    REJECTED = "rejected"
+
+
+class DivisionReadiness(StrEnum):
+    """How usable a division actually is, combining adapter and data evidence."""
+
+    IMPLEMENTED = "implemented"
+    VERIFIED = "verified"
+    PARTIALLY_IMPLEMENTED = "partially_implemented"
+    NO_DATA_SOURCE = "no_data_source"
+    NO_ADAPTER = "no_adapter"
+    UNAVAILABLE = "unavailable"
+    DISCONNECTED = "disconnected"
+    STALE = "stale"
+    UNKNOWN = "unknown"
+
+
+class ValidationStatus(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    PARTIAL = "partial"
+    BLOCKED = "blocked"
+    UNVERIFIED = "unverified"

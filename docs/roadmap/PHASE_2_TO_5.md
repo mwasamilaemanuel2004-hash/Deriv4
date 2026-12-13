@@ -119,6 +119,24 @@ Exit criteria:
 - Quantum claims are limited to what the benchmarks show.
 - No unresolved high security finding.
 
+### Status after Phase 4C / 4D
+
+| Item | State |
+| --- | --- |
+| 1. Replay validation | Implemented. Deterministic digest, no-look-ahead proof, checkpoint resume, `MAX_REPLAY_BARS = 2000`. |
+| 2. Risk validation | Implemented. 24 scenarios; 20 passed, 0 failed, 4 blocked on the execution gateway. |
+| 3. Quantum validation at scale | Partial. 4 to 10 qubits on the simulator; no hardware provider exists. |
+| 4. Research promotion rules | Partial. Mother Brain accepts `validated` evidence only; there is no expiry when market behaviour changes. |
+| 5. Load testing and failure injection | Partial. Baselines recorded; no sustained load test and no database/provider fault injection. |
+| 6. Security validation | Implemented in-repo (11 checks, 9 passed, 2 unverified) plus CI gates for `pip-audit`, `bandit` and the RBAC matrix tests. |
+| 7. Data quality gates | Implemented. Freshness, gaps, duplicates, ordering and non-positive prices; jump thresholds are measured but not gating. |
+| 8. Reconciliation drills | Not started. Requires the execution gateway. |
+
+Phase 4 is therefore **not** complete: items 3, 5 and 8, and the four blocked
+risk scenarios, depend on components that do not exist yet. Phase 4D delivered
+the operational substrate (worker, queue, datasets, validation records, API and
+operations panel) that those items will use.
+
 ## Phase 5 — Live deployment and scale
 
 Goal: production readiness for multiple divisions and real capital.

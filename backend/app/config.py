@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     rate_limit_auth_per_minute: int = Field(default=10, ge=1)
     rate_limit_default_per_minute: int = Field(default=120, ge=1)
     audit_log_enabled: bool = True
+    # Identifies this worker process in job_runs and worker_heartbeats.
+    worker_id: str = "worker-1"
     db_pool_size: int = 5
     db_max_overflow: int = 10
     ultron_mcp_url: str = "https://automations.51ultron.com/mcp"

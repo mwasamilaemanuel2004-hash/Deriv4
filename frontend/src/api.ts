@@ -288,3 +288,113 @@ export const getResearchStrategies = () => api<StrategyDescriptor[]>("/research/
 export const getResearchBacktests = () => api<BacktestReport[]>("/research/backtests");
 export const getResearchProfiles = () => api<BehaviourProfile[]>("/research/profiles");
 export const getResearchLabs = () => api<LabJob[]>("/research/labs");
+
+export interface WorkerHealth {
+  worker_id: string;
+  state: "absent" | "stale" | "idle" | "busy" | "stopping" | "error";
+  age_seconds: number | null;
+  jobs_completed?: number;
+  jobs_failed?: number;
+  last_error?: string | null;
+  detail?: string;
+}
+
+export interface QueueSnapshot {
+  jobs: number;
+  due: number;
+  by_status: Record<string, number>;
+}
+
+export interface ValidationJob {
+  name: string;
+  kind: string;
+  enabled: boolean;
+  status: string;
+  schedule: string | null;
+  last_run_at: string | null;
+  next_run_at: string | null;
+}
+
+export interface ValidationRunSummary {
+  id: number;
+  kind: string;
+  status: string;
+  total: number;
+  passed: number;
+  failed: number;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface DatasetSummary {
+  division: string;
+  symbol: string;
+  timeframe: string;
+  provider: string;
+  versions: number;
+  latest_version: number | null;
+  latest_status: string | null;
+  bars: number;
+  last_retrieved_at: string | null;
+  content_hash: string | null;
+}
+
+export interface DivisionReadiness {
+  division: string;
+  title: string;
+  scope: string;
+  status: string;
+  adapter_state: string;
+  data_state: string;
+  providers: string[];
+  instruments: string[];
+  last_update: string | null;
+  data_quality: Record<string, unknown>;
+  execution_available: boolean;
+  notes: string;
+  technical_debt: string;
+}
+
+export interface ValidationCentreSummary {
+  generated_at: string;
+  worker: WorkerHealth;
+  queue: QueueSnapshot;
+  jobs: ValidationJob[];
+  datasets: DatasetSummary[];
+  stale_datasets: DatasetSummary[];
+  divisions: { divisions: DivisionReadiness[]; by_status: Record<string, number>; usable: string[] };
+  validation: Record<string, ValidationRunSummary | null>;
+  counts: {
+    validation_runs: number;
+    failed_runs: number;
+    quantum_benchmarks: number;
+    hardware_benchmarks: number;
+  };
+  recent_runs: Array<{
+    id: number;
+    job: string;
+    kind: string;
+    status: string;
+    attempt: number;
+    started_at: string;
+    finished_at: string | null;
+    error: string | null;
+  }>;
+  blockers: string[];
+  hardware: { quantum: string; note: string };
+}
+
+export type ValidationKind = "risk_scenarios" | "security" | "replay" | "quantum_scaling" | "report";
+
+export const getValidationSummary = () => api<ValidationCentreSummary>("/validation/summary");
+export const getValidationRuns = (kind?: string) =>
+  api<ValidationRunSummary[]>(`/validation/runs${kind ? `?kind=${encodeURIComponent(kind)}` : ""}`);
+export const runValidation = (kind: ValidationKind) =>
+  api<{ job: string; kind: string; status: string; note: string }>("/validation/run", {
+    method: "POST",
+    body: JSON.stringify({ kind }),
+  });
+export const cancelValidationJob = (name: string) =>
+  api<{ job: string; status: string; note: string }>(`/validation/jobs/${encodeURIComponent(name)}/cancel`, {
+    method: "POST",
+  });

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, LogOut, RefreshCw, Shield,
+  Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, Gauge, LogOut, RefreshCw, Shield,
   ShieldAlert, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
   api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
   type User,
 } from "./api";
+import { OperationsPanel } from "./OperationsPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { SystemPanel } from "./SystemPanel";
 import { ValidationPanel } from "./ValidationPanel";
@@ -276,6 +277,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <div className="sidebar-label">WORKSPACE</div>
         <a className="nav-item active" href="#overview"><Activity size={17} /> Overview</a>
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
+        <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
         <div className="sidebar-bottom">
           <div className="sidebar-safety"><ShieldCheckIcon /><span>Account tokens are encrypted at rest.</span></div>
@@ -406,6 +408,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         </section>
         <ResearchPanel />
         <ValidationPanel />
+        <OperationsPanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>

@@ -3,7 +3,8 @@
 Repository-specific knowledge for agents working on Deriv4 (MWASA AI / ESMH.TRADE).
 Phase 1 delivered the institutional foundation, Phase 2 the classical AI layer,
 Phase 3 the quantum research layer, Phase 4 the research lab and validation
-layer.
+layer, and Phase 4C/4D the background worker, dataset versioning, institutional
+validation suite and the validation centre.
 
 ## Layout
 
@@ -25,11 +26,20 @@ layer.
 - `backend/app/api/system.py` — system health, architecture, integrations, Mother Brain, audit.
 - `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
 - `backend/app/api/research.py` — validation API (`research.read` / `research.operate`).
+- `backend/app/workers/` — `runtime.py` (queue, claims, retries, dead letter,
+  heartbeat) and `handlers.py` (job kinds). `backend/scripts/worker.py` is the CLI.
+- `backend/app/data/datasets.py` — ingestion, quality report, content hash,
+  version lineage, freshness gate.
+- `backend/app/validation/` — `replay.py`, `risk_scenarios.py`, `security_checks.py`.
+- `backend/app/security/redaction.py` — shared credential redactor.
+- `backend/app/markets/readiness.py` — division readiness from evidence.
+- `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
-  `0003_quantum_research`, `0004_research_indexes`).
+  `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`).
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
 - `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
-  `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4).
+  `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),
+  `OperationsPanel.tsx` (Phase 4C/4D).
 - `docs/` — architecture, security, integrations, operations, testing, roadmap,
   `quantum/` and `research/`.
 
@@ -49,6 +59,9 @@ cd backend
 # frontend
 cd frontend
 npm run lint && npm run build && npm test
+
+# worker (one pass, validation jobs only)
+cd backend && ../.venv/bin/python scripts/worker.py --once --seed-validation
 
 # stack
 docker compose build && docker compose up -d
@@ -100,7 +113,24 @@ docker compose build && docker compose up -d
   hardware.
 - Migration `0004` only adds indexes. If you add tables, update
   `tests/test_migrations.py` sets and bump the schema revision assertion in
-  `tests/test_api_system.py` and `.github/workflows/ci.yml`.
+  `tests/test_api_system.py` and `.github/workflows/ci.yml` (currently `0005`).
+- The worker is the only place scheduled work executes. API routes enqueue;
+  they never run a job inline. Do not add an execution adapter import to
+  `app/workers/handlers.py` or to anything under `app/validation/`.
+- A finished job must stay claimable (`CLAIMABLE_STATUSES` in
+  `app/workers/runtime.py`). Removing `succeeded`/`skipped` silently stops every
+  cadence after its first run; the regression test is
+  `test_scheduled_job_runs_again_on_its_next_cadence`.
+- Job errors are redacted before storage. Keep `redact()` in `_finish`.
+- Validation statuses are earned: `passed` means exercised, `blocked` means the
+  component does not exist, `unverified` means the tool is missing. Never fold
+  blocked or unverified into passed to make a suite green.
+- `MAX_REPLAY_BARS` (2000) and `MAX_STORED_BARS` (5000) are deliberate caps. Do
+  not raise them to make a large dataset "work"; see `TECHNICAL_DEBT.md`.
+- Readiness comes from adapter + dataset evidence (`app/markets/readiness.py`).
+  Do not let configuration alone mark a division `verified`.
+- The `worker` compose service must keep `LIVE_TRADING_ENABLED=false` and never
+  mount broker credentials.
 
 ## Environment
 

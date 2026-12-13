@@ -156,6 +156,72 @@ structured request-context object would simplify logging.
 The production JS bundle is ~177 kB (55 kB gzip). Acceptable; revisit after the
 router and charting land.
 
+## Phase 4C / 4D additions
+
+### 19. Replay is quadratic
+
+`app/validation/replay.py` re-evaluates the strategy over the window ending at
+each bar, which is the honest reference implementation and the reason the
+no-look-ahead proof is trustworthy. Cost is ~160 ms for 500 bars and ~2.5 s for
+2000, so `MAX_REPLAY_BARS = 2000` refuses anything larger with a stated reason.
+
+Needed: a streaming strategy protocol (`update(bar) -> position`) so replay is
+linear, then the reference path is kept as a test oracle for the fast one.
+
+### 20. Tick history is not stored
+
+Dataset versions hold metadata, quality and a bounded sample (`MAX_STORED_BARS =
+5000`). Tick-level research over weeks of data would bloat PostgreSQL.
+
+Needed: a time-series store (TimescaleDB, or Parquet on object storage) with the
+relational row kept as the provenance pointer. Do not raise `MAX_STORED_BARS`
+instead; that trades a real cost for a fake capability.
+
+### 21. Four risk scenarios cannot run
+
+RS-12 (order rejection handling), RS-13 (partial fill reconciliation), RS-14
+(slippage attribution) and RS-15 (execution halt) need an execution gateway.
+They report `blocked` and force the suite to `partial`. That is the intended
+signal: the platform has not proven execution safety because it has no execution
+path.
+
+### 22. Two security checks are unverified in the worker
+
+SEC-10 (`pip-audit`) and SEC-11 (secret scan) need tools that are not installed
+in the runtime image. They report `unverified`, and CI runs them as real gates.
+Either add the tools to a worker image variant or accept `partial` here.
+
+### 23. One worker, no priorities
+
+Claims are serialized by a conditional update. A second worker is safe but does
+not parallelise, and there is no priority ordering: a long replay can delay a
+security check. Needed: priority column, per-kind concurrency limits, and a
+worker pool once the job mix justifies it.
+
+### 24. No retention policy for `job_runs`
+
+Every run is kept forever. At 30-second intervals with a handful of jobs this is
+small, but it grows without bound.
+
+Needed: a retention job (keep N days, keep all `failed`/`dead_letter`), plus a
+partition or index on `started_at` before volume matters.
+
+### 25. Dataset quality does not gate on jumps
+
+`validate_series` blocks duplicates, ordering, gaps and non-positive prices. Price
+jumps are measured (`detect_price_jumps`) and used by the risk scenarios but are
+not part of the ingest pass/fail rule, because a legitimate 25% move exists in
+some markets. Needed: a per-division jump threshold policy recorded with the
+dataset so the decision is auditable.
+
+### 26. Validation runs are system-wide, not per account
+
+`validation_runs`, `datasets` and `job_runs` are operational records with no
+`user_id`. That is deliberate: they describe the platform, not a trader's
+account. Anything that later carries account-specific evidence (per-account risk
+replays, per-bot performance) must add an owner column and a query filter, and
+must not reuse these tables without one.
+
 ## Accepted trade-offs
 
 - The Fernet envelope keeps the existing key format. AES-256-GCM is not adopted

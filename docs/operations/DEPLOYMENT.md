@@ -38,10 +38,17 @@ docker compose up -d
 docker compose ps
 ```
 
-The API runs migrations and seeds roles on startup. First boot logs
-`Running upgrade -> 0001` and `0001 -> 0002`. A pre-existing database without an
+The stack has three services: `db`, `api` and `worker`. The API runs migrations
+and seeds roles on startup; the worker waits for the API's healthcheck and then
+runs `python scripts/worker.py --loop --seed --interval 30`. First boot logs
+`Running upgrade -> 0001` … `0004 -> 0005`. A pre-existing database without an
 `alembic_version` row is stamped at `0001` first (`adopted_existing_schema`), then
 upgraded in place.
+
+The worker is optional for read-only use of the API and required for any
+scheduled or queued work (validation runs, research labs, dataset ingestion). If
+it is not running, `/api/validation/summary` reports `worker.state = "absent"`
+and queued jobs stay `pending`. Nothing is silently skipped.
 
 ## 3. Verify
 
@@ -52,7 +59,7 @@ curl -fsS http://127.0.0.1:8080/api/system/health | python -m json.tool
 
 Expect:
 
-- `schema_revision: "0002"`.
+- `schema_revision: "0005"`.
 - `execution.live_trading_enabled: false`.
 - `execution.mother_brain_routes_orders: false`.
 - `components[].database.status: "ok"`.
@@ -103,10 +110,16 @@ tables and their data. Do not downgrade in production without a backup.
 ## 6. Operations
 
 ```bash
-docker compose logs -f api
+docker compose logs -f api worker
 docker compose exec api alembic current
 docker compose exec api python -c "from app.migrations import current_revision; print(current_revision())"
+docker compose run --rm --no-deps worker python scripts/worker.py --once --seed-validation
+docker compose restart worker
 ```
+
+`GET /api/validation/summary` (permission `system.read`) reports the worker
+heartbeat, queue depth, datasets, division readiness, the latest run per
+validation kind and the list of blockers. See `docs/operations/WORKER.md`.
 
 ## 7. Configuration reference
 
@@ -133,6 +146,7 @@ docker compose exec api python -c "from app.migrations import current_revision; 
 | `ULTRON_MCP_URL` | 51Ultron MCP URL | unused in Phase 1 |
 | `ULTRON_ENABLED` | `false` | contract only |
 | `ULTRON_TOKEN` | empty | never commit |
+| `WORKER_ID` | `worker-1` | heartbeat identity; keep unique per worker process |
 
 ## 8. Local development
 
@@ -151,6 +165,8 @@ in the compose setup; run behind nginx for the full stack).
 
 - Containers run as root (no `USER` directive).
 - Single API replica; the rate limiter is per process.
+- One worker process. Claims are serialized by conditional updates, so a second
+  worker is safe but does not yet parallelise throughput.
 - No TLS termination in the bundled compose file. Put a TLS proxy in front, or
   extend nginx with certificates, before exposing the host.
 - No automated backups (see `DISASTER_RECOVERY.md`).

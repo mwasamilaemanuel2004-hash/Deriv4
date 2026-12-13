@@ -76,6 +76,11 @@ The web container exposes port `8080` on the host and proxies API requests inter
 - Five Deriv lab jobs with cadence arithmetic and a manual cycle trigger; a lab that cannot reach a feed reports `skipped_no_data` and writes nothing.
 - Hybrid quantum-classical routing (`app/quantum/hybrid.py`): exact simulation up to 10 qubits, verified hardware when connected, otherwise an opt-in classical fallback that is recorded as classical.
 - A `ValidationPanel` in the dashboard showing lab schedule, recorded backtests, measured behaviour profiles and honest empty states.
+- A background worker (`backend/app/workers/`, `backend/scripts/worker.py`) that owns the job queue: claims one due job at a time with a conditional update, records every run, retries with exponential backoff, dead-letters after three attempts, writes a heartbeat, and recovers runs left behind by a crashed process. It never submits an order.
+- Dataset ingestion (`app/data/datasets.py`): quality report, content hash, version lineage, deduplication, a freshness gate and a bounded stored sample. Tick history is not pushed into PostgreSQL.
+- Institutional validation (`app/validation/`): deterministic replay with a decision digest and a no-look-ahead proof, 24 risk scenarios and 11 security checks, all recorded with their evidence. Scenarios that need a component which does not exist report `blocked`, and the suite reports `partial` rather than `passed`.
+- Division readiness (`app/markets/readiness.py`) computed from adapter and dataset evidence, exposed at `GET /api/system/divisions`.
+- A validation centre API (`/api/validation/*`) that only enqueues work, and an `OperationsPanel` in the dashboard showing worker state, queue depth, datasets, division readiness, recorded checks and known blockers.
 
 The agent desk uses transparent statistical/rule-based playbooks in this release; it is not a general-purpose AI prediction system and cannot guarantee a profit target. Configure both a daily UTC settled-profit target and settled-loss stop in the dashboard. These controls use settled P/L from trades opened that UTC day. The target stops new demo entries when reached; it does not cause the system to increase risk to chase a target.
 
@@ -101,6 +106,8 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `GET /api/quantum/experiments`, `GET /api/quantum/benchmarks`, `GET /api/quantum/patterns`, `GET /api/quantum/hypotheses` (`quantum.read`)
 - `GET /api/research/strategies`, `GET /api/research/backtests`, `GET /api/research/profiles`, `GET /api/research/labs`, `GET /api/research/jobs`, `GET /api/research/risk/{symbol}` (`research.read`)
 - `POST /api/research/backtests`, `POST /api/research/profiles`, `POST /api/research/labs/{name}/run` (`research.operate`)
+- `GET /api/validation/summary`, `GET /api/validation/runs`, `GET /api/validation/runs/{id}`, `GET /api/system/divisions` (`system.read`)
+- `POST /api/validation/run`, `POST /api/validation/jobs/{name}/cancel` (`system.operate`) — enqueue only, never execute inline
 - `GET /api/healthz`
 - `GET /api/system/health` (public), `GET /api/system/architecture`, `GET /api/system/integrations` (`system.read`), `POST /api/system/integrations/{provider}/probe` (`system.operate`), `POST /api/system/mother-brain/evaluate` (`trade.read`), `GET /api/system/audit-events` (`audit.read`)
 
@@ -116,7 +123,7 @@ cd ../frontend
 npm run lint && npm run build && npm test
 ```
 
-CI runs all of the above, then builds the Docker stack and asserts `/api/healthz`, the OpenAPI routes, the schema revision, the disabled live-trading flag and the security headers. Performance baselines are recorded in `docs/operations/PERFORMANCE_BASELINE.md` and reproducible with `backend/scripts/benchmark.py`.
+CI runs all of the above, then builds the Docker stack, asserts `/api/healthz`, the OpenAPI routes, the schema revision, the disabled live-trading flag and the security headers, and runs the worker once (`--seed-validation`) to prove a job is claimed, executed and recorded inside the stack. Performance baselines are recorded in `docs/operations/PERFORMANCE_BASELINE.md` and reproducible with `backend/scripts/benchmark.py`.
 
 ## Architecture and security documentation
 
@@ -124,9 +131,9 @@ CI runs all of the above, then builds the Docker stack and asserts `/api/healthz
 - `docs/architecture/MARKET_DIVISIONS.md`, `MOTHER_BRAIN_CONTRACT.md`, `RISK_GUARDIAN_CONTRACT.md`
 - `docs/security/SECURITY_ARCHITECTURE.md`, `docs/security/THREAT_MODEL.md`
 - `docs/integrations/INTEGRATION_REGISTRY.md`, `docs/integrations/51ULTRON_MCP.md`
-- `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`
+- `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`, `WORKER.md`
 - `docs/quantum/QUANTUM_ARCHITECTURE.md`, `QUANTUM_VERIFICATION.md`, `QUANTUM_BENCHMARKS.md`
-- `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`
+- `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`, `INSTITUTIONAL_VALIDATION.md`
 - `docs/research/RESEARCH_CENTER.md`
 - `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
 
@@ -139,12 +146,18 @@ API, tests and the research panel; and the Phase 4 validation layer (series,
 metrics, strategies, six-part backtest, behaviour profiles, risk measurement,
 lab jobs, hybrid routing, research API and the validation panel).
 
+Phase 4C/4D adds the worker, dataset versioning, deterministic replay, the risk
+scenario suite, the security check suite and the validation centre. Current
+recorded result on a clean database: risk scenarios 24 total, 20 passed, 0
+failed, 4 blocked (they need an execution gateway); security checks 11 total, 9
+passed, 0 failed, 2 unverified (external tools); quantum scaling 4 sizes on the
+simulator with no hardware.
+
 Implemented but not enforced: MFA (schema and helpers only).
 
-Not implemented: any broker other than Deriv, the execution gateway, the
-background worker that would run labs on a cadence, live strategy or bot
-runtimes, tick history storage, the institutional frontend navigation, and
-quantum hardware. Research lab jobs stay `pending` until a caller triggers them. Every hardware provider reports
+Not implemented: any broker other than Deriv, the execution gateway (which is why
+four risk scenarios stay `blocked`), live strategy or bot runtimes, tick history
+storage, the institutional frontend router, and quantum hardware. Every hardware provider reports
 `unavailable` and `hardware` is `unknown`; all quantum results in this build come
 from a classical simulation of a quantum circuit.
 

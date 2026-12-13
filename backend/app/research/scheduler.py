@@ -14,6 +14,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.data import datasets
 from app.enums import JobStatus, MarketDivision
 from app.markets import behaviour
 from app.models import AutomationJob, PatternDiscovery
@@ -151,6 +152,13 @@ async def run_lab_cycle(
             LabOutcome(job=job, status="skipped_no_data", detail={"reason": str(error)}),
         )
 
+    dataset_row, dataset_created = datasets.ingest(
+        session,
+        series,
+        description=f"{job.symbol} research window",
+        request={"division": job.division, "symbol": job.symbol, "count": job.count},
+        now=moment,
+    )
     profile = behaviour.build_profile(series)
     profile_row = behaviour.persist_profile(session, profile)
 
@@ -188,6 +196,9 @@ async def run_lab_cycle(
 
     detail = {
         "source": series_source.name,
+        "dataset_version": dataset_row.version,
+        "dataset_hash": dataset_row.content_hash,
+        "dataset_created": dataset_created,
         "profile_version": profile_row.version,
         "regime": profile.regime,
         "confidence": profile.confidence,

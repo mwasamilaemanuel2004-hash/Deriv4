@@ -90,6 +90,53 @@ The backtest figure scales with the walk-forward window count and the
 sensitivity grid, not with series length alone. Re-measure before quoting a
 change; these are baselines, not improvements.
 
+## Phase 4C / 4D validation and worker layer
+
+Measured in-process on a clean SQLite test database in this container: median of
+5 runs (7 for the HTTP rows), 500-bar series except the HTTP rows, which used 20
+datasets of 300 bars:
+
+| Operation | Median |
+| --- | --- |
+| `datasets.validate_series` (500 bars) | 0.1 ms |
+| `datasets.content_hash` (500 bars) | 0.4 ms |
+| `datasets.ingest` first version (500 bars, insert) | 12.2 ms |
+| `datasets.ingest` identical content (dedupe path) | 1.2 ms |
+| `readiness_summary` (7 divisions, 1 dataset) | 2.1 ms |
+| `ReplaySession.run` (500 bars, `trend.sma_cross`) | 163 ms |
+| `risk_scenarios.run_risk_scenarios` (24 scenarios) | 22.7 ms |
+| `security_checks.run_security_checks` (11 checks) | 85.3 ms |
+| `GET /api/validation/summary` (20 datasets, 7 divisions) | 27.7 ms |
+| `GET /api/system/divisions` | 7.2 ms |
+| worker idle pass (heartbeat, no due job) | 6.2 ms |
+
+Replay dominates because it re-evaluates the strategy per bar; see
+`TECHNICAL_DEBT.md` item 19. `MAX_REPLAY_BARS = 2000` bounds a single run at
+roughly 2.5 s.
+
+Worker pass, `python scripts/worker.py --once --seed-validation` against a fresh
+database (wall time per job from `job_runs.duration_ms`):
+
+| Job | Duration |
+| --- | --- |
+| `validation-risk-scenarios` | 44.5 ms |
+| `validation-security` | 206.1 ms |
+| `research-quantum-scaling` (sizes 4, 6, 8, 10; 128 shots) | 1411.2 ms |
+| `ops-daily-report` | 21.2 ms |
+
+Quantum scaling, classical versus statevector simulator, from the recorded run:
+
+| Nodes | Classical | Simulator | Peak RSS delta |
+| --- | --- | --- | --- |
+| 4 | 0.036 ms | 186.7 ms | 782 kB |
+| 6 | 0.037 ms | 301.3 ms | 19.6 kB |
+| 8 | 0.012 ms | 365.9 ms | 23.0 kB |
+| 10 | 0.014 ms | 531.2 ms | 68.8 kB |
+
+The simulator is 4 to 5 orders of magnitude slower than the classical solver at
+these sizes and matches its optimum. No quantum advantage is claimed; every row
+is stored with `is_hardware = false`.
+
 ## Budgets to hold
 
 | Metric | Budget |
@@ -103,5 +150,11 @@ change; these are baselines, not improvements.
 | Pattern discovery p95 (96 prices) | < 250 ms |
 | Full six-part backtest p95 (500 bars) | < 100 ms |
 | Behaviour profile p95 (500 bars) | < 25 ms |
+| Validation summary p95 (7 divisions, 20 datasets) | < 40 ms |
+| Dataset ingest (500 bars) | < 30 ms |
+| Replay 500 bars | < 250 ms |
+| Risk scenario suite (24) | < 60 ms |
+| Security check suite (11) | < 150 ms |
+| Worker idle pass (no due job) | < 20 ms |
 
 Current values are within every budget.
