@@ -7,33 +7,60 @@ into live trading.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.enums import AuditOutcome
-from app.intelligence.champion import current_champion
+from app.integrations import connectivity
+from app.integrations.registry import integration_registry
+from app.intelligence.champion import (
+    DemotionRefused,
+    champion_history,
+    current_champion,
+    demote_champion,
+    scope_row,
+)
 from app.intelligence.director import ResearchDirector
-from app.models import DriftObservation, ResearchTask, StrategyChampion, StrategyEvaluation, User
+from app.models import (
+    Dataset,
+    DatasetVersion,
+    DriftObservation,
+    MarketBehaviourProfile,
+    ResearchTask,
+    StrategyChampion,
+    StrategyChampionEvent,
+    StrategyEvaluation,
+    User,
+)
 from app.security.audit import record_audit
-from app.security.rbac import require_permission
+from app.security.rbac import has_permission, require_permission
 from app.workers import runtime
 
 router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
 
 Reader = Annotated[User, Depends(require_permission("intelligence.read"))]
 Operator = Annotated[User, Depends(require_permission("intelligence.operate"))]
+GovernanceOperator = Annotated[User, Depends(require_permission("governance.operate"))]
 DbSession = Annotated[Session, Depends(get_db)]
+
+# Providers come from the registry so a new adapter cannot be forgotten here.
+PROVIDERS = integration_registry.providers()
 
 
 class EvaluateRequest(BaseModel):
     division: str = Field(default="deriv", max_length=16)
     symbol: str = Field(min_length=1, max_length=48)
     strategy: str = Field(default="trend.sma_cross", max_length=64)
+
+
+class DemoteRequest(BaseModel):
+    reason: str = Field(min_length=12, max_length=500)
+    force: bool = False
 
 
 def _now() -> datetime:
@@ -58,6 +85,54 @@ def _evaluation_row(row: StrategyEvaluation) -> dict[str, object]:
         "gates": row.gates,
         "reasons": row.reasons,
         "created_at": row.created_at.isoformat(),
+    }
+
+
+def _event_row(row: StrategyChampionEvent) -> dict[str, object]:
+    return {
+        "id": row.id,
+        "champion_id": row.champion_id,
+        "division": row.division,
+        "symbol": row.symbol,
+        "strategy_key": row.strategy_key,
+        "action": row.action,
+        "actor": row.actor,
+        "reason": row.reason,
+        "evidence": row.evidence,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+def _count(session: Session, model: type) -> int:
+    return int(session.scalar(select(func.count()).select_from(model)) or 0)
+
+
+def _data_integrity(session: Session) -> dict[str, object]:
+    """Counts an operator can check against the database, not a health claim."""
+
+    providers = []
+    for provider in PROVIDERS:
+        observed = connectivity.latest(session, provider)
+        providers.append(
+            observed.as_dict()
+            if observed is not None
+            else {
+                "provider": provider,
+                "state": "unverified",
+                "error": None,
+                "observed_at": None,
+                "retry_allowed": False,
+            }
+        )
+    return {
+        "datasets": _count(session, Dataset),
+        "dataset_versions": _count(session, DatasetVersion),
+        "behaviour_profiles": _count(session, MarketBehaviourProfile),
+        "evaluations": _count(session, StrategyEvaluation),
+        "champions": _count(session, StrategyChampion),
+        "drift_observations": _count(session, DriftObservation),
+        "champion_events": _count(session, StrategyChampionEvent),
+        "providers": providers,
     }
 
 
@@ -125,6 +200,7 @@ def intelligence_summary(session: DbSession, user: Reader) -> dict[str, object]:
             }
             for row in drift
         ],
+        "data_integrity": _data_integrity(session),
         "live_eligible_champions": 0,
         "note": "champions are research designations; live execution requires risk approval and an authorization",
     }
@@ -248,7 +324,70 @@ def list_drift(session: DbSession, user: Reader, limit: int = 50) -> dict[str, o
 
 @router.get("/champions/{division}/{symbol}")
 def champion_for(session: DbSession, user: Reader, division: str, symbol: str) -> dict[str, object]:
-    row = current_champion(session, division, symbol)
+    """The scope row, whatever its state.
+
+    A demoted champion still exists as a record, so reporting 404 would hide the
+    decision that removed it. ``status`` says whether it is trusted.
+    """
+
+    row = scope_row(session, division, symbol)
     if row is None:
-        raise HTTPException(status_code=404, detail=f"no champion for {division}/{symbol}")
+        raise HTTPException(status_code=404, detail=f"no champion has ever existed for {division}/{symbol}")
     return _champion_row(row)
+
+
+@router.get("/champions/{division}/{symbol}/history")
+def champion_for_history(
+    session: DbSession, user: Reader, division: str, symbol: str, limit: int = 50
+) -> dict[str, object]:
+    rows = champion_history(session, division, symbol, limit=min(limit, 200))
+    return {"events": [_event_row(row) for row in rows]}
+
+
+@router.post("/champions/{division}/{symbol}/demote")
+def demote(
+    session: DbSession,
+    user: GovernanceOperator,
+    division: str,
+    symbol: str,
+    body: DemoteRequest,
+) -> dict[str, object]:
+    """Remove a champion title after a human decision.
+
+    Nothing in the worker calls this. Drift only opens an incident; a person with
+    ``governance.operate`` decides, and a forced demotion needs ``admin.users``.
+    """
+
+    if body.force and not has_permission(session, user, "admin.users"):
+        raise HTTPException(
+            status_code=403,
+            detail="forcing a demotion without the required degrading observations needs admin.users",
+        )
+    try:
+        result = demote_champion(
+            session,
+            division,
+            symbol,
+            actor=user.email,
+            reason=body.reason,
+            force=body.force,
+            now=_now(),
+        )
+    except DemotionRefused as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    record_audit(
+        db=session,
+        actor_user_id=user.id,
+        action="intelligence.champion.demoted",
+        resource_type="strategy_champion",
+        resource_id=cast(int, result["champion_id"]),
+        outcome=AuditOutcome.SUCCESS,
+        detail={
+            "division": division,
+            "symbol": symbol,
+            "reason": body.reason,
+            "forced": body.force,
+            "degrading_observations": result["degrading_observations"],
+        },
+    )
+    return result

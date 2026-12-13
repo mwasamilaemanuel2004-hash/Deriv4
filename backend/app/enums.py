@@ -164,6 +164,7 @@ class ResearchTaskStatus(StrEnum):
     DONE = "done"
     FAILED = "failed"
     SKIPPED = "skipped"
+    BLOCKED = "blocked"
 
 
 class IncidentSeverity(StrEnum):

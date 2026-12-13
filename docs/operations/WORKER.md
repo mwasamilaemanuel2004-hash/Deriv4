@@ -18,6 +18,7 @@ never runs a job inline; it writes a row and returns.
 | `intelligence.director` | Surveys every division and queues data gaps, evaluations and drift checks | Nothing external (it reads readiness and datasets) |
 | `intelligence.champion` | Champion/challenger evaluation of one strategy on one symbol | A verified dataset version |
 | `intelligence.drift` | Compares a champion's recent window with its baseline | A champion and a dataset version |
+| `ops.provider_check` | Real probe of one provider; records `connected`/`disconnected` and opens or resolves the `provider:<name>:unreachable` incident | The provider's public endpoint |
 | `ops.health` | One health snapshot per division and the worker, stored in `system_health_snapshots` | Nothing external |
 
 ## Running it
@@ -71,6 +72,11 @@ pending ──claim──▶ running ──ok────▶ succeeded ──cad
 - Every run records `started_at`, `finished_at`, `duration_ms`, `status` and
   `error`. Errors are stored after `app.security.redaction.redact`, so a provider
   message cannot leak a credential into the database or the UI.
+- A `data.backfill` that fails because a provider is unreachable is recorded as
+  `skipped` with the provider's own error text, and the provider is marked
+  disconnected in `system_health_snapshots`. The research director then proposes a
+  single `ops.provider_check` instead of retrying the backfill for every symbol.
+  See `docs/integrations/DERIV_CONNECTIVITY.md`.
 
 ## Priority, leases and retention
 
@@ -81,9 +87,12 @@ pending ──claim──▶ running ──ok────▶ succeeded ──cad
   `recover_expired_leases` fails the orphaned run with
   `"lease expired before the run finished"` and re-arms the job, so a crashed
   worker cannot leave a job claimed forever.
-- `prune_history` deletes finished `job_runs` older than `retention_days`
-  (default 30). Running rows and job definitions are never pruned, so the
-  queue cannot grow without bound.
+- `prune_history` deletes successful `job_runs` older than `retention_days`
+  (default 30). Running rows, job definitions, and every run that failed or was
+  dead-lettered are never pruned: a failure is the only record of why a job
+  broke, so deleting it would erase the evidence. Each prune writes an
+  `audit_events` row (`worker.retention.prune`) with the deleted count and the
+  window, so history cannot shrink silently.
 
 ## Heartbeat and health
 

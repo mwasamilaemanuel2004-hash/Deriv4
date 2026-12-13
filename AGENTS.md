@@ -14,7 +14,8 @@ modes).
 - `backend/app/security` — passwords, token crypto, JWT, RBAC, audit, rate limit, headers, MFA.
 - `backend/app/markets` — division contracts, registry, Deriv division adapters.
 - `backend/app/orchestration` — `risk_guardian.py` (leaf module) and `mother_brain.py`.
-- `backend/app/integrations` — provider adapters and the integration registry.
+- `backend/app/integrations` — provider adapters, the integration registry, and
+  `connectivity.py` (the single record of provider state that gates research).
 - `backend/app/quantum` — Phase 3 research layer: `contracts`, `simulator`,
   `providers`, `qml`, `optimization`, `patterns`, `research`. Pure numpy; no
   order path, no hardware in this build. Phase 4 added `hybrid.py` (execution
@@ -36,14 +37,18 @@ modes).
 - `backend/app/security/redaction.py` — shared credential redactor.
 - `backend/app/markets/readiness.py` — division readiness from evidence.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
-- `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch),
-  `champion.py` (six evidence gates, promotion), `drift.py` (champion monitoring).
+- `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
+  gated on recorded provider connectivity), `champion.py` (six evidence gates,
+  promotion, demotion and `strategy_champion_events` history), `drift.py`
+  (champion monitoring).
 - `backend/app/governance/` — `incidents.py`: incidents, `system_flags`,
   emergency stop. `backend/app/execution/modes.py` is the only execution gate.
 - `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
-  `0006_autonomous_operations`).
+  `0006_autonomous_operations`, `0007_champion_history`). The current head is
+  asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
+  `.github/workflows/ci.yml`; bump all three when adding a migration.
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
 - `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
   `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),

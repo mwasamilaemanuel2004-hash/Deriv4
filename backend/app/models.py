@@ -810,6 +810,29 @@ class StrategyChampion(Base):
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class StrategyChampionEvent(Base):
+    """Append-only history of every champion decision.
+
+    A promotion, a replacement and a demotion all write here with the actor, the
+    reason and the evidence that was available at the time, so a later reader can
+    reconstruct why the title moved without relying on memory or logs.
+    """
+
+    __tablename__ = "strategy_champion_events"
+    __table_args__ = (Index("ix_strategy_champion_events_scope_created", "division", "symbol", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    champion_id: Mapped[int] = mapped_column(ForeignKey("strategy_champions.id", ondelete="CASCADE"))
+    division: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(48))
+    strategy_key: Mapped[str] = mapped_column(String(64))
+    action: Mapped[str] = mapped_column(String(16))
+    actor: Mapped[str] = mapped_column(String(96))
+    reason: Mapped[str] = mapped_column(Text, default="")
+    evidence: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class DriftObservation(Base):
     """Champion performance versus its own validated baseline."""
 

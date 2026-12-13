@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.data import datasets
+from app.enums import ResearchTaskStatus
 from app.execution import modes as execution_modes
 from app.governance.incidents import (
     emergency_stop_active,
@@ -22,6 +23,9 @@ from app.governance.incidents import (
     open_incidents,
     raise_incident,
 )
+from app.integrations import connectivity
+from app.integrations.contracts import ProbeNotSupported
+from app.integrations.registry import integration_registry
 from app.intelligence.champion import evaluate_candidate, promote_if_eligible, record_evaluation
 from app.intelligence.director import ResearchDirector
 from app.intelligence.drift import evaluate_drift, observe_drift
@@ -130,7 +134,15 @@ class DataBackfillHandler:
             source = source_for(division)
             series = await source.fetch(SeriesRequest(division=division, symbol=symbol, count=count))
         except DataUnavailable as error:
-            return HandlerResult(status="skipped", detail={"reason": str(error)})
+            provider = connectivity.provider_for(division)
+            if provider is not None:
+                # The provider error is preserved verbatim: it is the only record
+                # of why the platform has no data for this symbol.
+                connectivity.record_unreachable(
+                    session, provider, str(error), source="data.backfill", now=_now()
+                )
+                _complete_task(session, job.name, "blocked", {"reason": str(error)})
+            return HandlerResult(status="skipped", detail={"reason": str(error), "provider": provider})
         row, created = datasets.ingest(
             session,
             series,
@@ -505,6 +517,68 @@ class DriftHandler:
         return HandlerResult(status="succeeded", detail=detail)
 
 
+class ProviderCheckHandler:
+    """Verify a provider before any backfill is retried against it.
+
+    The probe is a real request. A success records connectivity and closes the
+    open unreachable incident; a failure keeps the incident open with the newest
+    error. Nothing is collected until this passes.
+    """
+
+    kind = "ops.provider_check"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        provider = str(payload.get("provider", ""))
+        if not provider:
+            return HandlerResult(status="skipped", detail={"reason": "payload needs a provider"})
+        try:
+            health = await integration_registry.probe(provider)
+        except KeyError:
+            return HandlerResult(status="skipped", detail={"reason": f"unknown provider {provider}"})
+        except ProbeNotSupported as error:
+            return HandlerResult(status="skipped", detail={"reason": str(error)})
+
+        state = health.state.value
+        connectivity.record(
+            session,
+            provider,
+            state,
+            error=health.last_error,
+            detail={"checked_at": health.checked_at.isoformat(), "source": "ops.provider_check"},
+            now=_now(),
+        )
+        if connectivity.is_blocked(state):
+            connectivity.record_unreachable(
+                session, provider, health.last_error or f"probe reported {state}", source="ops.provider_check"
+            )
+            _complete_task(session, job.name, ResearchTaskStatus.BLOCKED.value, {"reason": health.last_error})
+            return HandlerResult(
+                status="succeeded",
+                detail={
+                    "provider": provider,
+                    "state": state,
+                    "error": health.last_error,
+                    "retry_allowed": False,
+                },
+            )
+
+        resolved = connectivity.resolve_unreachable(
+            session, provider, note=f"probe reported {state}", now=_now()
+        )
+        _complete_task(
+            session, job.name, ResearchTaskStatus.DONE.value, {"provider": provider, "state": state}
+        )
+        return HandlerResult(
+            status="succeeded",
+            detail={
+                "provider": provider,
+                "state": state,
+                "resolved_incident": resolved.id if resolved else None,
+                "retry_allowed": True,
+            },
+        )
+
+
 class OpsHealthHandler:
     """Record an operations snapshot and open incidents from real observations."""
 
@@ -567,6 +641,7 @@ def default_handlers() -> list[JobHandler]:
         DirectorHandler(),
         ChampionHandler(),
         DriftHandler(),
+        ProviderCheckHandler(),
         OpsHealthHandler(),
     ]
 

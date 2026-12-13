@@ -1,5 +1,12 @@
 # Institutional validation (Phase 4C)
 
+> **Current status: TESTED, not yet VALIDATED.** The validation machinery works
+> and is covered by the test suite, but it has no real market data to validate
+> against. Deriv is recorded as `DISCONNECTED` (provider HTTP 520), so every
+> dataset-dependent scenario is `blocked` or `skipped`. See
+> `docs/architecture/BLOCKER_REGISTER.md` (B1, B3) before describing Phase 4 as
+> institutionally validated.
+
 The validation layer answers one question with evidence: *which parts of this
 platform have actually been proven to work, and which have not?* It never
 answers that question with a guess. Every result below is produced by code that
@@ -152,3 +159,37 @@ disabled.
   quantum advantage is claimed (`docs/quantum/QUANTUM_BENCHMARKS.md`).
 - Validation says nothing about profitability. A strategy that replays
   deterministically can still lose money.
+
+## Champion decisions and drift (Phase 5 follow-up)
+
+Drift detection and demotion are deliberately split between a machine and a
+person:
+
+1. `intelligence.drift` compares a champion's recent window with its stored
+   baseline and writes a `drift_observations` row with the baseline, the
+   observed value, the delta, the threshold, the window and the rule used.
+2. A `degrading` verdict opens one `drift:<division>:<symbol>:<strategy>`
+   incident (severity `warning`) carrying the observation id, the metric, the
+   numbers and the window. Repeated observations reuse the open incident.
+3. Nothing demotes automatically. `POST
+   /api/intelligence/champions/{division}/{symbol}/demote` requires
+   `governance.operate`, a written reason of at least 12 characters, and at least
+   two degrading observations inside the 14-day lookback window. An
+   administrator (`admin.users`) may force it; the forced flag is stored in the
+   event evidence so the exception is auditable.
+4. Every promotion, replacement, reinstatement and demotion writes a
+   `strategy_champion_events` row with actor, reason and evidence. The
+   evaluation history in `strategy_evaluations` is never deleted, so a demoted
+   strategy can be re-examined and promoted again if it passes every gate.
+
+A champion is a research designation at every step. `live_eligible` is `false`
+in every response that mentions a champion.
+
+## Provider connectivity gates data collection
+
+A recorded provider disconnection changes what the research director proposes.
+While `integration:<provider>` is `disconnected`, the director emits one
+`provider.connectivity` intent instead of one backfill per symbol; the job kind is
+`ops.provider_check`, which runs a real probe and either resolves the incident or
+records the newest error. `data.backfill` writes the same record when its request
+fails. Evidence: `docs/integrations/DERIV_CONNECTIVITY.md`.

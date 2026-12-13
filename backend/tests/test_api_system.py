@@ -97,7 +97,7 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["status"], "ok")
-        self.assertEqual(body["schema_revision"], "0006")
+        self.assertEqual(body["schema_revision"], "0007")
         self.assertFalse(body["execution"]["live_trading_enabled"])
         self.assertFalse(body["execution"]["mother_brain_routes_orders"])
         database = next(item for item in body["components"] if item["name"] == "database")
@@ -259,3 +259,50 @@ class SystemApiTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProbeTruthTests(unittest.TestCase):
+    """A probe must record what actually happened and gate the research queue."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def setUp(self) -> None:
+        support.fresh_database()
+
+    def admin_token(self) -> str:
+        response = self.client.post(
+            "/api/auth/register", json={"email": "probe-admin@example.com", "password": PASSWORD}
+        )
+        token = str(response.json()["access_token"])
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "probe-admin@example.com").one()
+            assign_role(db, user.id, "admin")
+            db.commit()
+        return token
+
+    def test_deriv_probe_is_supported_and_records_a_real_failure(self) -> None:
+        from unittest.mock import patch
+
+        from app.config import settings
+        from app.integrations import connectivity
+        from app.models import Incident
+
+        token = self.admin_token()
+        with patch.object(settings, "deriv_ws_url", "ws://127.0.0.1:1/websockets/v3"):
+            response = self.client.post("/api/system/integrations/deriv/probe", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["state"], "disconnected")
+        self.assertTrue(body["last_error"])
+
+        with SessionLocal() as db:
+            observed = connectivity.latest(db, "deriv")
+            assert observed is not None
+            self.assertEqual(observed.state, "disconnected")
+            self.assertIn("Could not reach", observed.error or "")
+            incident = db.query(Incident).filter(Incident.key == "provider:deriv:unreachable").one()
+            self.assertEqual(incident.status, "open")
+            self.assertEqual(incident.detail["error"], observed.error)

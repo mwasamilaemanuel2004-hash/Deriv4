@@ -139,6 +139,8 @@ CI runs all of the above, then builds the Docker stack, asserts `/api/healthz`, 
 - `docs/operations/DEPLOYMENT.md`, `DISASTER_RECOVERY.md`, `PERFORMANCE_BASELINE.md`, `WORKER.md`
 - `docs/quantum/QUANTUM_ARCHITECTURE.md`, `QUANTUM_VERIFICATION.md`, `QUANTUM_BENCHMARKS.md`
 - `docs/architecture/RESEARCH_AND_VALIDATION.md`, `HYBRID_QUANTUM.md`, `INSTITUTIONAL_VALIDATION.md`, `AUTONOMOUS_OPERATIONS.md`
+- `docs/architecture/BLOCKER_REGISTER.md` (what is not true yet, with evidence)
+- `docs/operations/EVIDENCE_INTEGRITY.md` (status register), `docs/integrations/DERIV_CONNECTIVITY.md` (measured provider state)
 - `docs/research/RESEARCH_CENTER.md`
 - `docs/testing/TEST_STRATEGY.md`, `docs/roadmap/PHASE_2_TO_5.md`
 
@@ -166,6 +168,15 @@ evidence gates, drift monitoring that opens incidents, governance objects
 where `live` stays locked unless the configuration flag, an unexpired
 authorization and Risk Guardian approval all agree. See
 `docs/architecture/AUTONOMOUS_OPERATIONS.md` for the acceptance matrix.
+
+Evidence integrity (latest): Deriv is **DISCONNECTED**. Probes against
+`ws.derivws.com` and `ws.binaryws.com` return HTTP 520 from the Cloudflare edge
+(TCP and TLS succeed), so no market data has been collected, `datasets` and
+`market_behaviour_profiles` are empty, and the Phase 4 validation machinery is
+**tested but not yet validated against real data**. The platform records that
+error, opens one critical incident and stops re-queueing redundant backfills
+until a probe returns `connected`. Read `docs/architecture/BLOCKER_REGISTER.md`
+before describing any trading capability as working.
 
 Implemented but not enforced: MFA (schema and helpers only).
 

@@ -44,6 +44,15 @@ class DerivAdapter(IntegrationAdapter):
             ),
         )
 
+    async def probe(self) -> AdapterHealth:
+        """The descriptor advertises a probe, so the adapter must answer one.
+
+        A probe is the same real request as ``health``; the separate name marks
+        intent and keeps the registry contract honest.
+        """
+
+        return await self.health()
+
     async def health(self) -> AdapterHealth:
         checked_at = datetime.now(UTC)
         started = perf_counter()

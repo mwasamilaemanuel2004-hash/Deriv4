@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from app.data import datasets
 from app.enums import DivisionReadiness, ResearchTaskStatus
+from app.integrations import connectivity
 from app.markets.readiness import DERIV_LAB_SYMBOLS, readiness_summary
 from app.models import DriftObservation, ResearchTask, StrategyChampion, StrategyEvaluation
 from app.research import strategies
@@ -79,9 +80,39 @@ class ResearchDirector:
             stored = tuple(cast(list[str], division.get("instruments") or []))
             known = KNOWN_SYMBOLS.get(str(division["division"]), ())
             symbols = tuple(sorted(set(stored) | set(known)))
+            gate = self._connectivity_gate(session, str(division["division"]), moment)
+            if gate is not None:
+                intents.append(gate)
+                continue
             for symbol in symbols:
                 intents.extend(self._for_symbol(session, str(division["division"]), symbol, moment))
         return intents
+
+    def _connectivity_gate(self, session: Session, division: str, moment: datetime) -> TaskIntent | None:
+        """Verify the provider before retrying a backfill against it.
+
+        A recorded disconnection is evidence, not a reason to keep hammering the
+        provider: the only task that makes sense is a connectivity check, and the
+        data gaps stay visible in the readiness report until it passes.
+        """
+
+        provider = connectivity.provider_for(division)
+        if provider is None:
+            return None
+        observed = connectivity.latest(session, provider)
+        if observed is None or not connectivity.is_blocked(observed.state):
+            return None
+        error = observed.error or "no error text was recorded"
+        return TaskIntent(
+            key=f"provider.connectivity:{division}",
+            kind="provider.connectivity",
+            job_kind="ops.provider_check",
+            division=division,
+            symbol="",
+            reason=f"{provider} recorded as {observed.state}: {error}"[:250],
+            priority=1,
+            payload={"provider": provider, "division": division},
+        )
 
     def _for_symbol(self, session: Session, division: str, symbol: str, moment: datetime) -> list[TaskIntent]:
         intents: list[TaskIntent] = []

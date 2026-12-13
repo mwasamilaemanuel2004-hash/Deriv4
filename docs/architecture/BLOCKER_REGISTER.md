@@ -1,0 +1,101 @@
+# Blocker register
+
+Every item below prevents a claim from being made. A blocker is closed only by
+evidence recorded in this repository, not by an intention. This file is the
+counterweight to any roadmap: it says what is *not* true yet.
+
+Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
+
+## B1. Deriv market data is disconnected — OPEN
+
+- Evidence: HTTP 520 from the Cloudflare edge on
+  `wss://ws.derivws.com/websockets/v3` and `wss://ws.binaryws.com/websockets/v3`,
+  measured 2026-12-13 with the platform's own probe
+  (`docs/integrations/DERIV_CONNECTIVITY.md`).
+- Effect: no tick history, no datasets, no behaviour profiles, no strategy
+  evaluation. The `deriv` division reports `DISCONNECTED`.
+- Owner: the provider. Nothing in this repository can fix an origin 520.
+- Closing evidence required: a probe returning `state: "connected"`, followed by
+  one successful backfill recorded as `succeeded` with a content hash.
+- What the platform does meanwhile: records the error, opens one critical
+  incident, blocks the dependent research task and stops re-queueing backfills.
+
+## B2. No second market division has a live adapter — OPEN
+
+- Evidence: the integration registry registers `binance`, `okx`, `bybit`,
+  `coinbase`, `exness_mt5`, `oanda`, `fxcm`, `interactive_brokers` and `dse` as
+  descriptors only. Their health is `unavailable` and their probes are refused
+  with 409 (`tests/test_integrations.py`).
+- Effect: six of the seven divisions cannot collect data at all.
+- Closing evidence required: one adapter per division with a probe that returns
+  `connected` against the real provider and a recorded dataset version.
+
+## B3. Phase 4 cannot be called institutionally validated — OPEN
+
+- Evidence: validation runs require data. With B1 open, every dataset-dependent
+  scenario (`replay`, `risk`, strategy evaluation) is `blocked` or `skipped`.
+  Security and quantum scaling scenarios run, but they do not validate trading
+  behaviour.
+- Effect: Phase 4C/4D machinery is `TESTED` (unit and integration tests pass) but
+  the *institutional* claim — a strategy proven on real market data — is
+  `UNVERIFIED`.
+- Closing evidence required: B1 closed, then a replay and a champion evaluation
+  recorded as `passed` on a real dataset, with the run id cited.
+
+## B4. Execution is unverifiable — OPEN
+
+- Evidence: no route submits an order; `live_trading_enabled` is false; live mode
+  returns 409. The Deriv execution path cannot be exercised while B1 is open.
+- Effect: `contract_execution` and `settlement_reconciliation` remain
+  `UNVERIFIED` against the provider even though their code and tests exist.
+- Closing evidence required: B1 closed, a paper-mode authorization granted, and
+  one reconciled execution recorded with the provider's confirmation.
+
+## B5. No alert delivery — OPEN
+
+- Evidence: incidents and the emergency stop are rows and API responses. No
+  notification adapter is registered.
+- Effect: a critical incident is visible to whoever is looking at the dashboard
+  and to nobody else.
+- Closing evidence required: a notification adapter with a retry policy and a
+  recorded delivery for a test incident.
+
+## B6. Retention no longer destroys failure evidence — CLOSED (2026-12-13)
+
+- Evidence: `prune_history` keeps `failed` and `dead_letter` runs and any run
+  with a recorded error, and writes an audit event with the deleted count
+  (`tests/test_evidence_integrity.py::RetentionTests`).
+- Before: any run older than the window was deleted, including the only record of
+  a recurring failure.
+
+## B7. Champion demotion had no path — CLOSED (2026-12-13)
+
+- Evidence: `POST /api/intelligence/champions/{division}/{symbol}/demote`
+  requires `governance.operate`, a written reason and at least two degrading
+  observations inside the lookback window (an administrator may force it, and the
+  forced flag is stored). Every decision writes `strategy_champion_events`.
+- Before: a degrading champion could never be removed, and promotion history was
+  only implicit in `strategy_evaluations`.
+
+## B8. Deriv probe was advertised but not implemented — CLOSED (2026-12-13)
+
+- Evidence: the descriptor declared `probe_supported = True` while the adapter
+  had no `probe` method, so `POST /api/system/integrations/deriv/probe` returned
+  409 `ProbeNotSupported`. The adapter now implements `probe()`, and
+  `tests/test_api_system.py::ProbeTruthTests` exercises the endpoint.
+
+## B9. Market behaviour profiles cannot be populated — OPEN (blocked by B1)
+
+- Evidence: `market_behaviour_profiles` is empty. The profiler needs tick history.
+- Effect: no regime, personality or pattern intelligence exists for any symbol.
+- Closing evidence required: B1 closed and a profiler run recorded with the
+  dataset hash it consumed.
+
+## How to update this register
+
+1. Cite a test name, an API response or a recorded run id. "Done" without
+   evidence is not a status.
+2. Move the item to `CLOSED` with the date and the evidence, and keep the old
+   text so the history of the claim survives.
+3. If a closed item regresses, reopen it with the new evidence rather than
+   deleting the entry.

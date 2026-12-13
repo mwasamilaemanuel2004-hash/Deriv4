@@ -124,7 +124,7 @@ def observe_drift(
         delta=result.delta,
         threshold=result.threshold,
         verdict=result.verdict,
-        detail=result.detail,
+        detail={**result.detail, "window_bars": result.window, "metric": "return"},
         created_at=moment,
     )
     session.add(row)
@@ -138,10 +138,18 @@ def observe_drift(
             severity=IncidentSeverity.WARNING,
             title=f"Champion {strategy_key} is degrading on {division}/{symbol}",
             detail={
+                "observation_id": row.id,
+                "metric": "return",
+                "strategy_key": strategy_key,
                 "baseline": result.baseline,
                 "observed": result.observed,
+                "delta": result.delta,
                 "threshold": result.threshold,
-                "window": result.window,
+                "window_bars": result.window,
+                "observed_at": moment.isoformat(),
+                "action_required": (
+                    "human review: demotion needs a governance decision, not an automatic one"
+                ),
             },
             now=moment,
         )

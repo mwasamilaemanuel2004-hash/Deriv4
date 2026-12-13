@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0006")
+        self.assertEqual(revision, "0007")
 
     def test_phase5_tables_exist(self) -> None:
         migrated = support.database_tables()
@@ -91,6 +91,14 @@ class MigrationTests(unittest.TestCase):
             "system_flags",
         ):
             self.assertIn(table, migrated)
+
+    def test_champion_history_is_reversible(self) -> None:
+        support.alembic("downgrade", "0006")
+        tables = support.database_tables()
+        self.assertNotIn("strategy_champion_events", tables)
+        self.assertIn("strategy_champions", tables)
+        support.alembic("upgrade", "head")
+        self.assertIn("strategy_champion_events", support.database_tables())
 
     def test_phase5_downgrade_is_reversible(self) -> None:
         support.alembic("downgrade", "0005")

@@ -33,9 +33,13 @@ from typing import Protocol
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
-from app.enums import JobStatus, WorkerState
+from app.enums import AuditOutcome, JobStatus, WorkerState
 from app.models import AutomationJob, JobRun, WorkerHeartbeat
+from app.security.audit import record_audit
 from app.security.redaction import redact
+
+# A failed or dead-lettered run is evidence. Retention never deletes it.
+PRESERVED_RUN_STATUSES = (JobStatus.RUNNING.value, JobStatus.FAILED.value, JobStatus.DEAD_LETTER.value)
 
 
 class WorkerError(RuntimeError):
@@ -211,8 +215,10 @@ def claim_next_job(
 def prune_history(session: Session, now: datetime, *, retention_days: int = 30) -> int:
     """Drop finished runs older than the retention window.
 
-    The queue and the job definitions are kept; only run history is pruned, so
-    a long-running deployment does not grow without bound.
+    Failures are kept: a dead-lettered run is the only record of why a job broke,
+    so deleting it would erase the evidence an investigation depends on. The
+    queue and the job definitions are never touched. The deletion itself is
+    recorded as an audit event so the history cannot shrink silently.
     """
 
     cutoff = now - timedelta(days=retention_days)
@@ -220,12 +226,22 @@ def prune_history(session: Session, now: datetime, *, retention_days: int = 30) 
         delete(JobRun)
         .where(
             JobRun.started_at < cutoff,
-            JobRun.status != JobStatus.RUNNING.value,
+            JobRun.status.not_in(PRESERVED_RUN_STATUSES),
+            JobRun.error.is_(None),
         )
         .execution_options(synchronize_session=False)
     )
     session.commit()
-    return int(getattr(result, "rowcount", 0) or 0)
+    pruned = int(getattr(result, "rowcount", 0) or 0)
+    if pruned:
+        record_audit(
+            action="worker.retention.prune",
+            resource_type="job_runs",
+            outcome=AuditOutcome.SUCCESS,
+            detail={"deleted": pruned, "retention_days": retention_days},
+            db=session,
+        )
+    return pruned
 
 
 def recover_expired_leases(session: Session, now: datetime) -> int:

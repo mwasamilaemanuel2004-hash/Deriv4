@@ -200,13 +200,12 @@ so a health check or a data gap is claimed first, but it cannot pre-empt a run i
 flight. Needed: per-kind concurrency limits and a worker pool once the job mix
 justifies it.
 
-### 24. Retention deletes history, not with an audit trail
+### 24. Retention deletes history, not with an audit trail — PARTLY FIXED
 
-`prune_history` drops finished `job_runs` older than `retention_days` (30 by
-default). It does not keep `failed`/`dead_letter` runs longer, and the deletion is
-not itself recorded as an audit event. Needed: a retention policy that keeps
-failures, records the deletion count in the audit log, and partitions
-`job_runs.started_at` before volume matters.
+`prune_history` now keeps `failed`/`dead_letter` runs and any run with an error,
+and writes an `audit_events` row with the deleted count. Still missing:
+`job_runs.started_at` is not partitioned, so the table will need that before
+volume matters.
 
 ### 25. Dataset quality does not gate on jumps
 
@@ -262,3 +261,33 @@ incomplete.
   migration would risk existing credentials for no measurable gain.
 - Two JSON columns (`agent_runs.agents`, `audit_events.detail`) are used where a
   normalised table would be heavier. Both are append-mostly and queried by id.
+
+### 31. The connectivity gate only knows the divisions it is told about
+
+`app/integrations/connectivity.py` maps a division to a provider through a
+hard-coded `DIVISION_PROVIDERS` dict, which today holds only `deriv`. When a
+second adapter is implemented, that mapping has to be derived from the registry
+rather than maintained by hand, or a new division will keep retrying a dead
+provider. Needed: `provider_for()` reading `AdapterDescriptor.divisions`.
+
+### 32. Provider checks are not scheduled
+
+`ops.provider_check` runs only when the research director proposes it, which
+happens on a director cycle. There is no independent probe cadence and no
+per-provider backoff, so a provider that recovers between cycles is noticed late,
+and one that fails repeatedly is probed at the director's pace rather than its
+own. Needed: a per-provider `next_probe_at` with exponential backoff.
+
+### 33. Champion events are not exposed in the UI
+
+`strategy_champion_events` is readable through
+`GET /api/intelligence/champions/{division}/{symbol}/history`, but the frontend
+does not render it. An operator can see the current status and not the decision
+that produced it. Needed: a history panel on the strategy workspace.
+
+### 34. A demotion does not trigger a re-evaluation
+
+After a demotion the next director cycle proposes an evaluation, because
+`current_champion()` returns `None`. Nothing enqueues one immediately, so the
+scope can sit without a champion until the next cycle. Needed: enqueue the
+evaluation as part of the demotion transaction, or accept the delay explicitly.

@@ -24,6 +24,7 @@ from app.enums import (
     RiskScope,
     RiskVerdict,
 )
+from app.integrations import connectivity
 from app.integrations.contracts import ProbeNotSupported
 from app.integrations.registry import integration_registry
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
@@ -34,7 +35,6 @@ from app.models import (
     AuditEvent,
     AutomationJob,
     RiskAssessment,
-    SystemHealthSnapshot,
     User,
 )
 from app.orchestration.mother_brain import (
@@ -379,17 +379,24 @@ async def probe_integration(
     except ProbeNotSupported as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    db.add(
-        SystemHealthSnapshot(
-            component=f"integration:{provider}",
-            status=health.state.value,
-            latency_ms=health.detail.get("latency_ms")
-            if isinstance(health.detail.get("latency_ms"), int)
-            else None,
-            detail={"state": health.state.value, "error": health.last_error},
-        )
+    # A manual probe feeds the same record the worker reads, so an operator's
+    # probe pauses backfills exactly like an automated check would.
+    connectivity.record(
+        db,
+        provider,
+        health.state.value,
+        error=health.last_error,
+        detail={
+            "checked_at": health.checked_at.isoformat(),
+            "source": "system.probe",
+            "latency_ms": health.detail.get("latency_ms"),
+            "actor": user.email,
+        },
     )
-    db.commit()
+    if connectivity.is_blocked(health.state.value):
+        connectivity.record_unreachable(
+            db, provider, health.last_error or f"probe reported {health.state.value}", source="system.probe"
+        )
     record_audit(
         action="system.integration.probe",
         actor_user_id=user.id,
@@ -397,7 +404,10 @@ async def probe_integration(
         resource_id=provider,
         outcome="success" if health.state.value == "connected" else "failure",
         request=request,
-        detail={"state": health.state.value},
+        detail={
+            "state": health.state.value,
+            "retry_allowed": not connectivity.is_blocked(health.state.value),
+        },
     )
     return IntegrationHealthOut(
         provider=health.provider,

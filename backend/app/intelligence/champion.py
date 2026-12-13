@@ -13,13 +13,13 @@ still has to pass the Risk Guardian and the execution gate.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.enums import PromotionStatus
-from app.models import StrategyChampion, StrategyEvaluation
+from app.enums import DriftVerdict, PromotionStatus
+from app.models import DriftObservation, StrategyChampion, StrategyChampionEvent, StrategyEvaluation
 from app.research import backtest
 from app.research.series import PriceSeries
 from app.research.strategies import StrategySpec
@@ -29,6 +29,14 @@ DEFAULT_MIN_TRADES = 8
 DEFAULT_MIN_WALK_FORWARD = 0.6
 DEFAULT_MAX_OVERFIT_GAP = 0.5
 DEFAULT_PROMOTION_MARGIN = 0.01
+# A demotion is a governance decision, so it needs more than one bad window.
+MIN_DEMOTION_OBSERVATIONS = 2
+DEFAULT_DEMOTION_LOOKBACK_DAYS = 14
+MIN_DEMOTION_REASON = 12
+
+
+class DemotionRefused(ValueError):
+    """Raised when the recorded evidence does not support a demotion."""
 
 
 @dataclass(frozen=True)
@@ -195,6 +203,64 @@ def current_champion(session: Session, division: str, symbol: str) -> StrategyCh
     )
 
 
+def scope_row(session: Session, division: str, symbol: str) -> StrategyChampion | None:
+    """The single row a division/symbol pair is allowed by the unique constraint.
+
+    A demoted champion keeps its row so the history survives; a later promotion
+    reuses it instead of inserting a second row for the same scope.
+    """
+
+    return session.scalar(
+        select(StrategyChampion).where(
+            StrategyChampion.division == division,
+            StrategyChampion.symbol == symbol,
+        )
+    )
+
+
+def _record_event(
+    session: Session,
+    champion: StrategyChampion,
+    *,
+    action: str,
+    actor: str,
+    reason: str,
+    evidence: dict[str, object],
+    now: datetime,
+) -> StrategyChampionEvent:
+    event = StrategyChampionEvent(
+        champion_id=champion.id,
+        division=champion.division,
+        symbol=champion.symbol,
+        strategy_key=champion.strategy_key,
+        action=action,
+        actor=actor,
+        reason=reason,
+        evidence=evidence,
+        created_at=now,
+    )
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return event
+
+
+def champion_history(
+    session: Session, division: str, symbol: str, *, limit: int = 50
+) -> list[StrategyChampionEvent]:
+    return list(
+        session.scalars(
+            select(StrategyChampionEvent)
+            .where(
+                StrategyChampionEvent.division == division,
+                StrategyChampionEvent.symbol == symbol,
+            )
+            .order_by(StrategyChampionEvent.id.desc())
+            .limit(limit)
+        )
+    )
+
+
 def promote_if_eligible(
     session: Session,
     evaluation_row: StrategyEvaluation,
@@ -229,18 +295,10 @@ def promote_if_eligible(
                 ),
                 "live_eligible": False,
             }
-        # One champion per division/symbol: the title moves, the history stays in
-        # strategy_evaluations.
-        existing.strategy_key = evaluation_row.strategy_key
-        existing.fingerprint = evaluation_row.fingerprint
-        existing.evaluation_id = evaluation_row.id
-        existing.out_of_sample_return = evaluation_row.out_of_sample_return
-        existing.promoted_at = moment
-        existing.promoted_by = actor
-        session.commit()
-        session.refresh(existing)
-        row = existing
-    else:
+
+    row = existing or scope_row(session, evaluation_row.division, evaluation_row.symbol)
+    action = "promoted"
+    if row is None:
         row = StrategyChampion(
             division=evaluation_row.division,
             symbol=evaluation_row.symbol,
@@ -253,14 +311,138 @@ def promote_if_eligible(
             promoted_by=actor,
         )
         session.add(row)
-        session.commit()
-        session.refresh(row)
+    else:
+        # The title moves on one row per scope; every move is kept in
+        # strategy_champion_events so the decision history survives.
+        action = "replaced" if existing is not None else "reinstated"
+        row.strategy_key = evaluation_row.strategy_key
+        row.fingerprint = evaluation_row.fingerprint
+        row.evaluation_id = evaluation_row.id
+        row.out_of_sample_return = evaluation_row.out_of_sample_return
+        row.status = PromotionStatus.CHAMPION.value
+        row.promoted_at = moment
+        row.promoted_by = actor
+        row.superseded_at = None
+    session.commit()
+    session.refresh(row)
+    _record_event(
+        session,
+        row,
+        action=action,
+        actor=actor,
+        reason="challenger passed every gate and beat the incumbent",
+        evidence={
+            "evaluation_id": evaluation_row.id,
+            "dataset_version": evaluation_row.dataset_version,
+            "dataset_hash": evaluation_row.dataset_hash,
+            "out_of_sample_return": evaluation_row.out_of_sample_return,
+            "in_sample_return": evaluation_row.in_sample_return,
+            "walk_forward_positive": evaluation_row.walk_forward_positive,
+            "trades": evaluation_row.trades,
+            "gates": evaluation_row.gates,
+        },
+        now=moment,
+    )
     return {
         "promoted": True,
         "status": row.status,
+        "action": action,
         "champion_id": row.id,
         "strategy_key": row.strategy_key,
         "reason": "challenger passed every gate and beat the incumbent",
         "live_eligible": False,
         "note": "a champion is a research designation; live execution still needs risk approval and an authorization",
+    }
+
+
+def demote_champion(
+    session: Session,
+    division: str,
+    symbol: str,
+    *,
+    actor: str,
+    reason: str,
+    force: bool = False,
+    lookback_days: int = DEFAULT_DEMOTION_LOOKBACK_DAYS,
+    min_observations: int = MIN_DEMOTION_OBSERVATIONS,
+    now: datetime | None = None,
+) -> dict[str, object]:
+    """Remove the title after a human decision, using recorded drift evidence.
+
+    Nothing calls this automatically. Drift opens an incident; a person decides.
+    The decision needs a stated reason and at least ``min_observations`` degrading
+    observations inside the lookback window, unless an administrator forces it —
+    and the forced flag is stored in the evidence so the exception is visible.
+    """
+
+    moment = now or datetime.now(UTC)
+    champion = current_champion(session, division, symbol)
+    if champion is None:
+        raise DemotionRefused(f"no champion to demote for {division}/{symbol}")
+    if len(reason.strip()) < MIN_DEMOTION_REASON:
+        raise DemotionRefused(
+            f"a demotion needs a reason of at least {MIN_DEMOTION_REASON} characters; got {len(reason.strip())}"
+        )
+
+    since = moment - timedelta(days=lookback_days)
+    observations = list(
+        session.scalars(
+            select(DriftObservation)
+            .where(
+                DriftObservation.division == division,
+                DriftObservation.symbol == symbol,
+                DriftObservation.strategy_key == champion.strategy_key,
+                DriftObservation.created_at >= since,
+            )
+            .order_by(DriftObservation.id.desc())
+        )
+    )
+    degrading = [row for row in observations if row.verdict == DriftVerdict.DEGRADING.value]
+    if len(degrading) < min_observations and not force:
+        raise DemotionRefused(
+            f"{len(degrading)} degrading observation(s) in the last {lookback_days} days; "
+            f"{min_observations} are required before a demotion (an administrator may force it)"
+        )
+
+    champion.status = "demoted"
+    champion.superseded_at = moment
+    session.commit()
+    session.refresh(champion)
+    event = _record_event(
+        session,
+        champion,
+        action="demoted",
+        actor=actor,
+        reason=reason.strip(),
+        evidence={
+            "forced": force,
+            "lookback_days": lookback_days,
+            "required_observations": min_observations,
+            "degrading_observations": len(degrading),
+            "observations": [
+                {
+                    "id": row.id,
+                    "verdict": row.verdict,
+                    "baseline": row.baseline,
+                    "observed": row.observed,
+                    "delta": row.delta,
+                    "threshold": row.threshold,
+                    "created_at": row.created_at.isoformat(),
+                }
+                for row in observations[:10]
+            ],
+            "evaluation_id": champion.evaluation_id,
+        },
+        now=moment,
+    )
+    return {
+        "demoted": True,
+        "champion_id": champion.id,
+        "event_id": event.id,
+        "strategy_key": champion.strategy_key,
+        "status": champion.status,
+        "degrading_observations": len(degrading),
+        "forced": force,
+        "live_eligible": False,
+        "note": "the evaluation history is preserved; the strategy must pass every gate again to be promoted",
     }

@@ -373,6 +373,7 @@ class HandlerTests(unittest.TestCase):
                 "intelligence.director",
                 "intelligence.drift",
                 "ops.health",
+                "ops.provider_check",
                 "ops.report",
                 "research.lab",
                 "research.quantum_scaling",

@@ -28,6 +28,9 @@
 | Operations panel | Vitest + Testing Library | `frontend/src/OperationsPanel.test.tsx` | yes |
 | Worker drains a job inside the stack | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
 | Research evidence in Mother Brain | `unittest` | `backend/tests/test_mother_brain_research.py` | yes |
+| Provider connectivity, honest failures, champion history and retention | `unittest` + a local WebSocket server | `backend/tests/test_evidence_integrity.py` | yes |
+| Deriv probe endpoint records real state | `unittest` + `TestClient` | `backend/tests/test_api_system.py::ProbeTruthTests` | yes |
+| Champion demotion permissions and evidence | `unittest` + `TestClient` | `backend/tests/test_api_intelligence.py::ChampionGovernanceApiTests` | yes |
 | Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
 | Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
 | Frontend unit | Vitest + jsdom | `frontend/src/api.test.ts` | yes |
@@ -70,6 +73,25 @@
 - No look-ahead is proven by perturbing the future.
 - A checkpointed run resumes to the same digest as an uninterrupted run.
 - Costs reduce equity; an unbounded window is refused.
+
+### Evidence integrity (Phase 5 follow-up)
+
+- A recorded provider disconnection replaces per-symbol backfill intents with one
+  `provider.connectivity` task; a dispatch enqueues `ops.provider_check` and no
+  backfill.
+- A failed backfill stores the provider's own error text, opens exactly one
+  critical incident, and marks the research task `blocked`. A division with no
+  provider is never blamed on one.
+- `ops.provider_check` against an unreachable endpoint records `disconnected` and
+  leaves the incident open; against a local WebSocket server that answers
+  `active_symbols` it records `connected` and resolves the incident with
+  `resolved_by = ops.provider_check`.
+- Retention keeps `failed` and `dead_letter` runs and any run with an error,
+  deletes only successful old runs, and audits the deletion.
+- Promotion, replacement, reinstatement and demotion each write a
+  `strategy_champion_events` row; a demotion needs a written reason and at least
+  two degrading observations inside the window; a re-promotion reuses the scope
+  row instead of violating the unique constraint.
 
 ### Risk scenarios and security checks
 

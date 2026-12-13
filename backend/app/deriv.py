@@ -6,12 +6,30 @@ from typing import Any
 
 import websockets
 from websockets.asyncio.client import ClientConnection
+from websockets.exceptions import InvalidStatus
 
 from app.config import settings
 
 
 class DerivAPIError(Exception):
     pass
+
+
+def _handshake_failure(exc: InvalidStatus) -> str:
+    """Name the edge response instead of guessing at network or credentials.
+
+    A 5xx from the WebSocket host is a provider-side failure: the TCP and TLS
+    layers succeeded, so telling the operator to check their network or app id
+    would send them in the wrong direction.
+    """
+
+    response = exc.response
+    ray = response.headers.get("cf-ray", "absent")
+    return (
+        f"Deriv rejected the WebSocket handshake with HTTP {response.status_code} "
+        f"(cloudflare cf-ray {ray}). The TCP and TLS layers succeeded, so this is a "
+        "provider or edge failure, not a network or app id problem."
+    )
 
 
 class DerivConnection:
@@ -23,8 +41,13 @@ class DerivConnection:
         uri = f"{settings.deriv_ws_url}?app_id={settings.deriv_app_id}"
         try:
             self._socket = await websockets.connect(uri, open_timeout=10, close_timeout=5)
+        except InvalidStatus as exc:
+            raise DerivAPIError(_handshake_failure(exc)) from exc
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
-            raise DerivAPIError("Could not connect to Deriv. Check network access and the app ID.") from exc
+            raise DerivAPIError(
+                f"Could not reach {settings.deriv_ws_url}: {type(exc).__name__}: {exc}. "
+                "This is a network or DNS failure before the provider answered."
+            ) from exc
         return self
 
     async def __aexit__(self, *_: object) -> None:
@@ -80,4 +103,7 @@ async def authorized_connection(token: str) -> AsyncIterator[tuple[DerivConnecti
     except DerivAPIError:
         raise
     except (OSError, TimeoutError, websockets.WebSocketException, json.JSONDecodeError) as exc:
-        raise DerivAPIError("Could not connect to Deriv. Check the app ID and try again.") from exc
+        raise DerivAPIError(
+            f"Deriv session failed: {type(exc).__name__}: {exc}. "
+            "The handshake succeeded earlier, so check the account token and the app id."
+        ) from exc
