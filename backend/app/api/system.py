@@ -331,7 +331,7 @@ def system_health(db: DbSession) -> HealthOut:
     return HealthOut(
         status=_overall(components),
         version="0.2.0",
-        phase="phase-5-autonomous-operations",
+        phase="phase-4-quantitative-trading",
         environment=settings.environment,
         schema_revision=current_revision(),
         checked_at=datetime.now(UTC),
@@ -350,7 +350,7 @@ def divisions(_: SystemReader, db: DbSession) -> dict[str, object]:
 @router.get("/architecture", response_model=ArchitectureOut)
 def architecture(_: SystemReader) -> ArchitectureOut:
     return ArchitectureOut(
-        phase="phase-5-autonomous-operations",
+        phase="phase-4-quantitative-trading",
         pipeline=[stage.value for stage in PipelineStage],
         decision_commands=[command.value for command in DecisionCommand],
         risk_scopes=[scope.value for scope in RiskScope],

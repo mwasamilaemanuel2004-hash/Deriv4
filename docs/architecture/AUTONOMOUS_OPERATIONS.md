@@ -1,10 +1,14 @@
 # Autonomous background intelligence
 
-Phase 5 turns the validation platform into a worker that keeps working when
+Phase 4D turns the validation platform into a worker that keeps working when
 nobody is watching: it collects data, decides what research is missing, evaluates
 strategies against the evidence gates from Phase 4, watches its champions for
 drift, records incidents, and holds every order behind a gate that is closed by
 default.
+
+This component was filed under "Phase 5" in an earlier revision. Under the
+owner-agreed numbering it is Phase 4 operational infrastructure; Phase 5 is the
+autonomous intelligence programme and is not implemented.
 
 This document describes what exists, what was measured, and what does not exist
 yet. Nothing in it claims a capability that a test does not exercise.
@@ -136,4 +140,4 @@ stops behaving as it did when it was promoted. That is model selection and
 monitoring, not machine learning: no weights are fitted, no gradient is taken, no
 new strategy is synthesised. Anything stronger would need a training pipeline,
 a model registry and a much larger evidence base than the platform currently has,
-so it stays out of Phase 5 rather than being faked.
+so it stays out of Phase 4D rather than being faked.

@@ -66,6 +66,7 @@ code against local servers, so the suite stays offline and deterministic.
   filled.
 - `4xx` other than `429` is not retried; `5xx` is retried a bounded number of
   times; a timeout is reported as retryable; a non-JSON body is an error.
+- A non-http(s) `base_url` is refused before any request is made.
 - The candle window is clamped to the provider clock and paged past the 300-row
   limit, and the assembled window has no gaps.
 - A healthy probe reports product counts, clock offset and `authenticated=false`;
@@ -160,7 +161,7 @@ probe writes exactly one observation row even when it fails.
 - Division readiness reports `no_adapter` for the six divisions without an
   adapter, and never reports a fabricated connection.
 
-## What the Phase 5 tests prove
+## What the Phase 4D tests prove
 
 ### Worker priority, leases and retention
 

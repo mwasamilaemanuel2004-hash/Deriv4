@@ -1,4 +1,5 @@
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -518,3 +519,53 @@ class LookaheadTests(unittest.TestCase):
         self.assertEqual(int(np.argmax(np.isfinite(result.plus_di))), 14)
         self.assertEqual(int(np.argmax(np.isfinite(result.minus_di))), 14)
         self.assertEqual(int(np.argmax(np.isfinite(result.adx))), 27)
+
+
+class LookaheadMetaTests(unittest.TestCase):
+    """The look-ahead check must fail when an indicator actually peeks.
+
+    Without this, a later edit could weaken ``LookaheadTests`` to the point where
+    it passes for every implementation and nobody would notice.
+    """
+
+    def _run_lookahead_check(self) -> unittest.TestResult:
+        case = LookaheadTests("test_no_indicator_revises_an_earlier_bar")
+        result = unittest.TestResult()
+        case.run(result)
+        return result
+
+    def _assert_caught(self, replacement) -> None:
+        with mock.patch.object(indicators, "sma", replacement):
+            result = self._run_lookahead_check()
+        self.assertTrue(
+            result.failures or result.errors,
+            "the look-ahead check passed against an implementation that peeks ahead",
+        )
+
+    def test_centred_window_is_caught(self) -> None:
+        def centred(values, window):
+            values = np.asarray(values, float)
+            out = np.full(values.size, np.nan)
+            half = window // 2
+            for index in range(values.size):
+                low = index - half
+                if low >= 0 and low + window <= values.size:
+                    out[index] = values[low : low + window].mean()
+            return out
+
+        self._assert_caught(centred)
+
+    def test_one_bar_shift_is_caught(self) -> None:
+        def shifted(values, window):
+            values = np.asarray(values, float)
+            out = np.full(values.size, np.nan)
+            for index in range(values.size):
+                if index + 1 + window <= values.size:
+                    out[index] = values[index + 1 : index + 1 + window].mean()
+            return out
+
+        self._assert_caught(shifted)
+
+    def test_the_real_sma_passes_the_same_check(self) -> None:
+        result = self._run_lookahead_check()
+        self.assertFalse(result.failures or result.errors, "the real SMA failed the look-ahead check")

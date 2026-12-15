@@ -1,14 +1,30 @@
-# Phase 2 to Phase 5 Roadmap
+# Phase 2 to Phase 6 Roadmap
 
 Each phase must ship without reworking the contracts it inherits. A phase is
 complete only when its exit criteria are met and its tests pass in CI.
 
+## Phase numbering (owner-agreed)
+
+| Phase | Name | State |
+| --- | --- | --- |
+| 1 | Foundation and core infrastructure | delivered (`60904a4`) |
+| 2 | Market intelligence and data | partially delivered: Coinbase public market data for crypto; five divisions still have no adapter |
+| 3 | AI brain, agents and strategy | delivered as the research and validation layer (`ba0d2d8` … `c87ef356`) |
+| 4 | Quantitative trading and execution | research and validation delivered; execution gateway and institutional validation open (B3, B4) |
+| 5 | Autonomous intelligence and evolution | **not started** — 5A personal buddy, 5B autonomous research and builders, 5C adaptive multi-agent operations |
+| 6 | Advanced security, cyber defence and data protection | **not started** — separate phase; the security work below is Phase 1/4 hardening, not Phase 6 |
+
+The earlier revision of this file called the operational substrate "Phase 5".
+That was a numbering error: the worker, queue, governance, incidents,
+authorizations and execution modes are Phase 4 operational components. They are
+relabelled below as **Phase 4D**, and Phase 5 now means only the autonomous
+intelligence programme, none of which is implemented.
+
 Status: **Phase 1 delivered**, **Phase 3 delivered** (quantum research layer),
-**Phase 4 delivered** (research, validation and controlled operationalization),
-**Phase 5 delivered** (background intelligence, governance and execution modes —
-see `docs/architecture/AUTONOMOUS_OPERATIONS.md`). Phase 2 (a second real
+**Phase 4 partly delivered** (research, validation and controlled
+operationalization; the execution gateway is absent). Phase 2 (a second real
 division and the execution gateway) remains open and is the prerequisite for any
-live path.
+live path. Phase 5 and Phase 6 have not started.
 
 ## Phase 2 — First real division and the execution gateway
 
@@ -203,7 +219,7 @@ Next: a recorded multi-symbol crypto run (unlocks `macro.cross_asset`) and a
 footprint run on stored trades (unlocks `microstructure.footprint`). Both need a
 dataset hash in the evidence, not a new adapter.
 
-## Phase 5 — Live deployment and scale
+## Phase 4D — Operational hardening (relabelled from "Phase 5")
 
 Goal: production readiness for multiple divisions and real capital.
 
@@ -228,7 +244,8 @@ Work:
     Risk Center, Execution, Research Lab, Intelligence Journal, System
     Operations, Security).
 
-Phase 5 delivered (recorded here so later phases inherit the contracts):
+Phase 4D delivered (recorded here so later phases inherit the contracts; these
+are operational components of Phase 4, not Phase 5 autonomous intelligence):
 
 - Background worker with priority, leases and retention
 - Research director that queues only justified work
@@ -247,6 +264,35 @@ Exit criteria:
 - A restore drill meets the documented RTO.
 - Security review closes every high finding in `THREAT_MODEL.md`.
 - No automation can place a live order.
+
+## Phase 5 — Autonomous intelligence and evolution (planned, not started)
+
+Nothing in this section is implemented. It is recorded so that Phase 4 work is
+not mistaken for Phase 5 delivery.
+
+- **5A — Personal buddy and unified agent intelligence.** One conversational
+  agent that reads the user's own verified state (accounts, positions,
+  research, incidents) and explains it; no autonomous order placement.
+- **5B — Autonomous research, opportunity discovery and builders.** The research
+  director proposes hypotheses and builds datasets and strategies from verified
+  inputs, under the existing proof gate and the multiple-testing controls.
+- **5C — Adaptive multi-agent operations and evolution.** Specialised agents
+  coordinate market intelligence, risk and execution readiness, and the platform
+  adapts its own parameters within Hard Risk limits.
+
+Entry conditions: B3 and B4 closed with recorded evidence, at least two
+divisions with verified market data, and the Phase 4 exit criteria met.
+
+## Phase 6 — Advanced security, cyber defence and data protection (planned)
+
+Phase 6 is a separate main phase, not part of Phase 4 or Phase 5. It covers
+threat detection and response, key management and rotation, supply-chain
+attestation, penetration testing, red-team exercises and data-protection
+controls beyond the Phase 1 baseline.
+
+Security foundations are strengthened now, inside the phase that needs them
+(hashing, RBAC, encrypted credentials, audit trails, rate limiting, dependency
+audits). That work does not count as Phase 6 delivery.
 
 ## Standing rules for every phase
 

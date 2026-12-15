@@ -160,7 +160,7 @@ disabled.
 - Validation says nothing about profitability. A strategy that replays
   deterministically can still lose money.
 
-## Champion decisions and drift (Phase 5 follow-up)
+## Champion decisions and drift (Phase 4D follow-up)
 
 Drift detection and demotion are deliberately split between a machine and a
 person:

@@ -195,7 +195,7 @@ Either add the tools to a worker image variant or accept `partial` here.
 
 Claims are serialized by a conditional update and each claim takes a lease, so a
 second worker is safe, but the loop processes one job at a time: a long replay
-still delays a security check behind it. Priority ordering now exists (Phase 5),
+still delays a security check behind it. Priority ordering now exists (Phase 4D),
 so a health check or a data gap is claimed first, but it cannot pre-empt a run in
 flight. Needed: per-kind concurrency limits and a worker pool once the job mix
 justifies it.

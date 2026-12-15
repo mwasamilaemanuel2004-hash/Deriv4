@@ -111,7 +111,7 @@ silently dropped.
 | --- | --- | --- |
 | `docs/architecture/BLOCKER_REGISTER.md` | both sides add sections | PR #3's B10/B10a kept, PR #4's B1 re-verification kept, B2 rewritten once (see §6) |
 | `docs/roadmap/PHASE_2_TO_5.md` | both add a Phase 4B block | both blocks kept, Phase 4B before Phase 4B-2 |
-| `docs/testing/TEST_STRATEGY.md` | both add rows and sections | quant rows, Coinbase row and Coinbase section kept; the `base_url` bullet taken from PR #4 |
+| `docs/testing/TEST_STRATEGY.md` | both add rows and sections | quant rows, Coinbase row and Coinbase section kept; the `base_url` bullet was dropped by the first consolidation pass and restored in the hardening pass (F1) |
 | `docs/quant/INTEGRATION_PLAN.md` | exists only on PR #3 | kept (PR #4's deletion was an artefact of branching from PR #2) |
 
 ## 5. What PR #4 contributed that PR #3 did not have
@@ -119,7 +119,9 @@ silently dropped.
 1. `backend/scripts/deriv_probe_evidence.py` and its 2026-12-15 probe record.
 2. The B1 re-verification bullet with the raw-upgrade timeout finding.
 3. The B2 status change from OPEN to PARTIAL.
-4. One missing test-strategy bullet (`base_url` scheme refusal).
+4. The `base_url` scheme-refusal bullet. It was dropped when the two copies of
+   `TEST_STRATEGY.md` were merged and restored in the hardening pass (F1); the
+   behaviour itself was never missing from the code or the tests.
 5. The verification date (2026-12-15) and the closing caveat "Phase 4 is still
    **not** institutionally validated … B3 stays open" in the Phase 4B-2 roadmap
    section. PR #3's copy of that section had dropped both; the merge-readiness

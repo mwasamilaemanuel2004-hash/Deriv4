@@ -69,6 +69,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   recorded as `passed` on a real dataset, with the run id cited.
 - Responsible component: `app/validation/` and the proof gate in
   `app/research/`; the data blocker is B1/B2.
+- Required work: close B1 or B2 for at least one real dataset, then run one
+  replay and one champion evaluation on that dataset through the existing proof
+  gate. No new code is required for the replay; the gateway work in B4 is only
+  needed for the execution-dependent scenarios.
 - Closure test: `GET /api/validation/runs/{id}` shows a `replay` run with
   `status=passed` whose dataset hash resolves to a stored `DatasetVersion`.
 
@@ -177,6 +181,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   entry moves without that record.
 - Responsible component: `app/quant/` for the models, `app/data/datasets.py`
   for the provenance, `app/quant/registry.py` for the status.
+- Closure test: a `ModelVersion` or backtest row whose `dataset_hash` equals
+  `842a6422…b2cdb`, produced by `scripts/coinbase_evidence.py` or the research
+  pipeline, with no hand-edited database row; the registry entry then moves from
+  `data_required` to `implemented` in the same change.
 
 ## How to update this register
 

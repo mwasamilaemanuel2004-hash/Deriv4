@@ -78,7 +78,7 @@ class MigrationTests(unittest.TestCase):
 
         self.assertEqual(revision, "0007")
 
-    def test_phase5_tables_exist(self) -> None:
+    def test_operational_tables_exist(self) -> None:
         migrated = support.database_tables()
         for table in (
             "research_tasks",
@@ -100,7 +100,7 @@ class MigrationTests(unittest.TestCase):
         support.alembic("upgrade", "head")
         self.assertIn("strategy_champion_events", support.database_tables())
 
-    def test_phase5_downgrade_is_reversible(self) -> None:
+    def test_operational_downgrade_is_reversible(self) -> None:
         support.alembic("downgrade", "0005")
         tables = support.database_tables()
         self.assertNotIn("research_tasks", tables)
