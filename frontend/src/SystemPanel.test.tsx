@@ -26,7 +26,12 @@ const integrations = [
     divisions: ["deriv"],
     docs_url: "https://developers.deriv.com/",
     credential_requirements: ["API token"],
-    capabilities: { connection: "implemented" as const, market_data: "implemented" as const },
+    // Real deriv shape: detailed keys, no summary keys.
+    capabilities: {
+      websocket_connection: "implemented" as const,
+      tick_history: "implemented" as const,
+      contract_execution: "tested" as const,
+    },
     probe_supported: true,
     notes: "existing integration",
   },
@@ -40,6 +45,29 @@ const integrations = [
     capabilities: { connection: "unavailable" as const, market_data: "unavailable" as const },
     probe_supported: false,
     notes: "adapter not implemented",
+  },
+  {
+    provider: "coinbase",
+    display_name: "Coinbase",
+    kind: "market_data",
+    divisions: ["crypto"],
+    docs_url: "",
+    credential_requirements: [],
+    // Real coinbase shape: a summary connection plus detailed market-data keys.
+    capabilities: { connection: "tested" as const, public_market_data: "implemented" as const },
+    probe_supported: true,
+    notes: "public market data only",
+  },
+  {
+    provider: "ultron_mcp",
+    display_name: "51Ultron MCP",
+    kind: "automation",
+    divisions: [],
+    docs_url: "",
+    credential_requirements: ["ULTRON_MCP_TOKEN"],
+    capabilities: { job_scheduling: "unverified" as const },
+    probe_supported: false,
+    notes: "automation endpoint, not a market connection",
   },
 ];
 
@@ -119,6 +147,11 @@ describe("SystemPanel", () => {
     expect(screen.getByText("Mother Brain advisory only")).toBeInTheDocument();
     expect(screen.getByText("Agents never trade live")).toBeInTheDocument();
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+    // A real adapter's detailed keys must resolve, not render as blank cells.
+    expect(screen.getAllByText("Implemented").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("Tested").length).toBeGreaterThanOrEqual(1);
+    // A provider with no connection-style capability says so instead of going blank.
+    expect(screen.getAllByText("Not declared").length).toBeGreaterThanOrEqual(1);
     // A registered execution adapter is not a verified order path.
     expect(screen.getByText("adapter present")).toBeInTheDocument();
     expect(screen.getByText("no adapter")).toBeInTheDocument();

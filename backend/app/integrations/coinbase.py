@@ -640,6 +640,7 @@ class CoinbaseAdapter(IntegrationAdapter):
             docs_url="https://docs.cdp.coinbase.com/exchange/",
             credential_requirements=(),
             capabilities={
+                "connection": CapabilityState.TESTED,
                 "public_market_data": CapabilityState.IMPLEMENTED,
                 "market_discovery": CapabilityState.IMPLEMENTED,
                 "rest_candles": CapabilityState.IMPLEMENTED,
