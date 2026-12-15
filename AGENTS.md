@@ -192,6 +192,18 @@ docker compose build && docker compose up -d
   best candidate as a strategy.
 - A capability is `implemented` only when the entry names a module and a test that
   asserts numbers. Adding a function without a test is not a capability.
+- Every indicator is in `LookaheadTests`, which recomputes all of them after a
+  violent last bar and asserts that no earlier value moved. Keep a new indicator
+  in that table, or it has no no-lookahead guarantee.
+- ADX follows Wilder's convention: true range starts at the first bar that has a
+  previous close, so `+DI`/`-DI` first appear at bar `window` and `ADX` at
+  `2*window - 1`. `test_adx_starts_at_the_conventional_bar` pins it. A
+  reference implementation that seeds differently will disagree; check the seed
+  before calling the library wrong.
+- `SystemPanel` says "adapter present" for a registered execution adapter, never
+  "Available": an adapter is not a verified order path. Keep that wording.
+- `docs/architecture/PR5_MERGE_READINESS_AUDIT.md` is the merge-readiness record.
+  Do not restate a test count in prose; record it there with its commit.
 
 ## Environment
 
