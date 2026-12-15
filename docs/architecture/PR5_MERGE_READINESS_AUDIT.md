@@ -6,7 +6,9 @@ what remains open. It is evidence, not an approval: no merge, close, retarget or
 approval was performed by the audit.
 
 - Audited commit: `b90d7e3` (on top of `7d0caff`, `1856c69`, `78e74ea`,
-  `2a99e8d`, `36d17b5` over the PR #2 head `dcd1f34`).
+  `2a99e8d`, `36d17b5` over the PR #2 head `dcd1f34`). Later commits on the
+  branch are documentation only, and this command proves it:
+  `git diff b90d7e3 HEAD -- ':!docs' ':!AGENTS.md'` must be empty.
 - Date: 2026-12-15.
 - Verdict: **READY FOR OWNER REVIEW** on the ten gates below, with the open
   blockers listed in §7 unchanged. "Ready for review" is not "Phase 4 complete".
