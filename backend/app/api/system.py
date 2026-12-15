@@ -273,12 +273,20 @@ def _integration_checks() -> list[ComponentHealth]:
         if adapter is None:  # pragma: no cover - defensive
             continue
         descriptor = adapter.descriptor()
-        if provider == "deriv":
+        implemented = sorted(
+            name for name, state in descriptor.capabilities.items() if state is CapabilityState.IMPLEMENTED
+        )
+        if implemented:
+            # "ok" here means the adapter exists and is callable; it is not a claim
+            # that the provider is reachable. Only a probe can say that.
             checks.append(
                 ComponentHealth(
-                    name="integration:deriv",
+                    name=f"integration:{provider}",
                     status="ok",
-                    detail="Deriv adapter implemented. Probe to verify live connectivity.",
+                    detail=(
+                        f"{descriptor.display_name} adapter implemented ({', '.join(implemented)}). "
+                        "Probe to verify live connectivity."
+                    ),
                 )
             )
         else:

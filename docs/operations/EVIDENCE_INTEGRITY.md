@@ -23,15 +23,17 @@ Status vocabulary, in order of strength:
 | --- | --- | --- | --- |
 | Deriv | Deriv WebSocket (`ws.derivws.com`) | **DISCONNECTED** | HTTP 520 from the Cloudflare edge on every probe, 2026-12-13. See `docs/integrations/DERIV_CONNECTIVITY.md`. |
 | Forex | Exness/MT5, OANDA, FXCM | **UNAVAILABLE** | Adapters are descriptors only; no credentials, no SDK, no session. |
-| Crypto | Binance, OKX, Bybit, Coinbase | **UNAVAILABLE** | Descriptors only; no keys configured, no client. |
+| Crypto | Coinbase (public), Binance, OKX, Bybit | **CONNECTED (public data only)** for Coinbase; **UNAVAILABLE** for the rest | Live probe and a 900-bar verified dataset, 2026-12-15: `docs/integrations/COINBASE.md`. No credential is used and no order path exists. |
 | Stocks | Interactive Brokers, DSE | **UNAVAILABLE** | Descriptors only. DSE has no public trading API. |
 | Commodities | none | **UNAVAILABLE** | No adapter registered. |
 | Indices | none | **UNAVAILABLE** | No adapter registered. |
 | Metals | none | **UNAVAILABLE** | No adapter registered. |
 
-Consequence: `datasets` and `dataset_versions` are empty in a fresh deployment,
-`market_behaviour_profiles` is empty, and no strategy evaluation can run. That is
-the honest state, not a bug to be papered over.
+Consequence: in a fresh deployment `datasets` and `dataset_versions` are empty
+until a backfill job runs; `market_behaviour_profiles` is empty; and only the
+crypto division has a reachable provider. A research job for any other division
+is recorded as `skipped` with the provider error, never filled with synthetic
+data. That is the honest state, not a bug to be papered over.
 
 ## What is recorded when a collection attempt fails
 

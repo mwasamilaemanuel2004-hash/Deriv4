@@ -141,6 +141,65 @@ risk scenarios, depend on components that do not exist yet. Phase 4D delivered
 the operational substrate (worker, queue, datasets, validation records, API and
 operations panel) that those items will use.
 
+### Phase 4B — quantitative research library
+
+Phase 4B added a numerical library (`app/quant`) and a capability registry, and
+deliberately did not add a second platform:
+
+- Implemented and numerically validated: SMA/EMA/WMA/HMA/VWMA, crossovers, ATR,
+  trend strength; historical/realised/EWMA volatility and GARCH(1,1) with
+  parameter recovery; GBM, Ornstein-Uhlenbeck and jump-diffusion simulation;
+  Black-Scholes with higher-order Greeks, implied volatility, binomial tree,
+  Crank-Nicolson PDE and Monte Carlo, each cross-checked against the closed form;
+  Kalman local level and Gaussian HMM; VaR, CVaR, drawdown, Kelly, min-variance,
+  max-Sharpe, risk parity and the efficient frontier; option payoff and strategy
+  analytics, max pain and put/call ratio; spread, imbalance, microprice, VWAP,
+  anchored VWAP, volume profile, order-flow imbalance, Amihud illiquidity and a
+  modelled slippage cost.
+- Registered, not built: Heston, GJR/EGARCH, Black-Litterman, American exercise,
+  copulas, classical ML, macro and factor models, trading journal and growth
+  planning. The registry reports them as `not_implemented` or `data_required`;
+  `docs/quant/CAPABILITY_REGISTRY.md` is generated from the code.
+- Coverage: 70 capabilities — 29 `implemented`, 13 `partial`, 6 `data_required`,
+  3 `research_only`, 16 `not_implemented`, 3 `unavailable`.
+- The registry test asserts that every `implemented` entry names a module and a
+  test file that exist, and that nothing marked `not_implemented` claims an
+  implementation. That test is what makes the coverage number trustworthy.
+- Read-only surface: `GET /api/quant/capabilities` and
+  `GET /api/quant/capabilities/{key}`, requiring `trade.read`. No endpoint
+  accepts a price series, so there is no unprovenanced data path.
+
+Phase 4B does not change the Phase 4 exit criteria: the research capabilities that
+need market data are still blocked by B1, and the execution-dependent items still
+need the gateway.
+
+### Phase 4B-2 — Coinbase public market data (delivered)
+
+The research library had no real input because Deriv is unreachable (B1). Phase
+4B-2 adds one provider that needs no credential:
+
+- `app/integrations/coinbase.py`: public REST client (clock, products, candles,
+  ticker, trades) with throttling, bounded retries and typed errors, plus a
+  ticker stream with reconnect and a staleness watchdog.
+- `app/markets/crypto_division.py`: the crypto division now registers market data
+  (`CoinbaseMarketDataAdapter`). It registers **no execution adapter**, so
+  `execution_available` is false for the division.
+- `app/research/datafeed.py`: `CoinbaseSeriesSource` produces a `CandleSeries`;
+  its close-only view feeds the existing research engine unchanged.
+- `app/data/datasets.py`: ingestion stores full OHLCV next to the closes and
+  hashes all six fields, so a version cannot hide a different high or low.
+- Verified live: 900 real `BTC-USD` 1m bars, zero gaps, `status=verified`,
+  hash `842a6422…`; the stored series replays through the proof gate, which
+  rejects the reference strategy. See `docs/integrations/COINBASE.md`.
+- Unchanged on purpose: registry statuses (no capability became `implemented`
+  without a recorded run), the Deriv integration, the database schema (no
+  migration: `dataset_versions.payload` already carries the bars) and live
+  trading, which stays disabled.
+
+Next: a recorded multi-symbol crypto run (unlocks `macro.cross_asset`) and a
+footprint run on stored trades (unlocks `microstructure.footprint`). Both need a
+dataset hash in the evidence, not a new adapter.
+
 ## Phase 5 — Live deployment and scale
 
 Goal: production readiness for multiple divisions and real capital.
