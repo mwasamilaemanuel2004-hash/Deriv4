@@ -49,6 +49,14 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   `unavailable` and their probes are refused with 409
   (`tests/test_integrations.py`).
 - Effect: six of the seven divisions still cannot collect data at all.
+- Research outcome, 2026-12-15 (no blocker closed by it): public instrument
+  endpoints for `okx` and `kraken` answered from a US egress IP and their tick,
+  step and minimum sizes are now recorded in `app/integrations/provider_facts.py`
+  and `docs/markets/PROVIDER_INTELLIGENCE.md`. `binance` and `bybit` refused the
+  same origin (restricted location / country block), which is an observation
+  about the probe origin, not about the owner's jurisdiction. None of this adds
+  an adapter: a specification is not a connection, and the four venues still
+  report `unavailable` from the registry.
 - Closing evidence required: one adapter per division with a probe that returns
   `connected` against the real provider and a recorded dataset version.
 - Measured candidates (2026-12-13, read-only, no credentials): Coinbase and OKX

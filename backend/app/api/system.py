@@ -27,6 +27,8 @@ from app.enums import (
 )
 from app.integrations import connectivity
 from app.integrations.contracts import ProbeNotSupported
+from app.integrations.provider_facts import PROVIDER_FACTS
+from app.integrations.provider_facts import summary as provider_fact_summary
 from app.integrations.registry import integration_registry
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.readiness import readiness_summary
@@ -372,6 +374,99 @@ def architecture(_: SystemReader) -> ArchitectureOut:
 @router.get("/integrations", response_model=list[IntegrationOut])
 def list_integrations(_: SystemReader) -> list[IntegrationOut]:
     return [IntegrationOut.model_validate(descriptor) for descriptor in integration_registry.describe()]
+
+
+class InstrumentFactOut(BaseModel):
+    symbol: str
+    status: str
+    tick_size: str | None
+    min_quantity: str | None
+    quantity_step: str | None
+    contract_multiplier: str | None
+    source_url: str
+    checked_at: str
+    note: str
+
+
+class FeeFactOut(BaseModel):
+    instrument_class: str
+    status: str
+    maker: str | None
+    taker: str | None
+    fixed: str | None
+    fixed_unit: str
+    source_url: str
+    checked_at: str
+    note: str
+
+
+class ProviderFactsOut(BaseModel):
+    provider: str
+    display_name: str
+    division: str
+    access_status: str
+    access_note: str
+    instruments: list[InstrumentFactOut]
+    fees: list[FeeFactOut]
+    limitations: list[str]
+
+
+class ProviderFactsEnvelope(BaseModel):
+    summary: dict[str, object]
+    providers: list[ProviderFactsOut]
+
+
+@router.get("/provider-facts", response_model=ProviderFactsEnvelope)
+def provider_facts(_: SystemReader) -> ProviderFactsEnvelope:
+    """Published contract specifications and fees, each with its source.
+
+    Read-only. A provider with no verified fact carries no instrument or fee entry,
+    so an empty list means "not verified", never "unavailable".
+    """
+
+    def decimals(value: object) -> str | None:
+        return None if value is None else str(value)
+
+    providers = [
+        ProviderFactsOut(
+            provider=entry.provider,
+            display_name=entry.display_name,
+            division=entry.division.value,
+            access_status=entry.access_status.value,
+            access_note=entry.access_note,
+            instruments=[
+                InstrumentFactOut(
+                    symbol=spec.symbol,
+                    status=spec.status.value,
+                    tick_size=decimals(spec.tick_size),
+                    min_quantity=decimals(spec.min_quantity),
+                    quantity_step=decimals(spec.quantity_step),
+                    contract_multiplier=decimals(spec.contract_multiplier),
+                    source_url=spec.source.url,
+                    checked_at=spec.source.checked_at.isoformat(),
+                    note=spec.note,
+                )
+                for spec in entry.instruments
+            ],
+            fees=[
+                FeeFactOut(
+                    instrument_class=fee.instrument_class,
+                    status=fee.status.value,
+                    maker=decimals(fee.maker),
+                    taker=decimals(fee.taker),
+                    fixed=decimals(fee.fixed),
+                    fixed_unit=fee.fixed_unit,
+                    source_url=fee.source.url,
+                    checked_at=fee.source.checked_at.isoformat(),
+                    note=fee.note,
+                )
+                for fee in entry.fees
+            ],
+            limitations=list(entry.limitations),
+        )
+        for entry in PROVIDER_FACTS
+    ]
+    return ProviderFactsEnvelope(summary=provider_fact_summary(), providers=providers)
 
 
 @router.post("/integrations/{provider}/probe", response_model=IntegrationHealthOut)

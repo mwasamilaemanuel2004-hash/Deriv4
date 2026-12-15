@@ -291,3 +291,14 @@ After a demotion the next director cycle proposes an evaluation, because
 `current_champion()` returns `None`. Nothing enqueues one immediately, so the
 scope can sit without a champion until the next cycle. Needed: enqueue the
 evaluation as part of the demotion transaction, or accept the delay explicitly.
+
+## Provider intelligence and market arithmetic (2026-12-15)
+
+| Debt | Impact | Trigger to pay it |
+| --- | --- | --- |
+| Fee schedules for Binance, OKX, Bybit, Coinbase, Exness, IC Markets, Pepperstone and Alpaca are `UNVERIFIED` | a cost model cannot be built from a single venue | first strategy that needs a second venue |
+| No spread, slippage or latency measurement exists for any provider | arbitrage and market-making cannot be assessed | first sandbox execution path (B4) |
+| `app/markets/sizing.py` is not wired to any execution path | sizing is proven but unused in production | B4 gateway, and only behind Hard Risk |
+| Provider facts are a static catalogue, refreshed by hand | a stale fact looks like a current one | a scheduled refresh job with a staleness alert |
+| `binance` and `bybit` access was only probed from a US origin | the owner's jurisdiction is untested | a probe from the deployment's real network path |
+| Deriv contract specifications (durations, barriers, payouts) are not captured | Deriv sizing uses a stake model only | B1 closure |

@@ -122,6 +122,24 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(providers["binance"]["capabilities"]["connection"], "unavailable")
         self.assertEqual(providers["ultron_mcp"]["capabilities"]["job_execution"], "unavailable")
 
+    def test_provider_facts_are_authenticated_and_sourced(self) -> None:
+        self.assertEqual(self.client.get("/api/system/provider-facts").status_code, 401)
+        token = str(self.register("facts@example.com")["access_token"])
+        response = self.client.get("/api/system/provider-facts", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        providers = {item["provider"]: item for item in body["providers"]}
+        self.assertEqual(providers["coinbase"]["instruments"][0]["tick_size"], "0.01")
+        self.assertEqual(providers["kraken"]["fees"][0]["taker"], "0.01")
+        self.assertEqual(providers["binance"]["access_status"], "restricted")
+        self.assertEqual(providers["binance"]["instruments"], [])
+        for provider in body["providers"]:
+            for spec in provider["instruments"]:
+                self.assertTrue(spec["source_url"].startswith("https://"))
+                self.assertTrue(spec["checked_at"])
+        self.assertEqual(body["summary"]["providers"], len(body["providers"]))
+
     def test_architecture_reports_seven_divisions(self) -> None:
         token = str(self.register("architecture@example.com")["access_token"])
         response = self.client.get("/api/system/architecture", headers=auth(token))
