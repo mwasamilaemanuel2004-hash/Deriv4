@@ -41,6 +41,15 @@
 | Dependency audit | `pip-audit` | `backend/requirements.txt` | yes |
 | Deployment | Docker Compose | `.github/workflows/ci.yml` `stack` job | yes |
 | Performance | `scripts/benchmark.py`, `scripts/quantum_benchmark.py` | manual | no |
+| Quant indicators (MA family, crossovers, ATR) | `unittest` | `backend/tests/test_quant_indicators.py` | yes |
+| Volatility estimators and GARCH(1,1) recovery | `unittest` | `backend/tests/test_quant_volatility.py` | yes |
+| Pricing models, Greeks and numerical convergence | `unittest` | `backend/tests/test_quant_stochastic.py` | yes |
+| Option payoffs, strategy analysis and Greeks | `unittest` | `backend/tests/test_quant_options.py` | yes |
+| Portfolio risk and allocation | `unittest` | `backend/tests/test_quant_portfolio.py` | yes |
+| Kalman filter and Gaussian HMM | `unittest` | `backend/tests/test_quant_regimes.py` | yes |
+| Microstructure and cost model | `unittest` | `backend/tests/test_quant_microstructure.py` | yes |
+| Capability registry honesty | `unittest` | `backend/tests/test_quant_registry.py` | yes |
+| Capability API and permissions | `unittest` + `TestClient` | `backend/tests/test_api_quant.py` | yes |
 
 ## What the Phase 4C/4D tests prove
 
@@ -168,6 +177,35 @@ probe writes exactly one observation row even when it fails.
   is recorded.
 - The APIs enforce `intelligence.read/operate`, `governance.read/operate` and
   `admin.users` for authorization grants.
+
+### Phase 4B numerical validation
+
+The quant tests are the only place in the repository where a model's numbers are
+checked against something external to the code:
+
+- Published Black-Scholes values for the standard 100/100/5%/20%/1y case, plus
+  put-call parity as an exact identity.
+- Cross-method convergence: the binomial tree and the Crank-Nicolson PDE must
+  approach the closed-form price as their grids refine, and Monte Carlo must agree
+  within its own reported interval.
+- Parameter recovery: GARCH(1,1) is fitted to a series simulated with known
+  parameters and must recover the persistence and unconditional volatility; the
+  Gaussian HMM must recover two simulated regimes with better than 75% state
+  accuracy.
+- Analytic agreement: two-asset minimum variance matches its closed-form
+  solution, and risk parity reproduces inverse-volatility weights for
+  uncorrelated assets.
+- Registry integrity: every `implemented` entry must name a module and a test file
+  that exist; every `not_implemented` entry must name no implementation at all.
+
+These tests do not prove that any model is profitable, and they do not touch live
+market data. `docs/quant/NUMERICAL_VALIDATION.md` records the reference values and
+the tolerances, including the cases where the first expectation written in the
+test was wrong and the mathematics was right (the ATM straddle delta, the
+interpolated VaR quantile).
+
+Full suite at this commit: **561 passed, 55 subtests passed**. Quant subset alone:
+**138 passed**.
 
 ## Test environment
 

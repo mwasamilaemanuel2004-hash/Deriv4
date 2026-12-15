@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.agent_team import estimate_win_probability, review_trade
 from app.api.governance import router as governance_router
 from app.api.intelligence import router as intelligence_router
+from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
 from app.api.system import router as system_router
@@ -93,6 +94,7 @@ app.include_router(research_router)
 app.include_router(validation_router)
 app.include_router(intelligence_router)
 app.include_router(governance_router)
+app.include_router(quant_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

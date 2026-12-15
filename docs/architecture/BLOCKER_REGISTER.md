@@ -102,6 +102,19 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Closing evidence required: B1 closed and a profiler run recorded with the
   dataset hash it consumed.
 
+## B10. Phase 4B research capabilities have no market input — OPEN (blocked by B1)
+
+- Evidence: `app/quant/registry.py` reports 6 capabilities as `data_required`
+  (footprint/order flow, option flow, VIX, volatility surface, factor models,
+  cross-asset correlation) and 3 as `unavailable` (dark pool, macro indicators,
+  live orders). `docs/quant/CAPABILITY_REGISTRY.md` lists them with the exact
+  data each one needs.
+- Effect: no model in `app/quant` has been fitted to a real instrument. The
+  numerical validation in `docs/quant/NUMERICAL_VALIDATION.md` is against
+  published values and simulated series only, and it says so.
+- Not a code defect: the mathematics is implemented and tested. Closing requires
+  B1 (or a second provider, B2) and a recorded fit with its dataset hash.
+
 ## How to update this register
 
 1. Cite a test name, an API response or a recorded run id. "Done" without

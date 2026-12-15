@@ -141,6 +141,38 @@ risk scenarios, depend on components that do not exist yet. Phase 4D delivered
 the operational substrate (worker, queue, datasets, validation records, API and
 operations panel) that those items will use.
 
+### Phase 4B — quantitative research library
+
+Phase 4B added a numerical library (`app/quant`) and a capability registry, and
+deliberately did not add a second platform:
+
+- Implemented and numerically validated: SMA/EMA/WMA/HMA/VWMA, crossovers, ATR,
+  trend strength; historical/realised/EWMA volatility and GARCH(1,1) with
+  parameter recovery; GBM, Ornstein-Uhlenbeck and jump-diffusion simulation;
+  Black-Scholes with higher-order Greeks, implied volatility, binomial tree,
+  Crank-Nicolson PDE and Monte Carlo, each cross-checked against the closed form;
+  Kalman local level and Gaussian HMM; VaR, CVaR, drawdown, Kelly, min-variance,
+  max-Sharpe, risk parity and the efficient frontier; option payoff and strategy
+  analytics, max pain and put/call ratio; spread, imbalance, microprice, VWAP,
+  anchored VWAP, volume profile, order-flow imbalance, Amihud illiquidity and a
+  modelled slippage cost.
+- Registered, not built: Heston, GJR/EGARCH, Black-Litterman, American exercise,
+  copulas, classical ML, macro and factor models, trading journal and growth
+  planning. The registry reports them as `not_implemented` or `data_required`;
+  `docs/quant/CAPABILITY_REGISTRY.md` is generated from the code.
+- Coverage: 70 capabilities — 29 `implemented`, 13 `partial`, 6 `data_required`,
+  3 `research_only`, 16 `not_implemented`, 3 `unavailable`.
+- The registry test asserts that every `implemented` entry names a module and a
+  test file that exist, and that nothing marked `not_implemented` claims an
+  implementation. That test is what makes the coverage number trustworthy.
+- Read-only surface: `GET /api/quant/capabilities` and
+  `GET /api/quant/capabilities/{key}`, requiring `trade.read`. No endpoint
+  accepts a price series, so there is no unprovenanced data path.
+
+Phase 4B does not change the Phase 4 exit criteria: the research capabilities that
+need market data are still blocked by B1, and the execution-dependent items still
+need the gateway.
+
 ## Phase 5 — Live deployment and scale
 
 Goal: production readiness for multiple divisions and real capital.

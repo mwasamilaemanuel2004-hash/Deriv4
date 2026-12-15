@@ -118,6 +118,12 @@ change.
 | `GET /api/research/labs`, `GET /api/research/jobs` | `research.read` |
 | `POST /api/research/labs/{name}/run` | `research.operate` |
 | `GET /api/research/risk/{symbol}` | `research.read` |
+| `GET /api/quant/capabilities`, `GET /api/quant/capabilities/{key}` | `trade.read` |
+
+The quant capability endpoints are read-only: they report the registry in
+`app/quant/registry.py` and nothing else. They accept no price series, because a
+compute endpoint without provenance would be a second, unaudited data path. See
+`docs/quant/CAPABILITY_REGISTRY.md` and `docs/quant/INTEGRATION_PLAN.md`.
 
 Backtests and profiles require a real series. When no adapter is configured the
 endpoint answers `409` with the adapter's reason and records nothing; it never
