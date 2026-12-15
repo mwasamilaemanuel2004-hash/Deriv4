@@ -486,6 +486,8 @@ class LookaheadTests(unittest.TestCase):
             "atr": lambda: [indicators.atr(high, low, close, 14)],
             "vwap": lambda: [indicators.vwap(high, low, close, volume, anchor=20)],
             "obv": lambda: [indicators.obv(close, volume)],
+            "crossover": lambda: [indicators.crossover(indicators.sma(close, 10), indicators.sma(close, 20))],
+            "trend_strength": lambda: [indicators.trend_strength(close, 20)],
         }
         return {name: call() for name, call in calls.items()}
 
