@@ -332,7 +332,7 @@ def reconcile(
 
 @router.get("/costs")
 def execution_costs(user: Reader, db: DbSession) -> dict[str, object]:
-    count, fee, commission, funding, slippage = db.execute(
+    row = db.execute(
         select(
             func.count(Execution.id),
             func.coalesce(func.sum(Execution.fee), 0),
@@ -343,6 +343,8 @@ def execution_costs(user: Reader, db: DbSession) -> dict[str, object]:
         .join(Order, Order.id == Execution.order_id)
         .where(Order.user_id == user.id)
     ).one()
+    count = int(row[0] or 0)
+    fee, commission, funding, slippage = row[1], row[2], row[3], row[4]
     if not count:
         return {
             "fills": 0,
@@ -353,7 +355,7 @@ def execution_costs(user: Reader, db: DbSession) -> dict[str, object]:
             ),
         }
     return {
-        "fills": int(count),
+        "fills": count,
         "status": "simulated" if _only_simulated(db, user.id) else "mixed",
         "fees": str(fee),
         "commission": str(commission),
