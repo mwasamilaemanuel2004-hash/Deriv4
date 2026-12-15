@@ -172,6 +172,10 @@ docker compose build && docker compose up -d
 - The Coinbase test suite runs against local HTTP and WebSocket servers
   (`tests/test_coinbase_adapter.py`). Keep it offline; a test that needs the
   public internet will flake in CI.
+- Deriv is still down (B1). Re-check it with
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/deriv_probe_evidence.py`,
+  which records DNS/TCP/TLS/HTTP and the adapter result in one JSON artifact.
+  Never close B1 on anything but `state: "connected"` plus a stored dataset.
 
 ## Environment
 
