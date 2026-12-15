@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0007")
+        self.assertEqual(revision, "0008")
 
     def test_operational_tables_exist(self) -> None:
         migrated = support.database_tables()
@@ -112,6 +112,20 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             columns = {column["name"] for column in inspect(connection).get_columns("automation_jobs")}
         self.assertIn("priority", columns)
+
+    def test_execution_gateway_migration_is_reversible(self) -> None:
+        support.alembic("downgrade", "0007")
+        tables = support.database_tables()
+        self.assertNotIn("order_events", tables)
+        self.assertNotIn("execution_reconciliations", tables)
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        self.assertNotIn("state", columns)
+        support.alembic("upgrade", "head")
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        self.assertIn("state", columns)
+        self.assertIn("order_events", support.database_tables())
 
     def test_downgrade_removes_only_platform_tables(self) -> None:
         support.alembic("downgrade", "0001")

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agent_team import estimate_win_probability, review_trade
+from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
 from app.api.intelligence import router as intelligence_router
 from app.api.quant import router as quant_router
@@ -95,6 +96,7 @@ app.include_router(validation_router)
 app.include_router(intelligence_router)
 app.include_router(governance_router)
 app.include_router(quant_router)
+app.include_router(execution_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

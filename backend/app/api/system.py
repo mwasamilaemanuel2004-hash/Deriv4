@@ -320,9 +320,16 @@ def execution_policy_snapshot() -> dict[str, object]:
         "min_trade_stake": str(settings.min_trade_stake),
         "min_crypto_trade_stake": str(settings.min_crypto_trade_stake),
         "mother_brain_routes_orders": False,
+        "order_gateway": "simulated_only",
+        "order_gateway_note": (
+            "Orders travel Hard Risk -> sizing -> builder -> router -> venue adapter. Only the "
+            "in-process simulator is registered, so no order can reach a broker, and the simulator "
+            "claims no capability beyond simulation."
+        ),
         "note": (
-            "Live orders require LIVE_TRADING_ENABLED=true and an explicit per-trade acknowledgement. "
-            "Mother Brain decisions are advisory; no execution gateway exists yet."
+            "Live orders require LIVE_TRADING_ENABLED=true, an unexpired authorization, a Risk Guardian "
+            "approval and a venue that has demonstrated order submission. None of the three is true "
+            "today. Mother Brain decisions remain advisory."
         ),
     }
 

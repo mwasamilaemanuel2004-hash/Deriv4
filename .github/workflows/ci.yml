@@ -161,18 +161,23 @@ jobs:
               '"/api/governance/emergency-stop"',
               '"/api/governance/mode"',
               '"/api/governance/authorizations"',
+              '"/api/execution/venues"',
+              '"/api/execution/orders"',
+              '"/api/execution/reconcile"',
           ):
               if route not in schema:
                   raise SystemExit(f"{route} is missing from the OpenAPI schema")
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0007":
+          if health["schema_revision"] != "0008":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")
           if health["execution"]["mother_brain_routes_orders"] is not False:
               raise SystemExit("Mother Brain must not route orders")
+          if health["execution"]["order_gateway"] != "simulated_only":
+              raise SystemExit("only the simulated order gateway may be registered")
           print("API health, routes and execution policy verified.")
           PY
 

@@ -70,3 +70,23 @@ changed it. "Preserved" means behaviour is unchanged for existing users.
 - The agent rules and thresholds.
 - The Docker service topology (three services, same ports).
 - All existing database tables and columns.
+
+## Execution gateway (new in Phase 4, B4)
+
+| Feature | Status |
+| --- | --- |
+| Order contract, instrument rules, capability claims | TESTED |
+| Order builder with 26 refusal codes, no silent repair | TESTED |
+| Order lifecycle state machine with append-only history | TESTED |
+| Execution router with per-venue refusal reasons | TESTED |
+| Execution gateway: submit, refresh, cancel, reconcile | TESTED (simulator) |
+| Deterministic in-process simulator (`simulation_only`) | TESTED |
+| Hard Risk inside the gateway: veto and notional cap | TESTED |
+| Idempotent submission and duplicate-order refusal | TESTED |
+| Fill capture, position update from fills | TESTED |
+| Reconciliation of fills and positions | TESTED |
+| Execution API with ownership isolation and role gating | TESTED |
+| Migration 0008 with downgrade | TESTED |
+| Real venue execution | UNAVAILABLE — no submission demonstrated |
+
+Details: `docs/architecture/B4_EXECUTION_GATEWAY.md`.

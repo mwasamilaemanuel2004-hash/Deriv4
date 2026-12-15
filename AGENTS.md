@@ -46,7 +46,8 @@ modes).
 - `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
-  `0006_autonomous_operations`, `0007_champion_history`). The current head is
+  `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`).
+  The current head is
   asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
   `.github/workflows/ci.yml`; bump all three when adding a migration.
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
@@ -221,6 +222,30 @@ docker compose build && docker compose up -d
   provider step and raises `RiskBudgetError` when the minimum order exceeds the
   budget. Never "fix" that by rounding up. It is not wired to execution, and
   wiring it before the gateway (B4) would create a second enforcement point.
+
+## Execution gateway (B4)
+
+- `app/execution/gateway.py` is the only path from an intent to a venue. Do not add
+  a second submission path; extend the gateway.
+- The gateway calls `RiskGuardian` itself and treats the result as final. It never
+  accepts a verdict from the caller. `approved_size` is a notional cap: reduce the
+  quantity and floor it to the venue step, or refuse. A venue minimum is never met
+  by rounding up.
+- `app/execution/lifecycle.py` owns the legal edges. A timeout becomes `unknown`,
+  never `failed`; only reconciliation, which asked the venue, may resolve it.
+  `filled` is unreachable from a state that knows nothing about fills.
+- Capability claims are evidence, not intentions. `simulation_only` for the
+  in-process simulator, `verified_sandbox_submission` for a provider sandbox,
+  `verified_order_submission` for live. A provider without the claim for the
+  requested mode must fail with `no_eligible_venue` and a per-provider reason.
+- `orders.idempotency_key` is unique and a replay must return the stored order.
+  Never "retry" a submission by clearing the key.
+- Fills come from the venue. Never write an `Execution` row from an intent, and
+  never label a fill `venue_reported` unless the venue reported it.
+- `order_events` is append-only. The history is the evidence a state was reached.
+- Gateway tests use `tests/test_execution_gateway.py` patterns: a fresh database,
+  `default_simulated_venue(now=...)`, and an explicit paper authorization. Paper
+  orders need an authorization row; that is by design.
 - `SystemPanel`'s integration table resolves the detailed capability keys
   (`websocket_connection`, `public_market_data`, `tick_history`) because only the
   placeholder descriptors publish `connection`/`market_data`. A component test

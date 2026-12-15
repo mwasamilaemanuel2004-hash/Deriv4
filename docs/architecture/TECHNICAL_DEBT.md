@@ -302,3 +302,46 @@ evaluation as part of the demotion transaction, or accept the delay explicitly.
 | Provider facts are a static catalogue, refreshed by hand | a stale fact looks like a current one | a scheduled refresh job with a staleness alert |
 | `binance` and `bybit` access was only probed from a US origin | the owner's jurisdiction is untested | a probe from the deployment's real network path |
 | Deriv contract specifications (durations, barriers, payouts) are not captured | Deriv sizing uses a stake model only | B1 closure |
+
+## Execution gateway (B4, 2026-12-15)
+
+### 35. No real execution adapter
+
+The gateway is complete but its only adapter is the in-process simulator. Deriv,
+Coinbase and every other provider claim no submission capability, so `sandbox` and
+`live` orders fail with `no_eligible_venue`. Closing this needs a sandbox order
+accepted by the provider and the evidence recorded, not more code.
+
+### 36. Working orders only move when something asks
+
+There is no scheduler for `refresh` or `reconcile`. A working order stays in its
+stored state until an operator or a future worker polls it. A venue-side fill can
+therefore be invisible for as long as nothing polls.
+
+### 37. No balance ledger, so no balance reconciliation
+
+Fills update positions, but there is no internal cash ledger. Reconciliation
+compares fills and positions only. A balance comparison would need a ledger whose
+source of truth is the venue, and inventing one now would create a second number
+that disagrees with the broker.
+
+### 38. Risk inputs can be caller-supplied
+
+When an account has no `portfolio_snapshots` row, the API accepts `equity`,
+`drawdown_pct` and exposure from the request and labels them `caller_supplied`.
+That keeps paper testing usable but means the risk verdict is only as good as the
+caller's numbers. Populating snapshots from a verified account balance removes the
+gap.
+
+### 39. No amend or replace, and bracket legs are not tracked separately
+
+`cancel` exists; changing a price means cancelling and resubmitting. A bracket
+order is stored as one parent with two prices, and its legs are not separate
+orders, so a venue that reports leg-level fills would need mapping work.
+
+### 40. The simulator keeps state in memory
+
+Restarting the process forgets every simulated order. Reconciliation against the
+simulator after a restart reports `unknown_order` for old orders. That is honest
+for a simulator but means the simulator cannot be used as a long-lived demo venue
+without persistence.

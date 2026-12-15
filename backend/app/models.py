@@ -428,6 +428,28 @@ class Order(Base):
     idempotency_key: Mapped[str] = mapped_column(String(96))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    # Execution gateway fields. Nullable so orders written by earlier releases
+    # stay readable; every order created through the gateway sets them.
+    division: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    strategy_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    execution_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    stop_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    take_profit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    time_in_force: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    risk_approval_ref: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    risk_verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    provider_order_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    notional: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    reference_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    venue_capability: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Execution(Base):
@@ -443,6 +465,46 @@ class Execution(Base):
     status: Mapped[str] = mapped_column(String(20), default="submitted")
     raw: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    commission: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    funding: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    slippage_bps: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    liquidity_role: Mapped[str] = mapped_column(String(16), default="unknown")
+    verification_status: Mapped[str] = mapped_column(String(20), default="unverified")
+
+
+class OrderEvent(Base):
+    """Append-only record of every order state change.
+
+    Rows are never updated or deleted by the gateway: an order's history is the
+    evidence that a state was reached, and rewriting it would destroy that.
+    """
+
+    __tablename__ = "order_events"
+    __table_args__ = (Index("ix_order_events_order_created", "order_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    from_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(24))
+    actor: Mapped[str] = mapped_column(String(96), default="execution.gateway")
+    reason: Mapped[str] = mapped_column(String(256), default="")
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ExecutionReconciliation(Base):
+    __tablename__ = "execution_reconciliations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    orders_checked: Mapped[int] = mapped_column(Integer, default=0)
+    fills_checked: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="unknown")
+    discrepancies: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 
 class Position(Base):
