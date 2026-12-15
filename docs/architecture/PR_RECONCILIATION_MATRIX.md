@@ -136,7 +136,7 @@ Everything else in PR #4 is a subset of PR #3's tree.
 | `app/research/sweep.py` | §4C/4D: parameter search with walk-forward and multiple-testing awareness | `tests/test_research_sweep.py` (12 tests) |
 | `app/quant/registry_doc.py` + generator | the capability document was hand-maintained and could drift | `tests/test_quant_registry.py::test_the_documented_registry_matches_the_code` |
 | B2 rewritten once, not twice | PR #3 and PR #4 each had half the story | this file, §3 |
-| `LookaheadTests` over all 20 indicators | §4 of the Phase 4 request asks for no future-data leakage; nothing asserted it | `tests/test_quant_indicators.py`; the test fails against a deliberately centred SMA |
+| `LookaheadTests` over all 22 indicators | §4 of the Phase 4 request asks for no future-data leakage; nothing asserted it | `tests/test_quant_indicators.py`; the test fails against a deliberately centred SMA |
 | ADX convention pinned (+DI at bar 14, ADX at bar 27) | an independent loop implementation disagreed with the library until the seed convention was aligned; the library's convention is the standard one | `test_adx_starts_at_the_conventional_bar` |
 | Roadmap date and B3 caveat restored | PR #3's copy of the Phase 4B-2 section dropped them | §5 item 5 |
 | Stale "561 passed" line removed from the test strategy | a count in prose is wrong as soon as a test is added | `docs/testing/TEST_STRATEGY.md` |

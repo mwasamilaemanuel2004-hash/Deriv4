@@ -362,7 +362,7 @@ importability.
   than zero when no volume has traded.
 - Every invalid input (short volume, negative volume, anchor outside the series,
   non-positive width) raises `IndicatorError`.
-- No indicator revises an earlier bar: `LookaheadTests` recomputes all twenty
+- No indicator revises an earlier bar: `LookaheadTests` recomputes all twenty-two
   indicators after a violent last bar and asserts every value before that bar is
   unchanged. The test fails against a deliberately centred SMA, so it can catch
   look-ahead rather than merely pass.
