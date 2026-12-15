@@ -205,6 +205,27 @@ docker compose build && docker compose up -d
 - `docs/architecture/PR5_MERGE_READINESS_AUDIT.md` is the merge-readiness record.
   Do not restate a test count in prose; record it there with its commit.
 
+## Provider intelligence and sizing
+
+- `app/integrations/provider_facts.py` is the only place a published provider
+  fact lives. Every fact needs a `Source` with a URL and a `checked_at` date, and
+  `validate()` runs at import, so a verified fact without a value, a fee written
+  as a percentage, or a verified access state without a source fails the suite
+  immediately. Adding a provider here does **not** add an adapter.
+- An empty instrument list means "not verified". Never render it as
+  "unavailable" and never infer a connection from a specification.
+- Access probes are origin-dependent. A "restricted location" answer from a US
+  egress IP says nothing about the owner's jurisdiction; record the origin
+  alongside the result.
+- `app/markets/sizing.py` sizes from a risk budget, rounds **down** to the
+  provider step and raises `RiskBudgetError` when the minimum order exceeds the
+  budget. Never "fix" that by rounding up. It is not wired to execution, and
+  wiring it before the gateway (B4) would create a second enforcement point.
+- `SystemPanel`'s integration table resolves the detailed capability keys
+  (`websocket_connection`, `public_market_data`, `tick_history`) because only the
+  placeholder descriptors publish `connection`/`market_data`. A component test
+  that mocks the summary keys passes against a payload the API never returns.
+
 ## Environment
 
 - Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not
