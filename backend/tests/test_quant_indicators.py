@@ -445,3 +445,74 @@ class ObvTests(unittest.TestCase):
     def test_length_mismatch_is_rejected(self) -> None:
         with self.assertRaises(IndicatorError):
             indicators.obv([1.0, 2.0], [10.0])
+
+
+class LookaheadTests(unittest.TestCase):
+    """A bar must never change because a later bar changed."""
+
+    def _series(self) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        rng = np.random.default_rng(11)
+        close = 100.0 + np.cumsum(rng.normal(0.0, 1.0, 80))
+        high = close + rng.uniform(0.1, 1.5, 80)
+        low = close - rng.uniform(0.1, 1.5, 80)
+        volume = rng.uniform(100.0, 1000.0, 80)
+        return close, high, low, volume
+
+    def _every_indicator(
+        self,
+        close: np.ndarray,
+        high: np.ndarray,
+        low: np.ndarray,
+        volume: np.ndarray,
+    ) -> dict[str, list[np.ndarray]]:
+        calls = {
+            "sma": lambda: [indicators.sma(close, 10)],
+            "ema": lambda: [indicators.ema(close, 10)],
+            "wma": lambda: [indicators.wma(close, 10)],
+            "hma": lambda: [indicators.hma(close, 9)],
+            "vwma": lambda: [indicators.vwma(close, volume, 10)],
+            "dema": lambda: [indicators.dema(close, 10)],
+            "tema": lambda: [indicators.tema(close, 10)],
+            "kama": lambda: [indicators.kama(close, 10)],
+            "rsi": lambda: [indicators.rsi(close, 14)],
+            "stochastic": lambda: list(indicators.stochastic(high, low, close, 14, 3)),
+            "macd": lambda: list(indicators.macd(close, 12, 26, 9)),
+            "adx": lambda: list(indicators.adx(high, low, close, 14)),
+            "aroon": lambda: list(indicators.aroon(high, low, 25)),
+            "bollinger": lambda: list(indicators.bollinger(close, 20, 2.0)),
+            "keltner": lambda: list(indicators.keltner(high, low, close, 20, 2.0, 20)),
+            "donchian": lambda: list(indicators.donchian(high, low, 20)),
+            "ichimoku": lambda: list(indicators.ichimoku(high, low, close)),
+            "atr": lambda: [indicators.atr(high, low, close, 14)],
+            "vwap": lambda: [indicators.vwap(high, low, close, volume, anchor=20)],
+            "obv": lambda: [indicators.obv(close, volume)],
+        }
+        return {name: call() for name, call in calls.items()}
+
+    def test_no_indicator_revises_an_earlier_bar(self) -> None:
+        close, high, low, volume = self._series()
+        before = self._every_indicator(close, high, low, volume)
+
+        shocked = (close.copy(), high.copy(), low.copy(), volume.copy())
+        shocked[0][-1] = close[-1] * 1.25
+        shocked[1][-1] = high[-1] * 1.40
+        shocked[2][-1] = low[-1] * 0.80
+        shocked[3][-1] = volume[-1] * 50.0
+        after = self._every_indicator(*shocked)
+
+        for name, lines in before.items():
+            for index, (left, right) in enumerate(zip(lines, after[name], strict=True)):
+                np.testing.assert_allclose(
+                    left[:-1],
+                    right[:-1],
+                    err_msg=f"{name} line {index} revised a bar before the one that changed",
+                )
+
+    def test_adx_starts_at_the_conventional_bar(self) -> None:
+        close, high, low, _ = self._series()
+        result = indicators.adx(high, low, close, 14)
+        # +DI needs a previous close plus a full window of smoothed ranges, and
+        # ADX needs a full window of DX on top of that.
+        self.assertEqual(int(np.argmax(np.isfinite(result.plus_di))), 14)
+        self.assertEqual(int(np.argmax(np.isfinite(result.minus_di))), 14)
+        self.assertEqual(int(np.argmax(np.isfinite(result.adx))), 27)

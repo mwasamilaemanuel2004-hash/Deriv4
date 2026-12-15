@@ -238,8 +238,9 @@ the tolerances, including the cases where the first expectation written in the
 test was wrong and the mathematics was right (the ATM straddle delta, the
 interpolated VaR quantile).
 
-Full suite at this commit: **561 passed, 55 subtests passed**. Quant subset alone:
-**138 passed**.
+The full-suite count is not repeated here. It rots the moment a test is added;
+`docs/architecture/PR5_MERGE_READINESS_AUDIT.md` records the number with the
+commit it was measured on.
 
 ## Test environment
 
@@ -361,6 +362,12 @@ importability.
   than zero when no volume has traded.
 - Every invalid input (short volume, negative volume, anchor outside the series,
   non-positive width) raises `IndicatorError`.
+- No indicator revises an earlier bar: `LookaheadTests` recomputes all twenty
+  indicators after a violent last bar and asserts every value before that bar is
+  unchanged. The test fails against a deliberately centred SMA, so it can catch
+  look-ahead rather than merely pass.
+- ADX starts where the convention says: +DI/-DI at bar 14, ADX at bar 27, pinned
+  by `test_adx_starts_at_the_conventional_bar`.
 
 `backend/tests/test_research_sweep.py` (12 tests) checks the search rather than a
 result.

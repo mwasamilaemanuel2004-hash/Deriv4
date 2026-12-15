@@ -143,8 +143,8 @@ export function SystemPanel() {
                           {STATE_LABELS[division.state] ?? division.state}
                         </span>
                       </td>
-                      <td>{division.providers.length > 0 ? division.providers.join(", ") : "None connected"}</td>
-                      <td>{division.execution_available ? "Available" : "Not available"}</td>
+                      <td>{division.providers.length > 0 ? division.providers.join(", ") : "None declared"}</td>
+                      <td>{division.execution_available ? "adapter present" : "no adapter"}</td>
                     </tr>
                   ))}
                 </tbody>

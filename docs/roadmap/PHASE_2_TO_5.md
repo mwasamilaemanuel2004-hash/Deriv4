@@ -188,13 +188,16 @@ The research library had no real input because Deriv is unreachable (B1). Phase
   its close-only view feeds the existing research engine unchanged.
 - `app/data/datasets.py`: ingestion stores full OHLCV next to the closes and
   hashes all six fields, so a version cannot hide a different high or low.
-- Verified live: 900 real `BTC-USD` 1m bars, zero gaps, `status=verified`,
+- Verified live (2026-12-15): 900 real `BTC-USD` 1m bars, zero gaps, `status=verified`,
   hash `842a6422…`; the stored series replays through the proof gate, which
   rejects the reference strategy. See `docs/integrations/COINBASE.md`.
 - Unchanged on purpose: registry statuses (no capability became `implemented`
   without a recorded run), the Deriv integration, the database schema (no
   migration: `dataset_versions.payload` already carries the bars) and live
   trading, which stays disabled.
+
+Phase 4 is still **not** institutionally validated: one dataset and one rejected
+reference strategy do not prove a strategy works, and B3 stays open.
 
 Next: a recorded multi-symbol crypto run (unlocks `macro.cross_asset`) and a
 footprint run on stored trades (unlocks `microstructure.footprint`). Both need a

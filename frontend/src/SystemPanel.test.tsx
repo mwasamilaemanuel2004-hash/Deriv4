@@ -119,6 +119,9 @@ describe("SystemPanel", () => {
     expect(screen.getByText("Mother Brain advisory only")).toBeInTheDocument();
     expect(screen.getByText("Agents never trade live")).toBeInTheDocument();
     expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+    // A registered execution adapter is not a verified order path.
+    expect(screen.getByText("adapter present")).toBeInTheDocument();
+    expect(screen.getByText("no adapter")).toBeInTheDocument();
     expect(screen.getByText("Forex divisions have no provider adapters yet.")).toBeInTheDocument();
   });
 

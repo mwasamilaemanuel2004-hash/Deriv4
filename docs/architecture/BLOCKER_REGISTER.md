@@ -67,6 +67,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   `UNVERIFIED`.
 - Closing evidence required: B1 closed, then a replay and a champion evaluation
   recorded as `passed` on a real dataset, with the run id cited.
+- Responsible component: `app/validation/` and the proof gate in
+  `app/research/`; the data blocker is B1/B2.
+- Closure test: `GET /api/validation/runs/{id}` shows a `replay` run with
+  `status=passed` whose dataset hash resolves to a stored `DatasetVersion`.
 
 ## B4. Execution is unverifiable — OPEN
 
@@ -76,6 +80,12 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   `UNVERIFIED` against the provider even though their code and tests exist.
 - Closing evidence required: B1 closed, a paper-mode authorization granted, and
   one reconciled execution recorded with the provider's confirmation.
+- Responsible component: `app/execution/modes.py` (mode isolation) and
+  `app/integrations/deriv_adapter.py` (execution and settlement
+  capabilities); the gateway that would submit an order does not exist yet.
+  The veto lives in `app/orchestration/risk_guardian.py`.
+- Closure test: an `executions` row reconciled against the provider's
+  contract reference, produced without editing the database by hand.
 
 ## B5. No alert delivery — OPEN
 
@@ -85,6 +95,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   and to nobody else.
 - Closing evidence required: a notification adapter with a retry policy and a
   recorded delivery for a test incident.
+- Responsible component: none exists yet; the incident producer is
+  `app/governance/`.
+- Closure test: a test incident produces one delivery record with a provider
+  message id, and a failed delivery is retried and then dead-lettered.
 
 ## B6. Retention no longer destroys failure evidence — CLOSED (2026-12-13)
 
@@ -116,6 +130,10 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Effect: no regime, personality or pattern intelligence exists for any symbol.
 - Closing evidence required: B1 closed and a profiler run recorded with the
   dataset hash it consumed.
+- Responsible component: `app/markets/behaviour.py` (the profiler) and the
+  worker that would call it; the data blocker is B1.
+- Closure test: a profile row for a real instrument whose dataset hash resolves
+  to a stored `DatasetVersion`, with no hand-entered values.
 
 ## B10. Phase 4B research capabilities have no market input — OPEN (blocked by B1)
 
@@ -129,6 +147,11 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   published values and simulated series only, and it says so.
 - Not a code defect: the mathematics is implemented and tested. Closing requires
   B1 (or a second provider, B2) and a recorded fit with its dataset hash.
+- Responsible component: `app/quant/` for the models, `app/data/datasets.py`
+  for provenance, `app/quant/registry.py` for the status.
+- Closure test: a `ModelVersion` or backtest row whose dataset hash resolves to
+  a stored `DatasetVersion`, after which the registry entry moves from
+  `data_required` to `implemented` in the same change.
 
 ## B10a. Coinbase public market data removes the external blocker for crypto — PARTIALLY LIFTED
 
@@ -148,6 +171,12 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
   VIX, the volatility surface and factor models still have no lawful source.
 - Execution is untouched: the crypto division registers no execution adapter and
   `execution.live_orders` remains `unavailable`.
+- What would close B10 further: a recorded fit (a `ModelVersion` or backtest
+  row) whose dataset hash is the verified Coinbase version, which would move
+  the remaining `data_required` entries to `implemented` one at a time. No
+  entry moves without that record.
+- Responsible component: `app/quant/` for the models, `app/data/datasets.py`
+  for the provenance, `app/quant/registry.py` for the status.
 
 ## How to update this register
 
