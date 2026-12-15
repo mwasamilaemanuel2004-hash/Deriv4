@@ -104,6 +104,10 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(database["status"], "ok")
         unimplemented = next(item for item in body["components"] if item["name"] == "integration:binance")
         self.assertEqual(unimplemented["status"], "unavailable")
+        coinbase = next(item for item in body["components"] if item["name"] == "integration:coinbase")
+        self.assertEqual(coinbase["status"], "ok")
+        self.assertIn("Probe to verify", coinbase["detail"])
+        self.assertNotIn("connected", coinbase["detail"].lower())
 
     def test_integrations_require_authentication(self) -> None:
         self.assertEqual(self.client.get("/api/system/integrations").status_code, 401)
@@ -127,7 +131,10 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(len(body["divisions"]), 7)
         states = {division["division"]: division["state"] for division in body["divisions"]}
         self.assertEqual(states["deriv"], "implemented")
+        self.assertEqual(states["crypto"], "implemented")
         self.assertEqual(states["forex"], "unavailable")
+        crypto = next(item for item in body["divisions"] if item["division"] == "crypto")
+        self.assertFalse(crypto["execution_available"])
 
     def test_trader_cannot_read_audit_events(self) -> None:
         token = str(self.register("trader-audit@example.com")["access_token"])

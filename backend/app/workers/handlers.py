@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.data import datasets
-from app.enums import ResearchTaskStatus
+from app.enums import MarketDivision, ResearchTaskStatus
 from app.execution import modes as execution_modes
 from app.governance.incidents import (
     emergency_stop_active,
@@ -129,11 +129,20 @@ class DataBackfillHandler:
         division = str(payload.get("division", ""))
         symbol = str(payload.get("symbol", ""))
         count = _int(payload.get("count", 500), 500)
+        default_timeframe = "ticks" if division == MarketDivision.DERIV.value else "1m"
+        timeframe = str(payload.get("timeframe") or default_timeframe)
         if not division or not symbol:
             return HandlerResult(status="skipped", detail={"reason": "payload needs division and symbol"})
+        candles = None
         try:
             source = source_for(division)
-            series = await source.fetch(SeriesRequest(division=division, symbol=symbol, count=count))
+            request = SeriesRequest(division=division, symbol=symbol, count=count, timeframe=timeframe)
+            fetch_candles = getattr(source, "fetch_candles", None)
+            if callable(fetch_candles):
+                candles = await fetch_candles(request)
+                series = candles.as_price_series()
+            else:
+                series = await source.fetch(request)
         except DataUnavailable as error:
             provider = connectivity.provider_for(division)
             if provider is not None:
@@ -152,8 +161,10 @@ class DataBackfillHandler:
         row, created = datasets.ingest(
             session,
             series,
+            timeframe=timeframe,
             description=f"{symbol} backfill",
-            request={"division": division, "symbol": symbol, "count": count},
+            request={"division": division, "symbol": symbol, "count": count, "timeframe": timeframe},
+            candles=candles,
             now=_now(),
         )
         return HandlerResult(

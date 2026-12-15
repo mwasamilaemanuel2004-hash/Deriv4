@@ -141,6 +141,31 @@ risk scenarios, depend on components that do not exist yet. Phase 4D delivered
 the operational substrate (worker, queue, datasets, validation records, API and
 operations panel) that those items will use.
 
+### Phase 4B-2 — Coinbase public market data (delivered)
+
+The research and validation machinery had no real input because Deriv is
+unreachable (B1). This change adds one provider that needs no credential and
+routes it through the existing dataset, division and worker paths:
+
+- `app/integrations/coinbase.py`: public REST client (clock, products, candles,
+  ticker, trades) with throttling, bounded retries and typed errors, plus a
+  ticker stream with reconnect and a staleness watchdog.
+- `app/markets/crypto_division.py`: the crypto division now registers market data
+  (`CoinbaseMarketDataAdapter`). It registers **no execution adapter**, so the
+  division's `execution_available` stays false.
+- `app/research/datafeed.py`: `CoinbaseSeriesSource` produces a `CandleSeries`;
+  its close-only view feeds the existing research engine unchanged.
+- `app/data/datasets.py`: ingestion stores full OHLCV beside the closes and hashes
+  all six fields, so a version cannot hide a different high or low.
+- Verified live (2026-12-15): 900 real `BTC-USD` 1m bars, zero gaps,
+  `status=verified`, hash `842a6422…`; the stored series replays through the proof
+  gate, which rejects the reference strategy. See `docs/integrations/COINBASE.md`.
+- Unchanged on purpose: the database schema (no migration), the Deriv
+  integration, the risk gate, and live trading, which stays disabled.
+
+Phase 4 is still **not** institutionally validated: one dataset and one rejected
+reference strategy do not prove a strategy works, and B3 stays open.
+
 ## Phase 5 — Live deployment and scale
 
 Goal: production readiness for multiple divisions and real capital.

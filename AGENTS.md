@@ -158,6 +158,21 @@ docker compose build && docker compose up -d
 - The `worker` compose service must keep `LIVE_TRADING_ENABLED=false` and never
   mount broker credentials.
 
+- Coinbase is public market data only (`app/integrations/coinbase.py`). It has no
+  key, no account and no order path; `order_execution` and `private_account` are
+  UNAVAILABLE in its descriptor and must stay that way. Ticks come from
+  `/trades`, never from candle closes. A provider gap is reported, never filled.
+- `datasets.ingest(series, candles=...)` hashes all six OHLCV fields. Do not
+  "simplify" it back to closes: two versions with the same closes and different
+  highs would then collide.
+- Live-provider evidence is generated, not written by hand:
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/coinbase_evidence.py --count 900 --fresh`
+  writes `/tmp/coinbase-evidence.json` and exits non-zero on any failed step.
+  Copy the numbers from that artifact into `docs/integrations/COINBASE.md`.
+- The Coinbase test suite runs against local HTTP and WebSocket servers
+  (`tests/test_coinbase_adapter.py`). Keep it offline; a test that needs the
+  public internet will flake in CI.
+
 ## Environment
 
 - Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not

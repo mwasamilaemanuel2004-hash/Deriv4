@@ -27,19 +27,25 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - What the platform does meanwhile: records the error, opens one critical
   incident, blocks the dependent research task and stops re-queueing backfills.
 
-## B2. No second market division has a live adapter — OPEN
+## B2. No second market division has a live adapter — PARTIAL (crypto closed 2026-12-15)
 
-- Evidence: the integration registry registers `binance`, `okx`, `bybit`,
-  `coinbase`, `exness_mt5`, `oanda`, `fxcm`, `interactive_brokers` and `dse` as
-  descriptors only. Their health is `unavailable` and their probes are refused
-  with 409 (`tests/test_integrations.py`).
-- Effect: six of the seven divisions cannot collect data at all.
+- Closed for **crypto**: `coinbase` is implemented for public market data and
+  probed `connected` on 2026-12-15 (847 products, 498 online), with a recorded
+  dataset version (`BTC-USD` 1m, 900 bars, `status=verified`, hash `842a6422…`).
+  Evidence: `docs/integrations/COINBASE.md`. Execution for the division stays
+  UNAVAILABLE: no order path is registered.
+- Still open for `forex`, `stocks`, `commodities`, `indices`, `metals`: the
+  registry holds `binance`, `okx`, `bybit`, `exness_mt5`, `oanda`, `fxcm`,
+  `interactive_brokers` and `dse` as descriptors only. Their health is
+  `unavailable` and their probes are refused with 409
+  (`tests/test_integrations.py`).
+- Effect: six of the seven divisions still cannot collect data at all.
 - Closing evidence required: one adapter per division with a probe that returns
   `connected` against the real provider and a recorded dataset version.
 - Measured candidates (2026-12-13, read-only, no credentials): Coinbase and OKX
   return real candles from this deployment; Binance answers 451 and Bybit 403;
-  OANDA is reachable but needs a token. Recommended first adapter: Coinbase,
-  market data only (`docs/integrations/INTEGRATION_REGISTRY.md`).
+  OANDA is reachable but needs a token. Next adapter after Coinbase: OKX, behind
+  the same contracts (`docs/integrations/INTEGRATION_REGISTRY.md`).
 
 ## B3. Phase 4 cannot be called institutionally validated — OPEN
 

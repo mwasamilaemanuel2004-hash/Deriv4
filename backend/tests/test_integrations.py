@@ -34,11 +34,20 @@ class IntegrationRegistryTests(unittest.TestCase):
         self.assertTrue(expected.issubset(set(self.registry.providers())))
 
     def test_unimplemented_providers_report_unavailable(self) -> None:
+        implemented = {"deriv", "ultron_mcp", "coinbase"}
         for descriptor in self.registry.describe():
-            if descriptor["provider"] in {"deriv", "ultron_mcp"}:
+            if descriptor["provider"] in implemented:
                 continue
             self.assertEqual(descriptor["capabilities"]["connection"], CapabilityState.UNAVAILABLE.value)
             self.assertFalse(descriptor["probe_supported"])
+
+    def test_coinbase_declares_public_data_only(self) -> None:
+        descriptor = self.registry.get("coinbase").descriptor()  # type: ignore[union-attr]
+
+        self.assertTrue(descriptor.probe_supported)
+        self.assertEqual(descriptor.capabilities["rest_candles"], CapabilityState.IMPLEMENTED)
+        self.assertEqual(descriptor.capabilities["order_execution"], CapabilityState.UNAVAILABLE)
+        self.assertEqual(descriptor.credential_requirements, ())
 
     def test_unimplemented_adapter_health_is_unavailable(self) -> None:
         health = asyncio.run(self.registry.health("binance"))
