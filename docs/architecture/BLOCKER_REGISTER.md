@@ -22,6 +22,15 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Effect: no tick history, no datasets, no behaviour profiles, no strategy
   evaluation. The `deriv` division reports `DISCONNECTED`.
 - Owner: the provider. Nothing in this repository can fix an origin 520.
+- Re-verified 2026-12-15T10:02Z, still `disconnected`: HTTP **520**, `cf-ray
+  a6a49c82d9baf155-ORD`, 5167.75 ms. DNS 4.53 ms → 104.18.12.218/104.18.13.218,
+  TCP 13.12 ms, TLS 1.3 `TLS_AES_256_GCM_SHA384` with a `CN=derivws.com`
+  certificate issued by Google Trust Services valid to 2027-02-10. A raw HTTP/1.1
+  upgrade on both hosts got **no response within 15 s**, which is what a 520 looks
+  like from the client: the edge holds the connection and the origin never
+  answers. Reproduce with
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/deriv_probe_evidence.py --also wss://ws.binaryws.com/websockets/v3`
+  (`docs/integrations/DERIV_CONNECTIVITY.md`).
 - Closing evidence required: a probe returning `state: "connected"`, followed by
   one successful backfill recorded as `succeeded` with a content hash.
 - What the platform does meanwhile: records the error, opens one critical
