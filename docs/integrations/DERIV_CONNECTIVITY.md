@@ -1,6 +1,7 @@
 # Deriv connectivity: recorded state and evidence
 
-Status: **DISCONNECTED** (provider-side failure, verified 2026-12-13).
+Status: **DISCONNECTED** (provider-side failure, verified 2026-12-13 and
+re-verified 2026-12-15).
 Live market data from Deriv is **not** available in this deployment. No tick,
 candle or contract data has been collected, and `market_behaviour_profiles` is
 empty because nothing was ever observed.
@@ -10,6 +11,37 @@ empty because nothing was ever observed.
 The probe is a real, unauthenticated WebSocket request for `active_symbols`,
 made through the platform's own adapter (`app/integrations/deriv_adapter.py`),
 not through a separate diagnostic script.
+
+### Re-verification 2026-12-15
+
+One controlled probe, through the same adapter, with the transport layers
+measured underneath it. Reproduce with:
+
+```bash
+cd backend
+PYTHONPATH=. ../.venv/bin/python scripts/deriv_probe_evidence.py \
+  --also wss://ws.binaryws.com/websockets/v3
+```
+
+| Field | Value |
+| --- | --- |
+| generated_at | `2026-12-15T10:02:47Z` |
+| probe.checked_at | `2026-12-15T10:02:12.212729Z` |
+| state | `disconnected` |
+| provider error | `Deriv rejected the WebSocket handshake with HTTP 520 (cloudflare cf-ray a6a49c82d9baf155-ORD)` |
+| latency | 5167.75 ms |
+| DNS | ok, 4.53 ms → `104.18.12.218`, `104.18.13.218` |
+| TCP | ok, 13.12 ms → `104.18.13.218:443` |
+| TLS | ok, 38 ms, TLSv1.3 `TLS_AES_256_GCM_SHA384`, `CN=derivws.com`, issuer Google Trust Services `WE1`, valid to 2027-02-10 |
+| raw HTTP/1.1 upgrade | **no response within 15 s** on both hosts |
+| legacy host `ws.binaryws.com` | same: DNS/TCP/TLS ok, no HTTP response, probe error 520 |
+| verdict | provider edge returned 520: the origin behind the edge is failing |
+
+The raw upgrade timing out rather than answering is the client-side shape of a
+520: the edge accepts the connection and the origin never replies, so the edge
+eventually gives up and reports an unknown/empty origin response. Nothing changed
+between 2026-12-13 and 2026-12-15 except the ray id, which is what a persistent
+origin failure looks like.
 
 ### Recorded probe (the authoritative evidence)
 
@@ -122,6 +154,12 @@ the probe.
 
 ## Change log
 
+- `scripts/deriv_probe_evidence.py`: one controlled probe per run, recorded as
+  JSON (`/tmp/deriv-evidence.json` by default). It runs the platform probe and
+  then measures DNS, TCP, TLS and a raw HTTP/1.1 upgrade on each endpoint given,
+  and names the layer that failed. It changes no provider state and writes
+  nothing to the database; `--require-connected` makes it exit 2 when the
+  provider is down.
 - `app/deriv.py`: handshake failures now name the HTTP status and the Cloudflare
   ray id; connection failures name the endpoint and exception type.
 - `app/integrations/connectivity.py`: single record of provider state, with

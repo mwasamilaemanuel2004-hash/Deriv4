@@ -28,7 +28,7 @@ probed.
 | `binance` | crypto exchange | all UNAVAILABLE | No | Not implemented |
 | `okx` | crypto exchange | all UNAVAILABLE | No | Not implemented |
 | `bybit` | crypto exchange | all UNAVAILABLE | No | Not implemented |
-| `coinbase` | crypto exchange | all UNAVAILABLE | No | Not implemented |
+| `coinbase` | crypto exchange (public market data) | public_market_data, market_discovery, rest_candles, public_trades, ticker_stream: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
 | `exness_mt5` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `oanda` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `fxcm` | forex broker | all UNAVAILABLE | No | Not implemented |
@@ -38,6 +38,13 @@ probed.
 
 `UnavailableAdapter` returns `ConnectionState.UNAVAILABLE` and raises
 `ProbeNotSupported`. It never reports a connection.
+
+`CoinbaseAdapter` is the one registered provider whose capabilities are
+IMPLEMENTED without a credential. It reads public endpoints only, reports
+`authenticated=False`, and declares `order_execution` and `private_account` as
+UNAVAILABLE, so a working feed can never be read as a trading connection. See
+`docs/integrations/COINBASE.md` for the endpoint list, mapping rules and recorded
+evidence.
 
 ## Quantum providers (Phase 3)
 

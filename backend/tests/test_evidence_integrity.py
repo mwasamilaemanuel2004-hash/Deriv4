@@ -132,20 +132,21 @@ class BackfillTruthTests(unittest.TestCase):
         return asyncio.run(handlers.DataBackfillHandler().run(session, job, payload))
 
     def test_unavailable_provider_records_the_error_and_blocks_the_task(self) -> None:
-        with patch.dict(connectivity.DIVISION_PROVIDERS, {"crypto": "binance"}), SessionLocal() as session:
+        # Forex has no adapter: the division is the one being tested, not the venue.
+        with patch.dict(connectivity.DIVISION_PROVIDERS, {"forex": "oanda"}), SessionLocal() as session:
             job = runtime.enqueue(
                 session,
-                name="data.backfill:crypto:BTCUSDT",
+                name="data.backfill:forex:EURUSD",
                 kind="data.backfill",
-                payload={"division": "crypto", "symbol": "BTCUSDT", "count": 500},
+                payload={"division": "forex", "symbol": "EURUSD", "count": 500},
                 now=NOW,
             )
             session.add(
                 ResearchTask(
                     key=job.name,
                     kind="data.gap",
-                    division="crypto",
-                    symbol="BTCUSDT",
+                    division="forex",
+                    symbol="EURUSD",
                     status="queued",
                     priority=10,
                     payload={},
@@ -159,13 +160,13 @@ class BackfillTruthTests(unittest.TestCase):
             self.assertEqual(result.status, "skipped")
             self.assertIn("no market data adapter", str(result.detail["reason"]))
 
-            observed = connectivity.latest(session, "binance")
+            observed = connectivity.latest(session, "oanda")
             assert observed is not None
             self.assertEqual(observed.state, "disconnected")
             self.assertIn("no market data adapter", observed.error or "")
             self.assertFalse(observed.as_dict()["retry_allowed"])
 
-            incident = session.query(Incident).filter(Incident.key == "provider:binance:unreachable").one()
+            incident = session.query(Incident).filter(Incident.key == "provider:oanda:unreachable").one()
             self.assertEqual(incident.severity, "critical")
             self.assertIn("no market data adapter", incident.detail["error"])
 
