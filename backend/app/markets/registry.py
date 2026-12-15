@@ -8,6 +8,7 @@ implemented and verified.
 
 from app.enums import CapabilityState, MarketDivision
 from app.markets.contracts import DivisionBundle, DivisionContractError, DivisionSpec
+from app.markets.crypto_division import CoinbaseMarketDataAdapter
 from app.markets.deriv_division import DerivExecutionAdapter, DerivMarketDataAdapter
 
 DIVISION_SPECS: dict[MarketDivision, DivisionSpec] = {
@@ -31,9 +32,12 @@ DIVISION_SPECS: dict[MarketDivision, DivisionSpec] = {
         division=MarketDivision.CRYPTO,
         title="Crypto Intelligence",
         scope="Spot and perpetual crypto venues",
-        providers=("binance", "okx", "bybit", "coinbase"),
-        state=CapabilityState.UNAVAILABLE,
-        notes="No crypto exchange adapter is implemented or credentialled in Phase 1.",
+        providers=("coinbase", "binance", "okx", "bybit"),
+        state=CapabilityState.IMPLEMENTED,
+        notes=(
+            "Public market data (candles, trades, ticker stream) via Coinbase Exchange. "
+            "No execution adapter exists for this division; live orders stay UNAVAILABLE."
+        ),
     ),
     MarketDivision.STOCKS: DivisionSpec(
         division=MarketDivision.STOCKS,
@@ -113,9 +117,9 @@ class DivisionRegistry:
 def build_default_registry() -> DivisionRegistry:
     """Register the division boundaries that exist today.
 
-    Only Deriv is registered as an active bundle. The remaining divisions are
-    reported from :data:`DIVISION_SPECS` so they are visible without being
-    presented as working integrations.
+    Deriv has market data and execution; crypto has public market data only. The
+    remaining divisions are reported from :data:`DIVISION_SPECS` so they are
+    visible without being presented as working integrations.
     """
 
     registry = DivisionRegistry()
@@ -124,6 +128,12 @@ def build_default_registry() -> DivisionRegistry:
             spec=DIVISION_SPECS[MarketDivision.DERIV],
             market_data=DerivMarketDataAdapter(),
             execution=DerivExecutionAdapter(),
+        )
+    )
+    registry.register(
+        DivisionBundle(
+            spec=DIVISION_SPECS[MarketDivision.CRYPTO],
+            market_data=CoinbaseMarketDataAdapter(),
         )
     )
     return registry

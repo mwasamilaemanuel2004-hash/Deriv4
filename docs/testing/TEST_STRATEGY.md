@@ -50,6 +50,40 @@
 | Microstructure and cost model | `unittest` | `backend/tests/test_quant_microstructure.py` | yes |
 | Capability registry honesty | `unittest` | `backend/tests/test_quant_registry.py` | yes |
 | Capability API and permissions | `unittest` + `TestClient` | `backend/tests/test_api_quant.py` | yes |
+| Coinbase public adapter: parsing, transport retries, paging, stream reconnect, division mapping, OHLCV storage | `unittest` + local HTTP and WebSocket servers | `backend/tests/test_coinbase_adapter.py` | yes |
+
+## What the Coinbase adapter tests prove
+
+`backend/tests/test_coinbase_adapter.py` (49 tests) drives the real transport
+code against local servers, so the suite stays offline and deterministic.
+
+- Symbol spellings normalise to `BASE-QUOTE`; an unrecognisable symbol is sent
+  through rather than guessed at.
+- Epoch and ISO-8601 timestamps both normalise; an unparseable one raises instead
+  of defaulting to "now".
+- Candle rows are re-ordered oldest-first, exact duplicates counted, contradictory
+  duplicates rejected, malformed rows rejected, and gaps reported without being
+  filled.
+- `4xx` other than `429` is not retried; `5xx` is retried a bounded number of
+  times; a timeout is reported as retryable; a non-JSON body is an error.
+- The candle window is clamped to the provider clock and paged past the 300-row
+  limit, and the assembled window has no gaps.
+- A healthy probe reports product counts, clock offset and `authenticated=false`;
+  a failing probe reports `disconnected` with the provider's own error text.
+- The descriptor never claims `private_account` or `order_execution`.
+- Ticks are built from trades, oldest first, and an empty trade list is reported
+  as unusable rather than as fresh.
+- The stream normalises tickers, counts heartbeats, ignores other products,
+  reconnects after a close, reconnects after silence, and raises instead of
+  spinning when reconnection fails repeatedly.
+- `source_for("crypto")` returns the Coinbase source while `forex` still raises
+  `DataUnavailable`.
+- Ingestion stores OHLCV, round-trips it, deduplicates identical content, changes
+  the hash when only the high changes, rejects a payload whose closes disagree
+  with its candles, and leaves close-only ingestion unchanged.
+- The worker paths are exercised end to end: `ops.provider_check` records
+  `connected` or `disconnected` plus exactly one incident, and `data.backfill`
+  stores a verified version or records the provider as unreachable.
 
 ## What the Phase 4C/4D tests prove
 

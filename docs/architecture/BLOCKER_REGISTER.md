@@ -115,6 +115,25 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Not a code defect: the mathematics is implemented and tested. Closing requires
   B1 (or a second provider, B2) and a recorded fit with its dataset hash.
 
+## B10a. Coinbase public market data removes the external blocker for crypto — PARTIALLY LIFTED
+
+- Date: 2026-12-15.
+- Evidence: `scripts/coinbase_evidence.py --count 900` recorded a live probe
+  (`connected`, 847 products), 900 real `BTC-USD` 1m bars with zero gaps, a stored
+  `DatasetVersion` (`status=verified`, hash `842a6422b157809525531eca37b35bfddfd0fcb5ce60422d6836511bc51b2cdb`)
+  and a replay of `trend.sma_cross` on the stored series that the proof gate
+  rejected. Full record: `docs/integrations/COINBASE.md`.
+- What this closes: the claim "no model in `app/quant` has been fitted to a real
+  instrument" no longer holds for one instrument. The crypto division now has
+  market data and is reported as `implemented` (market data only).
+- What stays open: the registry statuses are unchanged. `microstructure.footprint`
+  and `macro.cross_asset` now have a data source (public trades with aggressor
+  side, multiple crypto products) but no recorded run, so they remain
+  `data_required` until a fit is recorded with its dataset hash. Option flow,
+  VIX, the volatility surface and factor models still have no lawful source.
+- Execution is untouched: the crypto division registers no execution adapter and
+  `execution.live_orders` remains `unavailable`.
+
 ## How to update this register
 
 1. Cite a test name, an API response or a recorded run id. "Done" without

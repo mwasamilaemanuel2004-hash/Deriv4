@@ -55,9 +55,12 @@ testable and keeps it from becoming a second orchestration layer.
    `backtest` walk-forward loop. Blocked on B1: a parameter search needs a real
    series, and running it on synthetic data would produce a number nobody should
    act on.
-3. **4B-3 — second-market adapter.** Coinbase market data (measured reachable in
-   Phase 4). Unlocks a second division and makes cross-asset correlation
-   (`macro.cross_asset`) meaningful.
+3. **4B-3 — second-market adapter. DONE (2026-12-15).** `app/integrations/coinbase.py`
+   implements the public Coinbase Exchange endpoints; the crypto division is
+   registered with market data and no execution adapter, and
+   `CoinbaseSeriesSource` feeds the same `DatasetVersion` pipeline as Deriv. See
+   `docs/integrations/COINBASE.md`. It does not by itself change any registry
+   status: `macro.cross_asset` still needs a recorded multi-symbol run.
 4. **4B-4 — options and volatility surface.** Needs an option-chain provider with
    strikes, expiries and quotes. Until then `options.surface`, `volatility.heston`
    and `options.flow_implied_correlation` stay `data_required` / `not_implemented`.
@@ -72,10 +75,10 @@ testable and keeps it from becoming a second orchestration layer.
 
 | Data | Needed by | Current state |
 | --- | --- | --- |
-| OHLCV bars, one instrument | indicators, volatility, backtest | Deriv disconnected (B1) |
-| Multi-instrument bars, synchronised | correlation, risk parity, frontier | not held |
-| Level-2 book snapshots | spread, imbalance, microprice, market making | not held |
-| Trade prints with aggressor side | footprint, order flow, volume delta | not held |
+| OHLCV bars, one instrument | indicators, volatility, backtest | available for crypto (Coinbase, `BTC-USD` verified); Deriv still disconnected (B1) |
+| Multi-instrument bars, synchronised | correlation, risk parity, frontier | reachable for crypto products; no synchronised run recorded yet |
+| Level-2 book snapshots | spread, imbalance, microprice, market making | not held (Coinbase level2 needs authentication) |
+| Trade prints with aggressor side | footprint, order flow, volume delta | available for crypto (Coinbase `/trades` carries `side`); no footprint run recorded yet |
 | Option chain with open interest | Greeks by strike, max pain, surface, Heston | not held |
 | Factor returns and universe membership | Carhart, Fama-French | not held |
 | Macro releases | macro intelligence, economic calendar | not held |
