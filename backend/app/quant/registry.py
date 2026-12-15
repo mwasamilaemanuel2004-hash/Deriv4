@@ -70,16 +70,71 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Warm-up bars are NaN-padded, so alignment cannot hide look-ahead.",
     ),
     Capability(
+        "indicators.adaptive_averages",
+        "trading",
+        "DEMA, TEMA and KAMA adaptive moving averages",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Reduced-lag averages and Kaufman's efficiency-ratio average. Warm-up is "
+        "NaN-padded like every other indicator.",
+    ),
+    Capability(
+        "indicators.oscillators",
+        "trading",
+        "RSI, Stochastic oscillator and MACD",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Wilder smoothing for RSI and the directional averages. A zero-range "
+        "stochastic window yields NaN rather than an invented 50.",
+    ),
+    Capability(
+        "indicators.trend_system",
+        "trading",
+        "ADX with +DI/-DI, Aroon, Ichimoku and Donchian channels",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Ichimoku spans are displaced forward so they cannot leak the future, and "
+        "the lagging span is deliberately not returned.",
+    ),
+    Capability(
+        "indicators.volatility_bands",
+        "trading",
+        "Bollinger bands and Keltner channels",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Bollinger uses the population deviation; %B is NaN when the band has no "
+        "width instead of dividing by zero.",
+    ),
+    Capability(
+        "indicators.volume_flow",
+        "trading",
+        "VWAP, anchored VWAP and on-balance volume",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Anchored VWAP restarts at a caller-supplied bar; zero volume yields NaN, not zero.",
+    ),
+    Capability(
         "strategy.dynamic_ma_crossover",
         "trading",
         "Dynamic moving average crossover",
         Status.PARTIAL,
-        "app.research.strategies (trend family) + app.quant.indicators",
-        "tests/test_quant_indicators.py",
+        "app.research.strategies (trend family) + app.quant.indicators + app.research.sweep",
+        "tests/test_research_sweep.py",
         _OHLCV,
-        "Crossover is computed for any MA pair; parameter search over MA type, "
-        "window and regime is not implemented, and walk-forward evaluation needs "
-        "a real series (B1).",
+        "Crossover is computed for any SMA pair and the fast/slow grid is searched "
+        "with walk-forward evaluation and multiple-testing caveats "
+        "(app.research.sweep). MA-type variation in the signal and regime "
+        "conditioning are not implemented.",
     ),
     Capability(
         "strategy.momentum",
@@ -643,6 +698,17 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Requires authored content and a review process; not a code artefact.",
     ),
     # Execution and validation
+    Capability(
+        "research.parameter_sweep",
+        "research",
+        "Walk-forward parameter sweep over the moving-average crossover",
+        Status.IMPLEMENTED,
+        "app.research.sweep",
+        "tests/test_research_sweep.py",
+        _OHLCV,
+        "Returns the whole distribution, the in-sample rank of the winner and the "
+        "multiple-testing caveats. It never labels a candidate profitable.",
+    ),
     Capability(
         "research.backtest_engine",
         "research",

@@ -52,6 +52,16 @@ class RegistryIntegrityTests(unittest.TestCase):
         assert isinstance(counts, dict)
         self.assertEqual(sum(counts.values()), len(registry.CAPABILITIES))
 
+    def test_the_documented_registry_matches_the_code(self) -> None:
+        from app.quant import registry_doc
+
+        document = (REPOSITORY / "docs" / "quant" / "CAPABILITY_REGISTRY.md").read_text()
+        self.assertEqual(
+            registry_doc.render(document),
+            document,
+            "docs/quant/CAPABILITY_REGISTRY.md is stale; run backend/scripts/generate_capability_registry.py",
+        )
+
     def test_unknown_key_raises(self) -> None:
         with self.assertRaises(KeyError):
             registry.by_key("capability.that.does.not.exist")

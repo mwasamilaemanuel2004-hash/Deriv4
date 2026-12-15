@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **70**
+Total capabilities: **76**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 29 |
+| `implemented` | 35 |
 | `partial` | 13 |
 | `data_required` | 6 |
 | `research_only` | 3 |
@@ -38,8 +38,8 @@ Total capabilities: **70**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
-| research | 4 |
-| trading | 17 |
+| research | 5 |
+| trading | 22 |
 | volatility | 6 |
 
 ## Checklist mapping (Phase 4B section 14)
@@ -173,6 +173,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 
 | Key | Capability | Status | Implementation | Evidence | Data requirement |
 | --- | --- | --- | --- | --- | --- |
+| `research.parameter_sweep` | Walk-forward parameter sweep over the moving-average crossover | `implemented` | `app.research.sweep` | `tests/test_research_sweep.py` | OHLCV bars |
 | `research.backtest_engine` | Backtesting, walk-forward, Monte Carlo and sensitivity | `implemented` | `app.research.backtest` | `tests/test_research_backtest.py` | OHLCV bars |
 | `research.replay_validation` | Replay validation on recorded data | `partial` | `app.validation.replay` | `tests/test_validation_center.py` | a recorded dataset version |
 | `research.paper_trading` | Paper trading | `partial` | `app.execution.modes` | `tests/test_execution_modes.py` | a strategy and provider data |
@@ -183,7 +184,12 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | Key | Capability | Status | Implementation | Evidence | Data requirement |
 | --- | --- | --- | --- | --- | --- |
 | `indicators.moving_averages` | SMA, EMA, WMA, HMA and VWMA | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
-| `strategy.dynamic_ma_crossover` | Dynamic moving average crossover | `partial` | `app.research.strategies (trend family) + app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `indicators.adaptive_averages` | DEMA, TEMA and KAMA adaptive moving averages | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `indicators.oscillators` | RSI, Stochastic oscillator and MACD | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `indicators.trend_system` | ADX with +DI/-DI, Aroon, Ichimoku and Donchian channels | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `indicators.volatility_bands` | Bollinger bands and Keltner channels | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `indicators.volume_flow` | VWAP, anchored VWAP and on-balance volume | `implemented` | `app.quant.indicators` | `tests/test_quant_indicators.py` | OHLCV bars |
+| `strategy.dynamic_ma_crossover` | Dynamic moving average crossover | `partial` | `app.research.strategies (trend family) + app.quant.indicators + app.research.sweep` | `tests/test_research_sweep.py` | OHLCV bars |
 | `strategy.momentum` | Momentum trading | `implemented` | `app.research.strategies: momentum family` | `tests/test_research_backtest.py` | OHLCV bars |
 | `strategy.trend_following` | Trend following | `implemented` | `app.research.strategies: trend family` | `tests/test_research_backtest.py` | OHLCV bars |
 | `strategy.mean_reversion` | Mean reversion | `implemented` | `app.research.strategies: mean_reversion family` | `tests/test_research_backtest.py` | OHLCV bars |

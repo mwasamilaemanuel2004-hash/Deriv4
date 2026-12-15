@@ -118,3 +118,330 @@ class ValidationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DemaTemaTests(unittest.TestCase):
+    def test_dema_matches_hand_computation(self) -> None:
+        # EMA(2) of [1,2,3,4] is [nan,1.5,2.5,3.5]; its EMA is [nan,nan,2,3].
+        # DEMA = 2*EMA - EMA(EMA), so index 2 is 2*2.5-2=3 and index 3 is 2*3.5-3=4.
+        result = indicators.dema([1.0, 2.0, 3.0, 4.0], 2)
+        self.assertTrue(np.isnan(result[0]))
+        self.assertTrue(np.isnan(result[1]))
+        self.assertAlmostEqual(result[2], 3.0)
+        self.assertAlmostEqual(result[3], 4.0)
+
+    def test_tema_matches_hand_computation(self) -> None:
+        # Third EMA of [1,2,3,4] with window 2 first exists at index 3:
+        # 3*3.5 - 3*3.0 + 2.5 = 4.0.
+        result = indicators.tema([1.0, 2.0, 3.0, 4.0], 2)
+        self.assertEqual(int(np.isnan(result[:3]).sum()), 3)
+        self.assertAlmostEqual(result[3], 4.0)
+
+    def test_reduced_lag_averages_return_the_price_on_a_straight_line(self) -> None:
+        line = np.arange(1.0, 21.0)
+        self.assertAlmostEqual(float(indicators.dema(line, 4)[-1]), 20.0)
+        self.assertAlmostEqual(float(indicators.tema(line, 4)[-1]), 20.0)
+
+    def test_constant_series_keeps_the_constant(self) -> None:
+        flat = [7.0] * 30
+        self.assertAlmostEqual(float(indicators.dema(flat, 5)[-1]), 7.0)
+        self.assertAlmostEqual(float(indicators.tema(flat, 5)[-1]), 7.0)
+
+    def test_short_series_is_all_nan(self) -> None:
+        self.assertTrue(np.all(np.isnan(indicators.dema([1.0, 2.0], 3))))
+        self.assertTrue(np.all(np.isnan(indicators.tema([1.0, 2.0], 3))))
+
+
+class KamaTests(unittest.TestCase):
+    def test_constant_series_stays_constant(self) -> None:
+        result = indicators.kama([5.0] * 20, 5)
+        self.assertTrue(np.isnan(result[4]))
+        self.assertTrue(np.allclose(result[5:], 5.0))
+
+    def test_adapts_faster_in_a_trend_than_in_chop(self) -> None:
+        # The efficiency ratio is 1 on a straight line and near 0 in chop, so a
+        # bar-to-bar step of the average is an order of magnitude larger in the
+        # trend. The distance to the last price is not a measure of adaptivity:
+        # in chop the average sits at the mean, which happens to be near the price.
+        trend = np.arange(1.0, 61.0)
+        chop = np.array([10.0, 11.0, 10.0, 11.0] * 15)
+        trend_step = abs(float(indicators.kama(trend, 10)[-1]) - float(indicators.kama(trend, 10)[-2]))
+        chop_step = abs(float(indicators.kama(chop, 10)[-1]) - float(indicators.kama(chop, 10)[-2]))
+        self.assertGreater(trend_step, 10.0 * chop_step)
+
+    def test_rejects_a_fast_window_above_slow(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.kama([1.0] * 20, 5, fast=10, slow=5)
+
+    def test_short_series_is_all_nan(self) -> None:
+        self.assertTrue(np.all(np.isnan(indicators.kama([1.0, 2.0], 5))))
+
+
+class RsiTests(unittest.TestCase):
+    def test_monotone_rise_is_one_hundred(self) -> None:
+        result = indicators.rsi(np.arange(1.0, 30.0), 5)
+        self.assertAlmostEqual(float(result[-1]), 100.0)
+
+    def test_monotone_fall_is_zero(self) -> None:
+        result = indicators.rsi(np.arange(30.0, 1.0, -1.0), 5)
+        self.assertAlmostEqual(float(result[-1]), 0.0)
+
+    def test_flat_series_is_fifty(self) -> None:
+        result = indicators.rsi([7.0] * 20, 5)
+        self.assertAlmostEqual(float(result[-1]), 50.0)
+
+    def test_warmup_is_nan_and_the_series_stays_in_range(self) -> None:
+        values = np.array([10.0, 11.0, 10.5, 12.0, 11.5, 11.0, 12.5, 13.0, 12.0, 12.5] * 3)
+        result = indicators.rsi(values, 6)
+        self.assertEqual(int(np.isnan(result[:6]).sum()), 6)
+        finite = result[6:]
+        self.assertTrue(np.all(finite >= 0.0) and np.all(finite <= 100.0))
+
+    def test_window_below_two_is_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.rsi([1.0, 2.0, 3.0], 1)
+
+
+class StochasticTests(unittest.TestCase):
+    def test_close_at_the_window_high_is_one_hundred(self) -> None:
+        result = indicators.stochastic([1.0, 2.0, 3.0], [0.0, 1.0, 2.0], [1.0, 2.0, 3.0], 3, 1)
+        self.assertAlmostEqual(float(result.percent_k[-1]), 100.0)
+
+    def test_close_at_the_window_low_is_zero(self) -> None:
+        result = indicators.stochastic([3.0, 2.0, 1.0], [2.0, 1.0, 0.0], [2.0, 1.0, 0.0], 3, 1)
+        self.assertAlmostEqual(float(result.percent_k[-1]), 0.0)
+
+    def test_zero_range_is_nan_not_fifty(self) -> None:
+        result = indicators.stochastic([5.0, 5.0, 5.0], [5.0, 5.0, 5.0], [5.0, 5.0, 5.0], 3, 2)
+        self.assertTrue(np.isnan(result.percent_k[-1]))
+
+    def test_percent_d_is_the_mean_of_percent_k(self) -> None:
+        highs = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+        lows = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+        closes = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+        result = indicators.stochastic(highs, lows, closes, 3, 3)
+        self.assertAlmostEqual(float(result.percent_d[-1]), float(np.mean(result.percent_k[-3:])))
+
+
+class MacdTests(unittest.TestCase):
+    def test_constant_series_has_a_flat_macd(self) -> None:
+        result = indicators.macd([5.0] * 60, 3, 6, 3)
+        self.assertAlmostEqual(float(result.line[-1]), 0.0)
+        self.assertAlmostEqual(float(result.signal[-1]), 0.0)
+        self.assertAlmostEqual(float(result.histogram[-1]), 0.0)
+
+    def test_line_starts_after_the_slow_window(self) -> None:
+        result = indicators.macd(np.arange(1.0, 30.0), 3, 6, 3)
+        self.assertEqual(int(np.isnan(result.line[:5]).sum()), 5)
+        self.assertTrue(np.isfinite(result.line[5]))
+
+    def test_fast_above_slow_is_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.macd([1.0] * 40, 10, 10, 3)
+
+
+class AdxTests(unittest.TestCase):
+    def test_uptrend_gives_positive_di_and_a_high_adx(self) -> None:
+        highs = np.arange(1.0, 40.0) + 0.5
+        lows = highs - 1.0
+        closes = highs - 0.2
+        result = indicators.adx(highs, lows, closes, 5)
+        self.assertGreater(float(result.plus_di[-1]), 0.0)
+        self.assertAlmostEqual(float(result.minus_di[-1]), 0.0)
+        self.assertAlmostEqual(float(result.adx[-1]), 100.0)
+
+    def test_downtrend_mirrors_the_uptrend(self) -> None:
+        highs = np.arange(40.0, 1.0, -1.0)
+        lows = highs - 1.0
+        closes = highs - 0.2
+        result = indicators.adx(highs, lows, closes, 5)
+        self.assertAlmostEqual(float(result.plus_di[-1]), 0.0)
+        self.assertGreater(float(result.minus_di[-1]), 0.0)
+
+    def test_stays_within_bounds(self) -> None:
+        highs = np.array([10.0, 11.0, 10.5, 12.0, 11.5, 11.0, 12.5, 13.0, 12.0, 12.5] * 3)
+        lows = highs - 1.0
+        closes = highs - 0.4
+        result = indicators.adx(highs, lows, closes, 6)
+        finite = result.adx[np.isfinite(result.adx)]
+        self.assertTrue(np.all(finite >= 0.0) and np.all(finite <= 100.0 + 1e-9))
+
+    def test_short_series_is_all_nan(self) -> None:
+        result = indicators.adx([1.0, 2.0], [0.5, 1.5], [0.8, 1.8], 5)
+        self.assertTrue(np.all(np.isnan(result.adx)))
+
+
+class AroonTests(unittest.TestCase):
+    def test_rising_series_puts_the_extreme_on_the_current_bar(self) -> None:
+        highs = np.arange(1.0, 40.0)
+        lows = highs - 1.0
+        result = indicators.aroon(highs, lows, 5)
+        self.assertAlmostEqual(float(result.up[-1]), 100.0)
+        self.assertAlmostEqual(float(result.down[-1]), 0.0)
+
+    def test_falling_series_mirrors_it(self) -> None:
+        highs = np.arange(40.0, 1.0, -1.0)
+        lows = highs - 1.0
+        result = indicators.aroon(highs, lows, 5)
+        self.assertAlmostEqual(float(result.up[-1]), 0.0)
+        self.assertAlmostEqual(float(result.down[-1]), 100.0)
+
+    def test_oscillator_is_the_difference(self) -> None:
+        highs = np.arange(1.0, 40.0)
+        lows = highs - 1.0
+        result = indicators.aroon(highs, lows, 5)
+        self.assertTrue(np.allclose(result.oscillator, result.up - result.down, equal_nan=True))
+
+
+class BollingerTests(unittest.TestCase):
+    def test_bands_match_hand_computation(self) -> None:
+        # Window [1,2,3]: mean 2, population deviation sqrt(2/3).
+        result = indicators.bollinger([1.0, 2.0, 3.0, 4.0, 5.0], 3, 2.0)
+        self.assertAlmostEqual(float(result.middle[2]), 2.0)
+        self.assertAlmostEqual(float(result.upper[2]), 2.0 + 2.0 * np.sqrt(2.0 / 3.0))
+        self.assertAlmostEqual(float(result.lower[2]), 2.0 - 2.0 * np.sqrt(2.0 / 3.0))
+
+    def test_percent_b_is_the_position_between_the_bands(self) -> None:
+        result = indicators.bollinger([1.0, 2.0, 3.0, 4.0, 5.0], 3, 2.0)
+        expected = (5.0 - float(result.lower[4])) / (float(result.upper[4]) - float(result.lower[4]))
+        self.assertAlmostEqual(float(result.percent_b[4]), expected)
+        self.assertAlmostEqual(
+            float(result.percent_b[2]),
+            (3.0 - float(result.lower[2])) / (float(result.upper[2]) - float(result.lower[2])),
+        )
+
+    def test_constant_series_has_no_band_width(self) -> None:
+        result = indicators.bollinger([5.0] * 10, 3, 2.0)
+        self.assertAlmostEqual(float(result.upper[-1]), 5.0)
+        self.assertAlmostEqual(float(result.lower[-1]), 5.0)
+        self.assertTrue(np.isnan(result.percent_b[-1]))
+
+    def test_non_positive_deviations_are_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.bollinger([1.0, 2.0, 3.0], 3, 0.0)
+
+
+class KeltnerTests(unittest.TestCase):
+    def test_constant_series_collapses_the_bands(self) -> None:
+        result = indicators.keltner([5.0] * 20, [5.0] * 20, [5.0] * 20, 5, 2.0, 5)
+        self.assertAlmostEqual(float(result.middle[-1]), 5.0)
+        self.assertAlmostEqual(float(result.upper[-1]), 5.0)
+        self.assertAlmostEqual(float(result.lower[-1]), 5.0)
+
+    def test_bands_are_the_atr_multiple_apart(self) -> None:
+        highs = np.arange(1.0, 40.0) + 0.5
+        lows = highs - 1.0
+        closes = highs - 0.2
+        result = indicators.keltner(highs, lows, closes, 5, 2.0, 5)
+        band = float(result.upper[-1]) - float(result.middle[-1])
+        self.assertAlmostEqual(band, 2.0 * float(indicators.atr(highs, lows, closes, 5)[-1]))
+
+    def test_non_positive_multiplier_is_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.keltner([2.0] * 5, [1.0] * 5, [1.5] * 5, 3, -1.0, 3)
+
+
+class DonchianTests(unittest.TestCase):
+    def test_channel_tracks_the_window_extremes(self) -> None:
+        result = indicators.donchian([1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 2.0, 3.0], 2)
+        self.assertTrue(np.isnan(result.upper[0]))
+        self.assertAlmostEqual(float(result.upper[1]), 2.0)
+        self.assertAlmostEqual(float(result.upper[3]), 4.0)
+        self.assertAlmostEqual(float(result.lower[3]), 2.0)
+        self.assertAlmostEqual(float(result.middle[3]), 3.0)
+
+    def test_upper_is_never_below_lower(self) -> None:
+        highs = np.array([10.0, 11.0, 10.5, 12.0, 11.5, 11.0, 12.5, 13.0])
+        lows = highs - 1.5
+        result = indicators.donchian(highs, lows, 3)
+        finite = np.isfinite(result.upper)
+        self.assertTrue(np.all(result.upper[finite] >= result.lower[finite]))
+
+
+class IchimokuTests(unittest.TestCase):
+    def test_lines_match_hand_computation(self) -> None:
+        highs = np.arange(1.0, 11.0)
+        lows = highs - 1.0
+        closes = highs - 0.5
+        result = indicators.ichimoku(highs, lows, closes, 3, 5, 7, 2)
+        # tenkan = (highest high + lowest low)/2 over 3 bars: (10 + 7)/2.
+        self.assertAlmostEqual(float(result.conversion[-1]), 8.5)
+        # kijun over 5 bars: (10 + 5)/2.
+        self.assertAlmostEqual(float(result.base[-1]), 7.5)
+
+    def test_spans_are_displaced_and_cannot_see_the_future(self) -> None:
+        highs = np.arange(1.0, 11.0)
+        lows = highs - 1.0
+        closes = highs - 0.5
+        shift = 3
+        result = indicators.ichimoku(highs, lows, closes, 3, 5, 7, shift)
+        self.assertTrue(np.all(np.isnan(result.span_a[:shift])))
+        raw = (result.conversion + result.base) / 2.0
+        self.assertAlmostEqual(float(result.span_a[-1]), float(raw[-1 - shift]))
+
+    def test_a_changed_bar_moves_only_the_displaced_value(self) -> None:
+        shift = 2
+        highs = list(np.arange(1.0, 21.0))
+        lows = [value - 1.0 for value in highs]
+        closes = [value - 0.5 for value in highs]
+        before = indicators.ichimoku(highs, lows, closes, 3, 5, 7, shift)
+
+        # A bar so late that its displaced value falls off the end changes nothing.
+        late = list(highs)
+        late[-1] += 50.0
+        unchanged = indicators.ichimoku(late, lows, closes, 3, 5, 7, shift)
+        self.assertTrue(np.allclose(before.span_a, unchanged.span_a, equal_nan=True))
+        self.assertTrue(np.allclose(before.span_b, unchanged.span_b, equal_nan=True))
+
+        # A bar early enough that its displaced value is still in the array moves
+        # exactly that index and nothing before it.
+        early = list(highs)
+        early[10] += 50.0
+        shifted = indicators.ichimoku(early, lows, closes, 3, 5, 7, shift)
+        self.assertNotAlmostEqual(float(before.span_a[10 + shift]), float(shifted.span_a[10 + shift]))
+        self.assertTrue(
+            np.allclose(before.span_a[: 10 + shift], shifted.span_a[: 10 + shift], equal_nan=True)
+        )
+
+    def test_negative_displacement_is_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.ichimoku([2.0] * 5, [1.0] * 5, [1.5] * 5, 2, 3, 4, -1)
+
+
+class VwapTests(unittest.TestCase):
+    def test_cumulative_vwap_matches_hand_computation(self) -> None:
+        # Typical prices are 4/3 and 10/3, with equal volume, so the running
+        # average is 4/3 and then (4/3 + 10/3)/2 = 7/3.
+        result = indicators.vwap([2.0, 4.0], [1.0, 3.0], [1.0, 3.0], [10.0, 10.0])
+        self.assertAlmostEqual(float(result[0]), 4.0 / 3.0)
+        self.assertAlmostEqual(float(result[1]), 7.0 / 3.0)
+
+    def test_anchor_restarts_the_accumulation(self) -> None:
+        result = indicators.vwap([2.0, 4.0], [1.0, 3.0], [1.0, 3.0], [10.0, 10.0], anchor=1)
+        self.assertTrue(np.isnan(result[0]))
+        self.assertAlmostEqual(float(result[1]), 10.0 / 3.0)
+
+    def test_zero_volume_is_nan_rather_than_zero(self) -> None:
+        result = indicators.vwap([2.0, 2.0], [1.0, 1.0], [1.0, 1.0], [0.0, 0.0])
+        self.assertTrue(np.all(np.isnan(result)))
+
+    def test_invalid_inputs_are_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.vwap([2.0, 2.0], [1.0, 1.0], [1.0, 1.0], [10.0])
+        with self.assertRaises(IndicatorError):
+            indicators.vwap([2.0, 2.0], [1.0, 1.0], [1.0, 1.0], [-1.0, 10.0])
+        with self.assertRaises(IndicatorError):
+            indicators.vwap([2.0, 2.0], [1.0, 1.0], [1.0, 1.0], [10.0, 10.0], anchor=5)
+
+
+class ObvTests(unittest.TestCase):
+    def test_signed_volume_accumulates(self) -> None:
+        result = indicators.obv([1.0, 2.0, 1.5, 2.0], [10.0, 20.0, 30.0, 40.0])
+        self.assertAlmostEqual(float(result[0]), 0.0)
+        self.assertAlmostEqual(float(result[1]), 20.0)
+        self.assertAlmostEqual(float(result[2]), -10.0)
+        self.assertAlmostEqual(float(result[3]), 30.0)
+
+    def test_length_mismatch_is_rejected(self) -> None:
+        with self.assertRaises(IndicatorError):
+            indicators.obv([1.0, 2.0], [10.0])

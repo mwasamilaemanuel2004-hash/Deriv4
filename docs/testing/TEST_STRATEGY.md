@@ -54,7 +54,7 @@
 
 ## What the Coinbase adapter tests prove
 
-`backend/tests/test_coinbase_adapter.py` (49 tests) drives the real transport
+`backend/tests/test_coinbase_adapter.py` (50 tests) drives the real transport
 code against local servers, so the suite stays offline and deterministic.
 
 - Symbol spellings normalise to `BASE-QUOTE`; an unrecognisable symbol is sent
@@ -334,6 +334,47 @@ cd backend && ../.venv/bin/bandit -r app -ll -q
 cd backend && ../.venv/bin/pip-audit -r requirements.txt
 cd frontend && npm run lint && npm run build && npm test
 ```
+
+## What the quant library tests prove
+
+`backend/tests/test_quant_indicators.py` (66 tests) checks numbers, not
+importability.
+
+- DEMA and TEMA match a hand computation on a four-point series and reproduce the
+  price on a straight line; both are NaN for every warm-up bar.
+- KAMA holds a constant series constant, and its bar-to-bar step is an order of
+  magnitude larger in a trend than in chop.
+- RSI is 100 on a monotone rise, 0 on a monotone fall and 50 on a flat series, and
+  stays inside [0, 100] on a mixed series.
+- The stochastic oscillator is 100 when the close is the window high and 0 when it
+  is the window low; a window with no range is NaN, not an invented 50.
+- MACD of a constant series is zero, and the line starts after the slow window.
+- ADX is 100 on a pure trend, +DI and -DI mirror between an uptrend and a
+  downtrend, and every value stays inside [0, 100].
+- Aroon is 100/0 on a rising series and 0/100 on a falling one.
+- Bollinger bands match a hand-computed population deviation, %B is the position
+  between the bands, and a constant series has no band width.
+- Keltner bands are exactly `multiplier * ATR` from the middle line.
+- Donchian upper is never below lower; Ichimoku's spans are displaced, and moving
+  a bar moves only the displaced value it feeds.
+- VWAP matches a hand computation, restarts at its anchor, and reports NaN rather
+  than zero when no volume has traded.
+- Every invalid input (short volume, negative volume, anchor outside the series,
+  non-positive width) raises `IndicatorError`.
+
+`backend/tests/test_research_sweep.py` (12 tests) checks the search rather than a
+result.
+
+- One candidate per valid fast/slow pair; pairs where fast is not shorter are
+  skipped.
+- The winner is the highest out-of-sample net profit among the candidates the gate
+  could measure, and its rank in the in-sample ordering is reported.
+- A short series produces no winner at all, instead of a default zero.
+- The same seed gives the same report; the report is JSON-serialisable and carries
+  the multiple-testing caveats.
+
+`tests/test_quant_registry.py::test_the_documented_registry_matches_the_code` fails
+when `docs/quant/CAPABILITY_REGISTRY.md` no longer matches `app/quant/registry.py`.
 
 ## Gaps
 

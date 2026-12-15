@@ -177,6 +177,22 @@ docker compose build && docker compose up -d
   which records DNS/TCP/TLS/HTTP and the adapter result in one JSON artifact.
   Never close B1 on anything but `state: "connected"` plus a stored dataset.
 
+## Quant library and capability registry
+
+- `app/quant/indicators.py` returns full-length, NaN-padded arrays and a
+  `NamedTuple` for every multi-line indicator. The Ichimoku lagging span is
+  deliberately not returned: it is future price.
+- `docs/quant/CAPABILITY_REGISTRY.md` is generated. After changing
+  `app/quant/registry.py` run
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/generate_capability_registry.py`;
+  `tests/test_quant_registry.py` fails when the document is stale.
+- `app/research/sweep.py` searches fast/slow windows with the full proof gate. It
+  reports the distribution, the in-sample rank of the winner and the
+  multiple-testing caveats. It never returns "profitable"; do not present its
+  best candidate as a strategy.
+- A capability is `implemented` only when the entry names a module and a test that
+  asserts numbers. Adding a function without a test is not a capability.
+
 ## Environment
 
 - Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not
