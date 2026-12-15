@@ -62,3 +62,84 @@ class PriceSeries:
         if boundary < MIN_BARS or len(self.prices) - boundary < MIN_BARS:
             raise SeriesError("both halves must hold at least the minimum number of bars")
         return self.slice(0, boundary), self.slice(boundary)
+
+
+@dataclass(frozen=True)
+class Candle:
+    """One OHLCV bar. ``provider_timestamp`` keeps the provider's own value."""
+
+    start: float
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: float
+    provider_timestamp: object = None
+
+    def as_row(self) -> list[float]:
+        return [self.start, self.open, self.high, self.low, self.close, self.volume]
+
+
+@dataclass(frozen=True)
+class CandleSeries:
+    """A validated OHLCV series that still knows where it came from.
+
+    Validation happens here, not in the adapter, so every provider's candles are
+    held to the same invariants before anything stores or backtests them.
+    """
+
+    symbol: str
+    division: str
+    source: str
+    timeframe: str
+    interval_seconds: float
+    candles: tuple[Candle, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.candles) < MIN_BARS:
+            raise SeriesError(f"at least {MIN_BARS} candles are required, got {len(self.candles)}")
+        if self.interval_seconds <= 0:
+            raise SeriesError("interval_seconds must be positive")
+        previous: float | None = None
+        for index, candle in enumerate(self.candles):
+            if min(candle.open, candle.high, candle.low, candle.close) <= 0:
+                raise SeriesError(f"candle {index} has a non-positive price")
+            if candle.volume < 0:
+                raise SeriesError(f"candle {index} has a negative volume")
+            if candle.low > min(candle.open, candle.close) or candle.high < max(candle.open, candle.close):
+                raise SeriesError(f"candle {index} violates low <= open/close <= high")
+            if previous is not None and candle.start <= previous:
+                raise SeriesError(f"candle {index} is not strictly after its predecessor")
+            previous = candle.start
+
+    def __len__(self) -> int:
+        return len(self.candles)
+
+    @property
+    def closes(self) -> tuple[float, ...]:
+        return tuple(candle.close for candle in self.candles)
+
+    @property
+    def timestamps(self) -> tuple[float, ...]:
+        return tuple(candle.start for candle in self.candles)
+
+    def as_price_series(self) -> PriceSeries:
+        """Close-only view, so every existing research path can use the data."""
+
+        return PriceSeries(
+            symbol=self.symbol,
+            division=self.division,
+            source=self.source,
+            prices=self.closes,
+            timestamps=self.timestamps,
+        )
+
+    def gaps(self) -> tuple[int, ...]:
+        """Index positions where a window is missing (empty when contiguous)."""
+
+        missing: list[int] = []
+        for index, (previous, following) in enumerate(zip(self.candles, self.candles[1:], strict=False)):
+            expected = self.interval_seconds
+            if following.start - previous.start > expected * 1.5:
+                missing.append(index + 1)
+        return tuple(missing)

@@ -31,7 +31,7 @@ BLOCKED_STATES = frozenset(
         ConnectionState.UNAVAILABLE.value,
     }
 )
-DIVISION_PROVIDERS: dict[str, str] = {"deriv": "deriv"}
+DIVISION_PROVIDERS: dict[str, str] = {"deriv": "deriv", "crypto": "coinbase"}
 
 
 @dataclass(frozen=True)

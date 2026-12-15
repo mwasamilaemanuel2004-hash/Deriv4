@@ -7,6 +7,7 @@ a connected state.
 
 from app.enums import MarketDivision
 from app.health import AdapterHealth
+from app.integrations.coinbase import CoinbaseAdapter
 from app.integrations.contracts import IntegrationAdapter, ProbeNotSupported
 from app.integrations.deriv_adapter import DerivAdapter
 from app.integrations.ultron import UltronMcpAdapter
@@ -45,14 +46,7 @@ def build_registry() -> dict[str, IntegrationAdapter]:
             docs_url="https://bybit-exchange.github.io/docs/v5/intro",
             credential_requirements=("BYBIT_API_KEY", "BYBIT_API_SECRET"),
         ),
-        UnavailableAdapter(
-            provider="coinbase",
-            display_name="Coinbase",
-            kind="market_data+execution",
-            divisions=CRYPTO,
-            docs_url="https://docs.cdp.coinbase.com/",
-            credential_requirements=("COINBASE_API_KEY", "COINBASE_API_SECRET"),
-        ),
+        CoinbaseAdapter(),
         UnavailableAdapter(
             provider="exness_mt5",
             display_name="Exness / MetaTrader 5",

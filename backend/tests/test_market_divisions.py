@@ -75,16 +75,24 @@ class MarketDivisionTests(unittest.TestCase):
             },
         )
 
-    def test_only_deriv_is_reported_as_implemented(self) -> None:
+    def test_deriv_and_crypto_are_the_only_implemented_divisions(self) -> None:
         implemented = [
             division for division, spec in DIVISION_SPECS.items() if spec.state is CapabilityState.IMPLEMENTED
         ]
 
-        self.assertEqual(implemented, [MarketDivision.DERIV])
+        self.assertEqual(implemented, [MarketDivision.DERIV, MarketDivision.CRYPTO])
         for division, spec in DIVISION_SPECS.items():
-            if division is MarketDivision.DERIV:
+            if division in (MarketDivision.DERIV, MarketDivision.CRYPTO):
                 continue
             self.assertIs(spec.state, CapabilityState.UNAVAILABLE)
+
+    def test_crypto_has_market_data_but_no_execution(self) -> None:
+        bundle = build_default_registry().get(MarketDivision.CRYPTO)
+
+        assert bundle is not None
+        self.assertEqual(bundle.market_data.provider, "coinbase")
+        self.assertIsNone(bundle.execution)
+        self.assertFalse(bundle.capability_report()["execution_available"])
 
     def test_default_registry_reports_every_division(self) -> None:
         reports = build_default_registry().spec_reports()

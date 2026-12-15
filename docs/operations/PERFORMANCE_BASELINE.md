@@ -18,6 +18,26 @@ These numbers include TestClient and Python overhead. They are valid for
 before/after comparisons on the same machine. They are **not** production
 capacity claims: production runs PostgreSQL and a real ASGI server.
 
+## External provider latency (Phase 4B-2, 2026-12-15)
+
+Measured with `backend/scripts/coinbase_evidence.py` against the live public
+Coinbase Exchange endpoints from the same container. Network time dominates; these
+are the numbers a research job actually waits for, not platform overhead.
+
+| Operation | Result |
+| --- | --- |
+| `GET /time` + `GET /products` (probe) | 202 ms total, 847 products |
+| 900 `BTC-USD` 1m bars | 3 paged requests, 0 gaps |
+| Ticker stream first message | under 1 s after subscribe (3 tickers + 1 heartbeat in 1 s) |
+
+Client-side throttling is 0.1 s between requests, so a 900-bar backfill takes at
+least 0.3 s of deliberate spacing plus network time. Reproduce with:
+
+```bash
+cd backend
+PYTHONPATH=. ../.venv/bin/python scripts/coinbase_evidence.py --count 900 --fresh
+```
+
 ## Results (Phase 1, after changes)
 
 | Endpoint | Samples | p50 | p95 | p99 | max | req/s |
