@@ -1,7 +1,8 @@
 # News and Event Intelligence
 
-Status: **IMPLEMENTED, TESTED** for the engine; **UNAVAILABLE** for every source
-adapter. No component in this document fetches data.
+Status: **IMPLEMENTED, TESTED** for the engine and its persistence;
+**UNAVAILABLE** for every source adapter. No component in this document fetches
+data.
 
 ## Why it exists
 
@@ -22,8 +23,8 @@ COLLECT → NORMALIZE → DEDUPLICATE → VERIFY SOURCE → CLASSIFY
 ```
 
 `COLLECT` is the adapter's job. Today the only producers are
-`POST /api/news/events` (operator or service) and `POST /api/news/analyze`
-(pure, stateless).
+`POST /api/news/events` (operator or service, persisted) and
+`POST /api/news/analyze` (pure, stateless).
 
 ## Contracts
 
@@ -116,6 +117,34 @@ HARD_RISK → EXECUTION`. The research boost is applied *after* dampening, so
 validated research cannot outvote a live event. `PipelineStage.NEWS` is recorded
 on every decision that reaches it, including when it changes nothing.
 
+## Persistence
+
+`market_events` (migration `0011`) stores what the pipeline concluded:
+
+| Column group | Columns |
+| --- | --- |
+| Identity | `event_id` (unique), `fingerprint` |
+| Provenance | `source`, `tier`, `confirmation`, `url`, `published_at`, `event_at`, `retrieved_at` |
+| Interpretation | `category`, `entities`, `symbols`, `divisions`, `tags`, `notes`, `scenarios` |
+| Weight | `materiality`, `surprise` |
+| Lineage | `duplicate_of`, `correction_of`, `created_at`, `updated_at` |
+
+Rules enforced by `app/news/store.py` and its tests:
+
+* `record_event` is the only writer. A duplicate keeps its `event_id` and is
+  replaced only by an interpretation of equal or higher materiality, so a
+  weaker copy of a confirmed story cannot downgrade it.
+* `recent` uses the monitor's precedence — event time, then publication, then
+  retrieval — so the read and the rule cannot disagree.
+* `purge_before` deletes by retrieval time with a 90-day default
+  (`retention_cutoff`), which is what "we kept it this long" means.
+* Scenarios round-trip as JSON: direction, divisions, confidence, horizon,
+  rationale.
+
+Retention is a function, not a scheduled job. A worker that calls
+`purge_before` on a schedule is open work (MW-047 covers alerting; retention
+scheduling is tracked there as well).
+
 ## API
 
 | Route | Permission | Notes |
@@ -124,8 +153,8 @@ on every decision that reaches it, including when it changes nothing.
 | `GET /api/news/categories` | `system.read` | Categories and default divisions |
 | `POST /api/news/analyze` | `system.read` | Pure; uses a throwaway pipeline |
 | `POST /api/news/events` | `system.operate` | Records into the live monitor |
-| `GET /api/news/events` | `system.read` | Recent events, newest first |
-| `GET /api/news/assessment?division=forex` | `system.read` | What Mother Brain would be told now |
+| `GET /api/news/events` | `system.read` | Stored events, newest first |
+| `GET /api/news/assessment?division=forex` | `system.read` | Assessment computed from stored events |
 
 ## Invariants (enforced by tests)
 
@@ -143,11 +172,12 @@ on every decision that reaches it, including when it changes nothing.
 | File | Count | Covers |
 | --- | --- | --- |
 | `backend/tests/test_news_intelligence.py` | 30 | Classification, materiality, surprise, scenarios, dedupe, windows, retraction, conflicts, source honesty, Mother Brain integration |
-| `backend/tests/test_api_news.py` | 9 | Authentication, honest sources, deterministic analysis, `other`, operator-only ingest, division validation, OpenAPI |
+| `backend/tests/test_news_store.py` | 7 | Round-trip, duplicate upgrade, weaker copy refused, ordering, monitor reach, assessment from rows, retention |
+| `backend/tests/test_api_news.py` | 11 | Authentication, honest sources, deterministic analysis, `other`, operator-only ingest, persistence and dedupe, stored-event assessment, division validation, OpenAPI |
+| `backend/tests/test_migrations.py` | +1 | `0011` up/down reversibility |
 
 ## Open work
 
-* Persistence and retention (MW-045).
 * Authenticated adapters (MW-046).
-* Alert delivery for material events (MW-047).
+* Alert delivery and scheduled retention for material events (MW-047).
 * Learned classification behind the same contract (debt 50).

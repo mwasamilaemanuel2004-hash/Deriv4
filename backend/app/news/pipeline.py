@@ -11,6 +11,7 @@ only ever turns TRADE into WAIT, and the dampener only ever lowers confidence.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -171,89 +172,106 @@ class EventPipeline:
         now: datetime,
         symbols: tuple[str, ...] = (),
     ) -> NewsAssessment:
-        """What the news picture says about a decision right now.
+        """What the news picture says about a decision right now."""
 
-        Holding is conservative and only applies to a material, confirmed event
-        that is either imminent (event time still ahead) or inside the monitor
-        window. Everything else becomes a dampener.
-        """
-
-        relevant = [
-            event
-            for event in self._records.values()
-            if set(event.divisions) & set(divisions)
-            and (not symbols or not event.symbols or set(event.symbols) & set(symbols))
-            and event.confirmation is not ConfirmationStatus.RETRACTED
-        ]
-        if not relevant:
-            return NewsAssessment(
-                hold=False, reason="No event intelligence touches this market.", dampener=0.0
-            )
-
-        active: list[EventRecord] = []
-        undated: list[EventRecord] = []
-        holding: list[EventRecord] = []
-        for event in relevant:
-            when = event.event_at or event.published_at
-            if when is None:
-                # An undated story cannot justify a hold; it can still dampen.
-                undated.append(event)
-                continue
-            if when.tzinfo is None:
-                when = when.replace(tzinfo=UTC)
-            if when - PRE_EVENT_WINDOW <= now <= when + MONITOR_WINDOW:
-                active.append(event)
-                if event.materiality >= HOLD_MATERIALITY and when - HOLD_BEFORE <= now <= when + HOLD_AFTER:
-                    holding.append(event)
-
-        if holding:
-            soonest = min(
-                holding,
-                key=lambda event: abs(((event.event_at or event.published_at or now) - now).total_seconds()),
-            )
-            return NewsAssessment(
-                hold=True,
-                reason=(
-                    f"Material event in its release window: {soonest.category.value} "
-                    f"from {soonest.source} (materiality {soonest.materiality:.2f})."
-                ),
-                dampener=0.0,
-                events=tuple(active + undated),
-            )
-
-        watched = active + undated
-        if not watched:
-            return NewsAssessment(
-                hold=False, reason="No event is inside its monitoring window.", dampener=0.0
-            )
-
-        highest = max(event.materiality for event in watched)
-        dampener = round(min(MAX_DAMPENER, highest * 0.5), 4)
-        return NewsAssessment(
-            hold=False,
-            reason=(
-                f"{len(watched)} event(s) touch this market; confidence reduced by "
-                f"{dampener:.2f} rather than blocked."
-            ),
-            dampener=dampener,
-            events=tuple(watched),
-        )
+        return assess_records(self._records.values(), divisions=divisions, now=now, symbols=symbols)
 
     def conflicts(self, *, divisions: tuple[str, ...], now: datetime) -> list[EventRecord]:
         """Events whose scenarios disagree on direction, for the review queue."""
 
-        found: list[EventRecord] = []
-        for event in self._records.values():
-            if not set(event.divisions) & set(divisions):
-                continue
-            directions = {scenario.direction for scenario in event.scenarios}
-            if Direction.BULLISH in directions and Direction.BEARISH in directions:
-                when = event.event_at or event.published_at or event.retrieved_at
-                if when.tzinfo is None:
-                    when = when.replace(tzinfo=UTC)
-                if now - when <= MONITOR_WINDOW:
-                    found.append(event)
-        return found
+        return conflicting_records(self._records.values(), divisions=divisions, now=now)
+
+
+def assess_records(
+    records: Iterable[EventRecord],
+    *,
+    divisions: tuple[str, ...],
+    now: datetime,
+    symbols: tuple[str, ...] = (),
+) -> NewsAssessment:
+    """What a set of events says about a decision right now.
+
+    Holding is conservative and only applies to a material, confirmed event that
+    is either imminent (event time still ahead) or inside the monitor window.
+    Everything else becomes a dampener. Records may come from any store; the
+    rule does not depend on where they were kept.
+    """
+
+    relevant = [
+        event
+        for event in records
+        if set(event.divisions) & set(divisions)
+        and (not symbols or not event.symbols or set(event.symbols) & set(symbols))
+        and event.confirmation is not ConfirmationStatus.RETRACTED
+    ]
+    if not relevant:
+        return NewsAssessment(hold=False, reason="No event intelligence touches this market.", dampener=0.0)
+
+    active: list[EventRecord] = []
+    undated: list[EventRecord] = []
+    holding: list[EventRecord] = []
+    for event in relevant:
+        when = event.event_at or event.published_at
+        if when is None:
+            # An undated story cannot justify a hold; it can still dampen.
+            undated.append(event)
+            continue
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        if when - PRE_EVENT_WINDOW <= now <= when + MONITOR_WINDOW:
+            active.append(event)
+            if event.materiality >= HOLD_MATERIALITY and when - HOLD_BEFORE <= now <= when + HOLD_AFTER:
+                holding.append(event)
+
+    if holding:
+        soonest = min(
+            holding,
+            key=lambda event: abs(((event.event_at or event.published_at or now) - now).total_seconds()),
+        )
+        return NewsAssessment(
+            hold=True,
+            reason=(
+                f"Material event in its release window: {soonest.category.value} "
+                f"from {soonest.source} (materiality {soonest.materiality:.2f})."
+            ),
+            dampener=0.0,
+            events=tuple(active + undated),
+        )
+
+    watched = active + undated
+    if not watched:
+        return NewsAssessment(hold=False, reason="No event is inside its monitoring window.", dampener=0.0)
+
+    highest = max(event.materiality for event in watched)
+    dampener = round(min(MAX_DAMPENER, highest * 0.5), 4)
+    return NewsAssessment(
+        hold=False,
+        reason=(
+            f"{len(watched)} event(s) touch this market; confidence reduced by "
+            f"{dampener:.2f} rather than blocked."
+        ),
+        dampener=dampener,
+        events=tuple(watched),
+    )
+
+
+def conflicting_records(
+    records: Iterable[EventRecord], *, divisions: tuple[str, ...], now: datetime
+) -> list[EventRecord]:
+    """Events whose scenarios disagree on direction, for the review queue."""
+
+    found: list[EventRecord] = []
+    for event in records:
+        if not set(event.divisions) & set(divisions):
+            continue
+        directions = {scenario.direction for scenario in event.scenarios}
+        if Direction.BULLISH in directions and Direction.BEARISH in directions:
+            when = event.event_at or event.published_at or event.retrieved_at
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=UTC)
+            if now - when <= MONITOR_WINDOW:
+                found.append(event)
+    return found
 
 
 pipeline = EventPipeline()

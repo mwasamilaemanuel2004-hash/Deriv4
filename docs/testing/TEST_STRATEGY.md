@@ -390,9 +390,9 @@ when `docs/quant/CAPABILITY_REGISTRY.md` no longer matches `app/quant/registry.p
 
 | Suite | Result |
 | --- | --- |
-| Backend (`pytest -q tests`) | 1027 passed, 110 subtests passed |
+| Backend (`pytest -q tests`) | 1037 passed, 110 subtests passed |
 | Frontend (`npm test -- --run`) | 51 passed (8 files) |
-| Static | ruff clean, 186 files formatted, mypy clean (125 files), bandit `-ll` clean |
+| Static | ruff clean, 188 files formatted, mypy clean (126 files), bandit `-ll` clean |
 | Supply chain | `pip-audit` blocking; `gitleaks` secret scan job |
 
 The count is recorded per increment in `docs/upgrade/PHASE_1_INCREMENT_*.md`; a

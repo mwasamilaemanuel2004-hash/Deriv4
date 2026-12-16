@@ -1047,3 +1047,46 @@ class SuperAgentObjective(Base):
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class MarketEvent(Base):
+    """One news or event record, as the pipeline interpreted it.
+
+    The unique ``event_id`` is the fingerprint-derived identity, so a syndicated
+    copy updates the existing row instead of adding a second one. ``materiality``
+    and ``surprise`` are stored as floats because they are scores, not money.
+    Everything the engine inferred is kept, including the notes that say what it
+    could not establish.
+    """
+
+    __tablename__ = "market_events"
+    __table_args__ = (
+        Index("ix_market_events_fingerprint", "fingerprint"),
+        Index("ix_market_events_retrieved", "retrieved_at"),
+        Index("ix_market_events_category_event", "category", "event_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(32), unique=True)
+    fingerprint: Mapped[str] = mapped_column(String(32))
+    source: Mapped[str] = mapped_column(String(64))
+    tier: Mapped[str] = mapped_column(String(16))
+    confirmation: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(32), index=True)
+    headline: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    entities: Mapped[list[str]] = mapped_column(JSON, default=list)
+    symbols: Mapped[list[str]] = mapped_column(JSON, default=list)
+    divisions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    notes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    scenarios: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    materiality: Mapped[float] = mapped_column(Float, default=0.0)
+    surprise: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duplicate_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    correction_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

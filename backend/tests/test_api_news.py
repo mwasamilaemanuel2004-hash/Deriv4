@@ -6,11 +6,14 @@ import unittest
 
 import support  # noqa: F401  (must be imported before app modules)
 
+from datetime import UTC, datetime, timedelta
+
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import User
+from app.models import MarketEvent, User
 from app.security import assign_role
 
 
@@ -111,9 +114,56 @@ class NewsApiTests(unittest.TestCase):
         )
         self.assertEqual(created.status_code, 200, created.text)
         self.assertFalse(created.json()["duplicate"])
+        self.assertTrue(created.json()["stored"])
         listed = self.client.get("/api/news/events", headers=auth(token)).json()
         self.assertEqual(len(listed["events"]), 1)
         self.assertEqual(listed["events"][0]["category"], "supply_disruption")
+
+    def test_ingest_persists_and_collapses_a_duplicate(self) -> None:
+        token = self.admin_token()
+        item = {
+            "source": "test.wire",
+            "headline": "ECB raises rates by 25 basis points",
+            "tier": "primary_news",
+            "confirmation": "reported",
+        }
+        first = self.client.post("/api/news/events", json=item, headers=auth(token))
+        self.assertEqual(first.status_code, 200, first.text)
+        second = self.client.post(
+            "/api/news/events",
+            json={**item, "confirmation": "official"},
+            headers=auth(token),
+        )
+        self.assertEqual(second.status_code, 200, second.text)
+        self.assertTrue(second.json()["duplicate"])
+        self.assertFalse(second.json()["stored"])
+        self.assertEqual(second.json()["record"]["event_id"], first.json()["record"]["event_id"])
+
+        with SessionLocal() as db:
+            rows = db.execute(select(MarketEvent)).scalars().all()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].confirmation, "official")
+
+    def test_a_stored_event_drives_the_assessment(self) -> None:
+        token = self.admin_token()
+        event_at = datetime.now(UTC) + timedelta(minutes=5)
+        self.client.post(
+            "/api/news/events",
+            json={
+                "source": "test.wire",
+                "headline": "Federal Reserve announces emergency rate cut",
+                "tier": "official",
+                "confirmation": "official",
+                "divisions": ["forex"],
+                "event_at": event_at.isoformat(),
+            },
+            headers=auth(token),
+        )
+        body = self.client.get("/api/news/assessment?division=forex", headers=auth(token)).json()
+        self.assertTrue(body["hold"], body)
+        self.assertIn("release window", body["reason"])
+        unrelated = self.client.get("/api/news/assessment?division=metals", headers=auth(token)).json()
+        self.assertFalse(unrelated["hold"])
 
     def test_assessment_requires_a_known_division(self) -> None:
         token = self.register()

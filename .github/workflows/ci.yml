@@ -191,7 +191,7 @@ jobs:
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0010":
+          if health["schema_revision"] != "0011":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["status"] not in {"ok", "degraded"}:
               raise SystemExit(f"unexpected health status: {health['status']}")

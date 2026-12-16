@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.enums import MarketDivision
 from app.models import User
+from app.news import store
 from app.news.classify import default_divisions
 from app.news.contracts import (
     ConfirmationStatus,
@@ -24,7 +25,12 @@ from app.news.contracts import (
     RawItem,
     SourceTier,
 )
-from app.news.pipeline import HOLD_MATERIALITY, MONITOR_WINDOW, EventPipeline, pipeline
+from app.news.pipeline import (
+    HOLD_MATERIALITY,
+    MONITOR_WINDOW,
+    EventPipeline,
+    assess_records,
+)
 from app.news.sources import news_sources
 from app.security.rbac import require_permission
 
@@ -116,23 +122,41 @@ def analyze(body: AnalyzeIn, _: Reader) -> dict[str, object]:
 
 @router.post("/events")
 def ingest_event(body: AnalyzeIn, db: Annotated[Session, Depends(get_db)], _: Operator) -> dict[str, object]:
-    """Record an event in the live monitor, collapsing syndicated duplicates."""
+    """Record an event, collapsing syndicated duplicates.
 
-    result = pipeline.ingest(_item(body), now=datetime.now(UTC))
-    return {"record": result.record.as_dict(), "duplicate": result.duplicate}
+    The engine analyses the item, then the row is written through
+    ``app.news.store``. The ``duplicate`` flag reports that the identity already
+    existed; the stored interpretation is only replaced by an equal or stronger
+    one.
+    """
+
+    now = datetime.now(UTC)
+    result = EventPipeline().ingest(_item(body), now=now)
+    stored, created = store.record_event(db, result.record)
+    db.commit()
+    return {
+        "record": stored.as_dict(),
+        "duplicate": not created,
+        "stored": created,
+    }
 
 
 @router.get("/events")
-def list_events(_: Reader, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, object]:
-    return {"events": [event.as_dict() for event in pipeline.events(limit=limit)]}
+def list_events(
+    db: Annotated[Session, Depends(get_db)],
+    _: Reader,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    return {"events": [event.as_dict() for event in store.list_events(db, limit=limit)]}
 
 
 @router.get("/assessment")
 def assessment(
+    db: Annotated[Session, Depends(get_db)],
     _: Reader,
     division: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI query default
 ) -> dict[str, object]:
-    """What the monitor would tell Mother Brain about these markets right now."""
+    """What the stored events would tell Mother Brain about these markets now."""
 
     if not division:
         raise HTTPException(status_code=422, detail="at least one division is required")
@@ -140,4 +164,6 @@ def assessment(
     unknown = sorted(name for name in division if name not in valid)
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown division(s): {', '.join(unknown)}")
-    return pipeline.assess(divisions=tuple(division), now=datetime.now(UTC)).as_dict()
+    now = datetime.now(UTC)
+    events = store.recent(db, now=now)
+    return assess_records(events, divisions=tuple(division), now=now).as_dict()

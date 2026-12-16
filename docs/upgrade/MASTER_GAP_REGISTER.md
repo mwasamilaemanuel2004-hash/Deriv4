@@ -60,9 +60,9 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-042 | No manual holdings, business or betting workspaces | FUTURE_CAPABILITY | 11 | NOT_IMPLEMENTED |
 | MW-043 | One worker, no per-kind concurrency | LOW | 12 | PARTIAL |
 | MW-044 | No news/event intelligence of any kind | HIGH | 2 | **FIXED** (engine, increment 2) |
-| MW-045 | Events are not persisted; the monitor is in-process | MEDIUM | 2 | NOT_IMPLEMENTED |
+| MW-045 | Events are not persisted; the monitor is in-process | MEDIUM | 2 | **FIXED** (migration 0011) |
 | MW-046 | No news adapter is authenticated; every source is unavailable | HIGH | 2 | UNAVAILABLE |
-| MW-047 | No alerting on material events | MEDIUM | 2 | NOT_IMPLEMENTED |
+| MW-047 | No alerting or scheduled retention for material events | MEDIUM | 2 | NOT_IMPLEMENTED |
 
 ---
 
@@ -665,16 +665,22 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 
 ### MW-045 — Events are not persisted
 
-- **Component:** `app/news/pipeline.py` (in-process store)
-- **Evidence:** `EventPipeline` keeps events in a dictionary; a restart loses
-  them, and two workers do not share a view.
-- **Impact:** no history, no retention policy, no cross-worker assessment.
-- **Resolution:** an `events` table with fingerprint uniqueness, retention and
-  provenance columns; the pipeline writes through it; the monitor reads it.
-- **Acceptance:** an event survives a restart; a duplicate fingerprint does not
-  create a second row; retention deletes by age with an audit row.
-- **Tests:** migration test, dedupe test at the database level, retention test.
-- **Status:** NOT_IMPLEMENTED.
+- **Component:** `app/news/store.py`, `app/models.py` (`MarketEvent`),
+  `migrations/versions/0011_market_events.py`
+- **Evidence (before):** `EventPipeline` kept events in a dictionary; a restart
+  lost them and two workers did not share a view.
+- **Resolution (done):** `market_events` with a unique fingerprint-derived
+  `event_id`, provenance, interpretation, weight and lineage columns. The API
+  writes through `store.record_event` and reads through `store.list_events` /
+  `store.recent`; the assessment is computed from rows.
+- **Acceptance (met):** a stored event is readable from a fresh session; a
+  duplicate does not create a second row and cannot be downgraded by a weaker
+  copy; retention deletes by retrieval time; the migration reverses cleanly.
+- **Acceptance (open):** retention is a function, not a scheduled job, and the
+  deletion is not yet audited.
+- **Tests:** `tests/test_news_store.py` (7), `tests/test_migrations.py`
+  (`0011` reversibility), `tests/test_api_news.py` (persistence and dedupe).
+- **Status:** FIXED (scheduling and audit trail remain open, tracked in MW-047).
 
 ### MW-046 — No news adapter is authenticated
 
@@ -691,13 +697,15 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 - **Tests:** adapter contract test with a recorded fixture.
 - **Status:** UNAVAILABLE.
 
-### MW-047 — No alerting on material events
+### MW-047 — No alerting or scheduled retention
 
 - **Component:** none
-- **Evidence:** the monitor produces an assessment only when asked.
-- **Resolution:** a worker job that polls the monitor and delivers material
-  events to the existing alert channel (MW-007), with dedupe by `event_id`.
+- **Evidence:** the monitor produces an assessment only when asked, and nothing
+  calls `store.purge_before`, so the table grows without bound.
+- **Resolution:** a worker job that polls stored events, delivers material ones
+  to the existing alert channel (MW-007) with dedupe by `event_id`, and applies
+  retention with an audit row per purge.
 - **Acceptance:** one material event produces one alert; a duplicate fingerprint
-  produces none.
-- **Tests:** job test with a fake channel.
+  produces none; a purge writes an audit event and keeps the configured window.
+- **Tests:** job test with a fake channel; retention test asserting the audit row.
 - **Status:** NOT_IMPLEMENTED.

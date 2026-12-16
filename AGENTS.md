@@ -40,7 +40,8 @@ modes).
   statuses) and `QuoteLedger` (provider time/sequence regressions). Used by
   `app/execution/evidence.py`; the verdict is stored on every order.
 - `backend/app/news/` — news and event intelligence: `contracts`, `classify`,
-  `impact`, `sources`, `pipeline`. Deterministic; no adapter fetches anything.
+  `impact`, `sources`, `pipeline` (pure) and `store` (the only place an
+  `EventRecord` meets the database). Deterministic; no adapter fetches anything.
   `app/api/news.py` exposes it. See `docs/intelligence/NEWS_EVENT_INTELLIGENCE.md`.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
 - `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
@@ -53,7 +54,7 @@ modes).
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
   `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`,
-  `0009_execution_sizing_evidence`).
+  `0009_execution_sizing_evidence`, `0010_super_agent`, `0011_market_events`).
   The current head is
   asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
   `.github/workflows/ci.yml`; bump all three when adding a migration.
@@ -124,6 +125,11 @@ docker compose build && docker compose up -d
 - A news source is `connected` only when an adapter is authenticated. The
   registry reports `credentials_missing`/`unavailable`; never flip a state to
   make the dashboard look complete.
+- Events live in `market_events`, keyed by the fingerprint-derived `event_id`.
+  `store.record_event` is the only writer: a duplicate keeps its identity and is
+  replaced only by an equal or stronger interpretation. Assessment reads rows
+  through `store.recent`, which dates an event by event time, then publication,
+  then retrieval — the same precedence the monitor uses.
 - `.gitleaks.toml` allowlists test fixtures only. Never add an application path
   or a real secret pattern to it.
 - SQLite is used for tests only; migrations must stay portable to PostgreSQL.
