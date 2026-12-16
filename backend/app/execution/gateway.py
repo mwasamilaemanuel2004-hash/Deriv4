@@ -6,15 +6,21 @@ Order of authority, and why it is that order:
    any work is done.
 2. **Idempotency** returns the stored result for a key that already exists, so a
    retried request cannot place a second order.
-3. **Hard Risk** evaluates independently and may veto. Its ``approved_size`` is a
-   notional cap, and the gateway reduces the quantity to fit it or refuses.
-4. **Mode authorization** consumes the risk approval; the existing gate still
-   applies its own checks and records its decision.
+3. **Evidence** is read from the database, never from the caller: the operator
+   kill switch, the strategy's proof-gate standing, and the age of the quote.
+4. **Hard Risk** evaluates independently and may veto. Its ``approved_size`` is a
+   notional cap, handed to sizing rather than applied here.
 5. **Routing** selects a venue that has demonstrated the capability the order
-   needs, or refuses with a reason.
-6. **Construction** validates the order against that venue's rules without
+   needs, or refuses with a reason. It runs before sizing because the venue owns
+   the contract specification the size depends on.
+6. **Sizing** turns the approved notional, the equity, the stop and the venue's
+   specification into a quantity, and refuses when the budget cannot buy the
+   smallest order the venue accepts.
+7. **Mode authorization** consumes the risk approval and the sized quantity; the
+   existing gate still applies its own checks and records its decision.
+8. **Construction** validates the order against that venue's rules without
    repairing it.
-7. **Submission, capture, reconciliation** walk the lifecycle and record every
+9. **Submission, capture, reconciliation** walk the lifecycle and record every
    edge in ``order_events``.
 
 Nothing in this module talks to a network. A real venue is reachable only through
@@ -39,6 +45,7 @@ from app.enums import (
     OrderState,
     OrderType,
 )
+from app.execution import evidence as evidence_gate
 from app.execution import lifecycle, modes
 from app.execution.contracts import (
     Discrepancy,
@@ -55,7 +62,8 @@ from app.execution.contracts import (
 )
 from app.execution.orders import OrderBuilder, OrderValidationError
 from app.execution.router import ExecutionRouter, RoutingDecision, VenueHealth
-from app.markets.sizing import floor_to_step
+from app.execution.sizing import SizingOutcome, size_position
+from app.markets import sizing as market_sizing
 from app.models import Execution, ExecutionReconciliation, Order, OrderEvent, Position
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 from app.security.audit import record_audit
@@ -183,6 +191,26 @@ class ExecutionGateway:
         if duplicate is not None:
             return self._reject(session, order, "duplicate_order", duplicate, actor=actor, now=moment)
 
+        found = evidence_gate.collect(
+            session,
+            mode=intent.mode,
+            division=intent.division.value,
+            symbol=intent.symbol,
+            strategy_key=intent.strategy_key,
+            quote_at=intent.quote_at,
+            now=moment,
+        )
+        order.evidence = found.as_dict()
+        # The caller may tighten these flags but never loosen them: a strategy
+        # can pause itself, and only the database can clear the operator's kill
+        # switch or grant a proof gate.
+        risk_context = replace(
+            risk_context,
+            kill_switch=found.kill_switch or risk_context.kill_switch,
+            strategy_approved=found.strategy_approved and risk_context.strategy_approved,
+            data_fresh=found.data_fresh and risk_context.data_fresh,
+        )
+
         decision = self.risk.evaluate(risk_context)
         order.risk_verdict = decision.verdict.value
         if decision.veto or decision.approved_size <= ZERO:
@@ -196,27 +224,47 @@ class ExecutionGateway:
                 risk=decision,
             )
 
-        capped, sized_reason = self._apply_risk_cap(intent, decision, self._sizing_rules(intent))
-        if capped is None:
-            return self._reject(
-                session,
-                order,
-                "risk_cap_below_minimum",
-                sized_reason,
-                actor="risk.guardian",
-                now=moment,
-                risk=decision,
-            )
-        intent = capped
-        order.risk_approval_ref = intent.risk_approval_ref
         self._move(
             session,
             order,
             OrderState.RISK_APPROVED,
             actor="risk.guardian",
-            reason=sized_reason or decision.reasons[0],
+            reason=decision.reasons[0],
             now=moment,
         )
+
+        self._move(session, order, OrderState.ROUTING, actor=actor, reason="selecting venue", now=moment)
+        try:
+            routing = self.router.route(intent, health=self._health())
+        except NoEligibleVenue as exc:
+            return self._reject(
+                session,
+                order,
+                "no_eligible_venue",
+                self._venue_reason(exc),
+                actor="execution.router",
+                now=moment,
+                risk=decision,
+            )
+
+        # Size against the rules of the venue that will actually accept the order.
+        capped, failure, sized_reason, sizing = self._size_order(
+            intent, decision, routing.rules, risk_context
+        )
+        if capped is None or failure is not None or sizing is None:
+            return self._reject(
+                session,
+                order,
+                failure or "sizing_refused",
+                sized_reason,
+                actor="execution.sizing",
+                now=moment,
+                risk=decision,
+            )
+        intent = capped
+        order.sizing_method = sizing.method
+        order.sizing_detail = sizing.as_dict()
+        order.risk_approval_ref = intent.risk_approval_ref
 
         gate = modes.authorize(
             session,
@@ -234,20 +282,6 @@ class ExecutionGateway:
         if not gate.allowed:
             return self._reject(
                 session, order, "mode_gate", gate.reason, actor="execution.gate", now=moment, risk=decision
-            )
-
-        self._move(session, order, OrderState.ROUTING, actor=actor, reason="selecting venue", now=moment)
-        try:
-            routing = self.router.route(intent, health=self._health())
-        except NoEligibleVenue as exc:
-            return self._reject(
-                session,
-                order,
-                "no_eligible_venue",
-                self._venue_reason(exc),
-                actor="execution.router",
-                now=moment,
-                risk=decision,
             )
 
         try:
@@ -277,7 +311,7 @@ class ExecutionGateway:
             actor=actor,
             reason=routing.reason,
             now=moment,
-            detail={"rejected_venues": routing.rejected},
+            detail={"rejected_venues": routing.rejected, "sizing": sized_reason or sizing.method},
         )
         return self._transmit(session, order, draft, routing, decision, actor=actor, now=moment)
 
@@ -529,6 +563,7 @@ class ExecutionGateway:
             time_in_force=intent.time_in_force.value,
             expires_at=intent.expires_at,
             risk_approval_ref=intent.risk_approval_ref,
+            quote_at=intent.quote_at,
             notional=ZERO,
         )
 
@@ -554,60 +589,44 @@ class ExecutionGateway:
                 return f"order {row.id} already covers {order.symbol} {order.side} for {order.strategy_key}"
         return None
 
-    def _apply_risk_cap(
+    def _size_order(
         self,
         intent: OrderIntent,
         decision: RiskDecision,
         rules: InstrumentRules | None,
-    ) -> tuple[OrderIntent | None, str]:
-        """Reduce the quantity to the approved notional, never round it up.
+        context: RiskContext,
+    ) -> tuple[OrderIntent | None, str | None, str, SizingOutcome | None]:
+        """Size the order from the risk budget, then the venue minimums.
 
-        The reduced quantity is floored to the venue step. If that leaves less
-        than the venue minimum the order is refused: sending a larger order to
-        satisfy a minimum would exceed the risk the operator approved.
+        Delegates every formula to ``app.markets.sizing`` through
+        ``app.execution.sizing``. A budget that cannot buy the smallest order the
+        venue accepts is a refusal, not a reason to round up.
         """
 
         price = intent.price or intent.reference_price
-        if price is None or price <= ZERO:
-            return intent, "no price to value against; risk cap not applied"
-        if intent.quantity * price <= decision.approved_size:
-            return intent, ""
-        allowed = decision.approved_size / price
-        if rules is not None:
-            allowed = floor_to_step(allowed, rules.quantity_step)
-        if allowed <= ZERO:
-            return None, "risk approved no size"
-        if rules is not None and allowed < rules.min_quantity:
-            return (
-                None,
-                f"risk cap {decision.approved_size} buys {allowed}, below the venue minimum "
-                f"{rules.min_quantity}",
+        try:
+            outcome = size_position(
+                quantity_step=rules.quantity_step if rules else Decimal("0.00000001"),
+                min_quantity=rules.min_quantity if rules else Decimal("0.00000001"),
+                min_notional=rules.min_notional if rules else ZERO,
+                tick_size=rules.tick_size if rules else Decimal("0.00000001"),
+                approved_notional=decision.approved_size,
+                equity=context.equity,
+                entry=price,
+                stop=intent.stop_price,
+                risk_fraction=intent.risk_fraction,
+                spec=rules.spec if rules else None,
+                requested_quantity=intent.quantity,
             )
-        if rules is not None and allowed * price * rules.contract_multiplier < rules.min_notional:
-            return (
-                None,
-                f"risk cap {decision.approved_size} buys a notional below the venue minimum "
-                f"{rules.min_notional}",
-            )
-        if allowed >= intent.quantity:
-            return intent, ""
-        return (
-            replace(intent, quantity=allowed),
-            f"quantity reduced from {intent.quantity} to {allowed} by the risk cap",
-        )
+        except market_sizing.RiskBudgetError as exc:
+            return None, "risk_cap_below_minimum", str(exc), None
+        except market_sizing.SizingError as exc:
+            return None, "sizing_input_invalid", str(exc), None
 
-    def _sizing_rules(self, intent: OrderIntent) -> InstrumentRules | None:
-        """Rules for sizing, before routing has chosen a venue."""
-
-        for adapter in self.router.adapters:
-            if intent.provider is not None and adapter.provider != intent.provider:
-                continue
-            if intent.division not in adapter.divisions:
-                continue
-            rules = adapter.instrument_rules(intent.symbol)
-            if rules is not None:
-                return rules
-        return None
+        reason = ""
+        if outcome.quantity != intent.quantity:
+            reason = f"quantity {intent.quantity} sized to {outcome.quantity} by {outcome.method}"
+        return replace(intent, quantity=outcome.quantity), None, reason, outcome
 
     def _position_problem(self, adapter: ExecutionAdapter, draft: OrderDraft) -> str | None:
         if draft.intent.order_type not in (OrderType.CLOSE_POSITION, OrderType.PARTIAL_CLOSE):

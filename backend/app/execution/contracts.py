@@ -16,6 +16,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
+from app.execution.sizing import ContractSpec
 
 ZERO = Decimal("0")
 
@@ -138,6 +139,7 @@ class InstrumentRules:
     time_in_force: frozenset[TimeInForce] = frozenset({TimeInForce.GTC, TimeInForce.DAY})
     supports_reduce_only: bool = False
     supports_bracket: bool = False
+    spec: ContractSpec | None = None
     source: str = ""
 
     def validate(self) -> None:
@@ -151,6 +153,8 @@ class InstrumentRules:
             raise ExecutionContractError(f"{self.symbol}: contract_multiplier must be positive")
         if self.max_quantity is not None and self.max_quantity < self.min_quantity:
             raise ExecutionContractError(f"{self.symbol}: max_quantity below min_quantity")
+        if self.spec is not None:
+            self.spec.validate()
 
     def aligns_quantity(self, quantity: Decimal) -> bool:
         if quantity <= ZERO:
@@ -173,6 +177,7 @@ class InstrumentRules:
             "time_in_force": sorted(tif.value for tif in self.time_in_force),
             "supports_reduce_only": self.supports_reduce_only,
             "supports_bracket": self.supports_bracket,
+            "spec": None if self.spec is None else self.spec.as_dict(),
             "source": self.source,
         }
 
@@ -205,6 +210,12 @@ class OrderIntent:
     account_id: int | None = None
     expires_at: datetime | None = None
     reduce_only: bool = False
+    #: Fraction of equity the trade may lose if ``stop_price`` is hit. Supplying
+    #: it lets the gateway size from the risk budget instead of a notional cap.
+    risk_fraction: Decimal | None = None
+    #: When the reference price was observed. A strict mode refuses a quote it
+    #: cannot date; paper records the age without blocking.
+    quote_at: datetime | None = None
     note: str = ""
 
 

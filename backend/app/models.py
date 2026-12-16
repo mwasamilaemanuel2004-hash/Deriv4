@@ -445,6 +445,14 @@ class Order(Base):
     notional: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     reference_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     venue_capability: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: How the quantity was produced (``risk_budget`` or ``notional_cap``) and the
+    #: inputs, formula, rounding and estimated risk behind it.
+    sizing_method: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    sizing_detail: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    #: Kill switch, strategy proof standing and quote age as the gateway read
+    #: them. Recorded for every order so a paper order cannot look proven.
+    evidence: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    quote_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     rejection_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
     last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

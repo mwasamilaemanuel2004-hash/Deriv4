@@ -76,7 +76,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0008")
+        self.assertEqual(revision, "0009")
 
     def test_operational_tables_exist(self) -> None:
         migrated = support.database_tables()

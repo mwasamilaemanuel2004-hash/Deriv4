@@ -97,7 +97,7 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["status"], "ok")
-        self.assertEqual(body["schema_revision"], "0008")
+        self.assertEqual(body["schema_revision"], "0009")
         self.assertFalse(body["execution"]["live_trading_enabled"])
         self.assertFalse(body["execution"]["mother_brain_routes_orders"])
         self.assertEqual(body["execution"]["order_gateway"], "simulated_only")

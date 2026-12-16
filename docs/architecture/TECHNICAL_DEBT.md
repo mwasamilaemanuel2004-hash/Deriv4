@@ -298,7 +298,7 @@ evaluation as part of the demotion transaction, or accept the delay explicitly.
 | --- | --- | --- |
 | Fee schedules for Binance, OKX, Bybit, Coinbase, Exness, IC Markets, Pepperstone and Alpaca are `UNVERIFIED` | a cost model cannot be built from a single venue | first strategy that needs a second venue |
 | No spread, slippage or latency measurement exists for any provider | arbitrage and market-making cannot be assessed | first sandbox execution path (B4) |
-| `app/markets/sizing.py` is not wired to any execution path | sizing is proven but unused in production | B4 gateway, and only behind Hard Risk |
+| `app/markets/sizing.py` was not wired to any execution path | closed: the gateway sizes through `app/execution/sizing.py`, which delegates every formula to `app/markets/sizing.py` | — |
 | Provider facts are a static catalogue, refreshed by hand | a stale fact looks like a current one | a scheduled refresh job with a staleness alert |
 | `binance` and `bybit` access was only probed from a US origin | the owner's jurisdiction is untested | a probe from the deployment's real network path |
 | Deriv contract specifications (durations, barriers, payouts) are not captured | Deriv sizing uses a stake model only | B1 closure |
@@ -345,3 +345,45 @@ Restarting the process forgets every simulated order. Reconciliation against the
 simulator after a restart reports `unknown_order` for old orders. That is honest
 for a simulator but means the simulator cannot be used as a long-lived demo venue
 without persistence.
+
+## Sizing and evidence (B5, 2026-12-15)
+
+### 41. No adapter supplies a quote timestamp
+
+`OrderIntent.quote_at` exists and strict modes enforce a 60-second age, but no
+adapter or feed records when a price was observed. Until one does, every
+`sandbox` or `live` order is refused with `stale_data`. That is the intended
+fail-closed behaviour, not a bug; it becomes a real control only when a provider
+timestamps its quotes.
+
+### 42. No market calendar
+
+`RiskContext.market_open` defaults to `true` and nothing sets it. A weekend forex
+order would pass a market-hours check that does not exist. Needs a per-instrument
+session schedule with a timezone, sourced from the provider rather than guessed.
+
+### 43. No bot pause source
+
+The risk engine understands `bot_paused`, but no `bots` row is tied to an
+`agent_id` that submits intents, so the gateway cannot read a pause state. The
+flag stays `false` rather than being inferred from a strategy name.
+
+### 44. Execution failure rate is not computed
+
+`RiskLimits.max_execution_failure_rate` and `RiskContext.execution_failure_rate`
+exist, and nothing calculates the rate from stored orders. It needs a rolling
+window over `orders`/`order_events` before it can veto anything.
+
+### 45. Only one instrument declares a contract specification
+
+The simulator declares a `spot` spec for `BTC-USD`. Every other instrument falls
+back to the notional cap, which caps exposure but cannot state what the trade
+risks. Each provider's contract specification has to be captured before sizing can
+claim `venue_spec` for it.
+
+### 46. Sizing trusts the stop the strategy supplies
+
+The stop distance drives the quantity. A strategy that supplies an unrealistically
+tight stop receives a larger quantity for the same budget. A future check could
+compare the stop against realised volatility (ATR) and refuse a stop that is
+implausibly close, instead of silently sizing up.

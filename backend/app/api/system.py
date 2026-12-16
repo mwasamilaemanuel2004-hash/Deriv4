@@ -322,9 +322,10 @@ def execution_policy_snapshot() -> dict[str, object]:
         "mother_brain_routes_orders": False,
         "order_gateway": "simulated_only",
         "order_gateway_note": (
-            "Orders travel Hard Risk -> sizing -> builder -> router -> venue adapter. Only the "
-            "in-process simulator is registered, so no order can reach a broker, and the simulator "
-            "claims no capability beyond simulation."
+            "Orders travel evidence -> Hard Risk -> routing -> sizing -> mode gate -> builder -> venue "
+            "adapter. Sizing uses the risk-approved notional and, when the venue declares a contract "
+            "specification, the stop distance. Only the in-process simulator is registered, so no order "
+            "can reach a broker, and the simulator claims no capability beyond simulation."
         ),
         "note": (
             "Live orders require LIVE_TRADING_ENABLED=true, an unexpired authorization, a Risk Guardian "

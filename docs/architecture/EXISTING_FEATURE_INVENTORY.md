@@ -81,12 +81,17 @@ changed it. "Preserved" means behaviour is unchanged for existing users.
 | Execution router with per-venue refusal reasons | TESTED |
 | Execution gateway: submit, refresh, cancel, reconcile | TESTED (simulator) |
 | Deterministic in-process simulator (`simulation_only`) | TESTED |
-| Hard Risk inside the gateway: veto and notional cap | TESTED |
+| Hard Risk inside the gateway: veto, notional cap, kill switch, proof gate, data freshness | TESTED |
+| Position sizing stage delegating to `app/markets/sizing.py` (spot, CFD, forex, futures, Deriv stake) | TESTED |
+| Sizing records on every order: method, inputs, formula, rounding, estimated risk | TESTED |
+| Evidence gate: kill switch, champion proof standing, quote age, caller-tightening only | TESTED |
+| Execution panel: venues, capability claims, orders, sizing and evidence (read-only) | TESTED |
 | Idempotent submission and duplicate-order refusal | TESTED |
 | Fill capture, position update from fills | TESTED |
 | Reconciliation of fills and positions | TESTED |
 | Execution API with ownership isolation and role gating | TESTED |
-| Migration 0008 with downgrade | TESTED |
+| Migration 0008 and 0009 with downgrade | TESTED |
 | Real venue execution | UNAVAILABLE — no submission demonstrated |
+| Market calendar / bot pause / execution failure-rate inputs | UNAVAILABLE — no source exists |
 
 Details: `docs/architecture/B4_EXECUTION_GATEWAY.md`.

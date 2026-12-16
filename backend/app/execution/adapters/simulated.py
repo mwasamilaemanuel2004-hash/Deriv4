@@ -30,6 +30,7 @@ from app.execution.contracts import (
     VenueOrderStatus,
     VenuePosition,
 )
+from app.execution.sizing import ContractSpec, SizingKind
 
 ZERO = Decimal("0")
 BPS = Decimal("10000")
@@ -333,6 +334,11 @@ def default_simulated_venue(now: datetime | None = None) -> SimulatedVenue:
                 ),
                 supports_reduce_only=True,
                 supports_bracket=True,
+                spec=ContractSpec(
+                    kind=SizingKind.SPOT,
+                    contract_multiplier=Decimal("1"),
+                    source="spot pair: one unit is one base unit (Coinbase BTC-USD metadata)",
+                ),
                 source="Coinbase BTC-USD instrument metadata (verified 2026-12-15)",
             ),
             "EUR-USD": InstrumentRules(

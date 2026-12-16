@@ -170,7 +170,7 @@ jobs:
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0008":
+          if health["schema_revision"] != "0009":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")

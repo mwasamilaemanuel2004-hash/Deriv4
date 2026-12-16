@@ -77,6 +77,7 @@ class RiskContext:
     var_pct: Decimal | None = None
     concentration_hhi: Decimal | None = None
     execution_failure_rate: Decimal | None = None
+    data_fresh: bool = True
 
 
 @dataclass(frozen=True)
@@ -247,6 +248,16 @@ class RiskGuardian:
                     limit="approved",
                 )
             )
+        if not context.data_fresh:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.MARKET,
+                    code="stale_data",
+                    message="Market data is stale or of unknown age.",
+                    observed="stale",
+                    limit="fresh",
+                )
+            )
         if context.bot_paused:
             breaches.append(
                 RiskBreach(
@@ -350,6 +361,7 @@ class RiskGuardian:
             "var_limit",
             "concentration_limit",
             "execution_failure_rate",
+            "stale_data",
         }
         if any(breach.code in hard_codes for breach in breaches):
             verdict = RiskVerdict.BLOCK
