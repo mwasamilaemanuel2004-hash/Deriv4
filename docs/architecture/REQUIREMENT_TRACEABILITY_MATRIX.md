@@ -22,7 +22,7 @@ pull request.
 | R-P0-04 | Live trading is disabled by default | `app/execution/modes.py`, `settings.live_trading_enabled` | VERIFIED | `test_live_is_refused_while_disabled`; health reports `live_trading_enabled: false`; CI contract asserts it | Enabling is a deliberate operator act | — | Real money loss | P0 | Keep | Live order returns 409/refused |
 | R-P0-05 | Simulation and live are isolated | `app/execution/modes.py`, adapter factory | VERIFIED | `tests/test_execution_modes.py`; only the simulated adapter is registered (`order_gateway: simulated_only` in health) | — | — | Simulated fill mistaken for real | P0 | Keep | Only `simulated` in the venue list |
 | R-P0-06 | Broker credentials are encrypted at rest | `app/security/crypto.py` (Fernet), `crypto_inventory.py` | VERIFIED | `tests/test_security_crypto*.py`; inventory states the scheme honestly | AES-256-GCM migration is a plan, not done | Key management | Credential disclosure | P0 | Evaluate GCM migration with a re-encrypt path | Existing rows still decrypt |
-| R-P0-07 | No secret reaches the shipped bundle | `frontend/scripts/check-bundle-secrets.mjs`, CI step `Scan the built bundle for secrets` | IMPLEMENTED_UNVERIFIED | `frontend/src/bundleSecrets.test.ts` (5 tests, planted JWT / DB URL / key block); clean run over `dist/` | Gate is pattern-based; a novel format would pass | Build must run before scan | Leaked key in a public asset | P0 | Confirm the CI step on the next run | CI fails on a planted secret |
+| R-P0-07 | No secret reaches the shipped bundle | `frontend/scripts/check-bundle-secrets.mjs`, CI step `Scan the built bundle for secrets` | VERIFIED | `frontend/scripts/check-bundle-secrets.test.mjs` (5 tests, planted JWT / DB URL / key block); the step ran green in CI run `49920244679` | Gate is pattern-based; a novel format would pass | Build must run before scan | Leaked key in a public asset | P0 | Keep; add a pattern when a provider is added | CI fails on a planted secret |
 | R-P0-08 | Sensitive actions are audited | `app/security/audit.py`, `AuditEvent` | VERIFIED | Audit assertions in API, execution and policy tests | No retention policy per event class | — | No forensics | P0 | Keep | Each sensitive route writes one row |
 | R-P0-09 | Documentation matches the implementation | `docs/architecture/*` | PARTIAL | `docs/architecture/RECONCILIATION_2026-12-16.md` closes B4 and B5; other entries still to re-check | Long register, re-verified one entry at a time | — | False confidence | P0 | Continue entry-by-entry reconciliation | Every CLOSED entry names a test |
 
@@ -53,7 +53,7 @@ pull request.
 
 | ID | Requirement | Existing implementation | Status | Evidence | Gap | Dependencies | Risk | Priority | Next action | Acceptance criteria |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| R-P3-01 | Agent permissions are explicit and none grants execution | `app/orchestration/agent_policy.py`, `app/api/agents_policy.py` | IMPLEMENTED_UNVERIFIED | `tests/test_agent_policy.py` (25 tests): assistant cannot propose, missing grant refused, agent cannot size, audit on accept and refuse, API 401/404/422 | Not yet consumed by a running agent loop | — | Agent exceeds its mandate | P3 | Wire `enforce()` into the agent runtime when one exists | A refused proposal never reaches the gateway |
+| R-P3-01 | Agent permissions are explicit and none grants execution | `app/orchestration/agent_policy.py`, `app/api/agents_policy.py` | VERIFIED | `tests/test_agent_policy.py` (25 tests): assistant cannot propose, missing grant refused, agent cannot size, audit on accept and refuse, API 401/404/422; green in CI run `49920244679` | Not yet consumed by a running agent loop | — | Agent exceeds its mandate | P3 | Wire `enforce()` into the agent runtime when one exists | A refused proposal never reaches the gateway |
 | R-P3-02 | Mother Brain is the only L0 orchestrator and stays advisory | `app/orchestration/mother_brain.py` | VERIFIED | `tests/test_mother_brain.py`; health `mother_brain_routes_orders: false` | None | — | Two brains | P3 | Keep | One `MotherBrain` class |
 | R-P3-03 | Six-level hierarchy is defined, not faked | `docs/architecture/*`, `agent_policy.AgentRole` | PARTIAL | Roles and supervisors exist in policy; L1–L4 agents are not running | No agent runtime | LLM budget | Claimed agents that do not exist | P3 | Build one L3 agent end to end before adding more | An agent run with a policy, an audit trail and a refusal path |
 | R-P3-04 | Pattern memory (market structure) | none | PLANNED | `docs/roadmap/ADDENDUM_IMPLEMENTATION_MAP.md` item 5 | No model, no store | OHLCV history | Overstated structure detection | P3 | Model + store + provenance-gated reads | A pattern without provenance is refused |
@@ -66,8 +66,8 @@ pull request.
 
 | Status | Rows |
 | --- | --- |
-| VERIFIED | 15 |
-| IMPLEMENTED_UNVERIFIED | 2 |
+| VERIFIED | 17 |
+| IMPLEMENTED_UNVERIFIED | 0 |
 | PARTIAL | 5 |
 | BLOCKED | 1 |
 | PLANNED | 2 |
@@ -75,4 +75,5 @@ pull request.
 | UNAVAILABLE / DATA_REQUIRED / NOT_IMPLEMENTED (as a row's overall state) | 0 |
 
 `IMPLEMENTED_UNVERIFIED` means the code and its tests exist and pass locally, but
-the claim is not yet confirmed by CI on the pushed commit.
+the claim is not yet confirmed by CI on the pushed commit. No row is in that
+state at `e7faed2`: CI run `49920244679` confirmed the two rows that were.
