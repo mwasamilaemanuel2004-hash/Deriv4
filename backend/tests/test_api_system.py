@@ -99,7 +99,7 @@ class SystemApiTests(unittest.TestCase):
         # The scheduler has never run in a fresh database, so a required component
         # is unknown and the system is honestly degraded rather than "ok".
         self.assertEqual(body["status"], "degraded")
-        self.assertEqual(body["schema_revision"], "0014")
+        self.assertEqual(body["schema_revision"], support.head_revision())
         self.assertFalse(body["execution"]["live_trading_enabled"])
         self.assertFalse(body["execution"]["mother_brain_routes_orders"])
         self.assertEqual(body["execution"]["order_gateway"], "simulated_only")

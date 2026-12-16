@@ -369,3 +369,16 @@ docker compose build && docker compose up -d
 - Tests create a per-process SQLite file in `/tmp`; an exported `DATABASE_URL` is
   overridden by `tests/support.py`.
 - Alembic CLI works from `backend/` and reads `DATABASE_URL` from the environment.
+
+## Appearance
+
+- Styling goes through semantic tokens. `backend/app/appearance/tokens.py` owns the
+  palette and the contrast contract; the stylesheet reads `--color-*` variables and
+  must not introduce new hardcoded hex values.
+- `applyTheme()` also writes the legacy names (`--bg`, `--panel`, `--lime`, `--muted`)
+  because the existing sheet still uses them. That aliasing is the migration path.
+- `minimal` + dark is the default, so an untouched install looks exactly as before.
+- `tests/test_appearance.py` fails the build if any style in either mode has a text
+  contrast ratio below 4.5:1. Do not weaken it to add a pretty palette.
+- Appearance is presentation only. It must never change a number, a status or a
+  trading decision. See `docs/ui/APPEARANCE_SYSTEM.md`.

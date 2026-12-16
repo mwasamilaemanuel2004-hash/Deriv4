@@ -1168,3 +1168,25 @@ class DataObservation(Base):
     issues: Mapped[list[str]] = mapped_column(JSON, default=list)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AppearancePreference(Base):
+    """One row per user: the appearance they chose, and nothing about trading.
+
+    Stored server-side so a browser change, a new device or a cleared cache does
+    not silently reset how the operator sees the terminal.
+    """
+
+    __tablename__ = "appearance_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    style: Mapped[str] = mapped_column(String(24))
+    mode: Mapped[str] = mapped_column(String(8))
+    density: Mapped[str] = mapped_column(String(16))
+    contrast: Mapped[str] = mapped_column(String(8))
+    motion_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    motion_intensity: Mapped[str] = mapped_column(String(8))
+    reduced_motion: Mapped[bool] = mapped_column(Boolean, default=False)
+    colors: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

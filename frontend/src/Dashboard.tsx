@@ -13,6 +13,7 @@ import { ResearchPanel } from "./ResearchPanel";
 import { ExecutionPanel } from "./ExecutionPanel";
 import { SuperAgentPanel } from "./SuperAgentPanel";
 import { SystemPanel } from "./SystemPanel";
+import { AppearancePanel } from "./AppearancePanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
 
@@ -283,6 +284,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
         <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
+        <a className="nav-item" href="#appearance"><Activity size={17} /> Appearance</a>
         <div className="sidebar-bottom">
           <div className="sidebar-safety"><ShieldCheckIcon /><span>Account tokens are encrypted at rest.</span></div>
           <div className="user-row"><div className="avatar">{user.email.slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{user.email}</strong><span>Deriv4 member</span></div><button className="icon-button" title="Sign out" onClick={onLogout}><LogOut size={17} /></button></div>
@@ -418,6 +420,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ExecutionPanel />
         <CapitalPanel />
         <SystemPanel />
+        <div id="appearance"><AppearancePanel /></div>
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>
     </div>
