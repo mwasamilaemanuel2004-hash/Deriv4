@@ -1,9 +1,11 @@
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, time
 from decimal import Decimal
+from time import perf_counter
 from typing import Annotated, Literal, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -16,6 +18,7 @@ from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
 from app.api.intelligence import router as intelligence_router
 from app.api.news import router as news_router
+from app.api.provenance import router as provenance_router
 from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
@@ -30,6 +33,7 @@ from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.enums import AuditOutcome
 from app.migrations import run_migrations
 from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
+from app.observability.latency import RECORDER, Stage
 from app.schemas import (
     AccountConnect,
     AccountOut,
@@ -95,6 +99,23 @@ app.add_middleware(
     default_limit=settings.rate_limit_default_per_minute,
 )
 app.add_middleware(SecurityHeadersMiddleware)
+
+
+@app.middleware("http")
+async def measure_request(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    started = perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        RECORDER.observe(Stage.HTTP, perf_counter() - started, error=True)
+        RECORDER.observe(Stage.END_TO_END, perf_counter() - started, error=True)
+        raise
+    elapsed = perf_counter() - started
+    RECORDER.observe(Stage.HTTP, elapsed, error=response.status_code >= 500)
+    RECORDER.observe(Stage.END_TO_END, elapsed, error=response.status_code >= 500)
+    return response
+
+
 app.include_router(system_router)
 app.include_router(quantum_router)
 app.include_router(research_router)
@@ -109,6 +130,7 @@ app.include_router(news_router)
 app.include_router(alerts_router)
 app.include_router(capital_router)
 app.include_router(schedule_router)
+app.include_router(provenance_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

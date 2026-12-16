@@ -47,6 +47,15 @@ modes).
   `checklist`: capital planning and the pre-trade rules. Advisory only — the
   Risk Guardian remains the gate. `app/api/capital.py` exposes it; the dashboard
   panel is `CapitalPanel.tsx`. See `docs/intelligence/CAPITAL_AND_SESSIONS.md`.
+- `backend/app/provenance/` — one contract for non-price measurements (`contracts`),
+  per-category freshness (`freshness`), refusal-only validation (`quality`),
+  capability matrix (`capabilities`), and the three research refusals
+  (`readiness`). `app/api/provenance.py`; table `data_observations` (0014).
+  Macro/options/order flow are DATA_REQUIRED: no provider is configured.
+  See `docs/data/DATA_PROVENANCE.md`.
+- `backend/app/observability/latency.py` — bounded recorder, nearest-rank
+  percentiles, `GET /api/system/latency` (this process only). Baseline in
+  `docs/operations/LATENCY_BASELINE.md`; benchmark in `scripts/benchmark_latency.py`.
 - `backend/app/schedule/` — weekly rest cycle: `policy` (Friday 18:00 EAT shutdown,
   Saturday 18:00 restart), `cycle` (phase from the clock, never cached), `plan`
   (shutdown assessment using the real execution gate). `app/api/schedule.py`.

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from app.enums import RiskScope, RiskVerdict
+from app.observability.latency import RECORDER, Stage
 
 ZERO = Decimal("0")
 
@@ -113,6 +114,10 @@ class RiskGuardian:
         self.limits.validate()
 
     def evaluate(self, context: RiskContext) -> RiskDecision:
+        with RECORDER.measure(Stage.RISK):
+            return self._evaluate(context)
+
+    def _evaluate(self, context: RiskContext) -> RiskDecision:
         breaches: list[RiskBreach] = []
 
         if context.kill_switch:

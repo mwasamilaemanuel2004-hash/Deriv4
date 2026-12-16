@@ -42,6 +42,7 @@ from app.models import (
     RiskAssessment,
     User,
 )
+from app.observability.latency import RECORDER
 from app.orchestration.mother_brain import (
     BrainContext,
     ExecutionPolicy,
@@ -754,3 +755,10 @@ def list_audit_events(
         )
         for event in events
     ]
+
+
+@router.get("/latency")
+def get_latency(user: Annotated[User, Depends(require_permission("system.read"))]) -> dict[str, object]:
+    """Measured latency for this process. Empty stages are unmeasured, not fast."""
+
+    return RECORDER.snapshot()

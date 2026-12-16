@@ -1127,3 +1127,44 @@ class AlertDelivery(Base):
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class DataObservation(Base):
+    """One externally sourced measurement, with its evidence.
+
+    ``value`` is nullable on purpose: a missing print is stored as null so the
+    gap stays visible. ``data_id`` is unique, which makes duplicate delivery a
+    database fact rather than a convention.
+    """
+
+    __tablename__ = "data_observations"
+    __table_args__ = (
+        Index("ix_data_observations_series", "provider", "data_category", "instrument", "event_time"),
+        Index("ix_data_observations_category_status", "data_category", "quality_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    source_id: Mapped[str] = mapped_column(String(96))
+    provider: Mapped[str] = mapped_column(String(64), index=True)
+    source_type: Mapped[str] = mapped_column(String(32))
+    instrument: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    market: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    data_category: Mapped[str] = mapped_column(String(32), index=True)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    unit: Mapped[str] = mapped_column(String(24))
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    provider_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    freshness_status: Mapped[str] = mapped_column(String(16), index=True)
+    quality_status: Mapped[str] = mapped_column(String(16), index=True)
+    verification_status: Mapped[str] = mapped_column(String(16))
+    transformation_version: Mapped[str] = mapped_column(String(16))
+    dataset_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    raw_reference: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    error_reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    issues: Mapped[list[str]] = mapped_column(JSON, default=list)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
