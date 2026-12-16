@@ -11,6 +11,7 @@ import { IntelligencePanel } from "./IntelligencePanel";
 import { OperationsPanel } from "./OperationsPanel";
 import { ResearchPanel } from "./ResearchPanel";
 import { ExecutionPanel } from "./ExecutionPanel";
+import { SuperAgentPanel } from "./SuperAgentPanel";
 import { SystemPanel } from "./SystemPanel";
 import { ValidationPanel } from "./ValidationPanel";
 
@@ -412,6 +413,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ValidationPanel />
         <OperationsPanel />
         <IntelligencePanel />
+        <SuperAgentPanel />
         <ExecutionPanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>

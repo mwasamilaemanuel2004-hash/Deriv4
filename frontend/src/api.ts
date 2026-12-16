@@ -590,3 +590,114 @@ export interface ExecutionOrder {
 export const getExecutionVenues = () => api<ExecutionVenues>("/execution/venues");
 export const getExecutionOrders = (limit = 25) =>
   api<{ orders: ExecutionOrder[] }>(`/execution/orders?limit=${limit}`);
+
+export interface SuperAgentCapability {
+  key: string;
+  label: string;
+  status: string;
+  state: string;
+  detail: string;
+  touches_execution: boolean;
+}
+
+export interface SuperAgentMode {
+  mode: string;
+  label: string;
+  description: string;
+  state: string;
+  entitled: boolean;
+  opt_in_required: boolean;
+  capabilities: SuperAgentCapability[];
+}
+
+export interface SuperAgentEntitlement {
+  id: number;
+  token_level: number;
+  modes: string[];
+  limits: { objectives_per_day: number; bot_reviews_per_hour: number };
+  expires_at: string | null;
+}
+
+export interface SuperAgentCatalog {
+  token_level: number | null;
+  entitlement: SuperAgentEntitlement | null;
+  financial_permissions: string[];
+  financial_note: string;
+  modes: SuperAgentMode[];
+}
+
+export interface SuperAgentPlanTask {
+  key: string;
+  title: string;
+  owner: string;
+  depends_on: string[];
+  requires_approval: boolean;
+  budget_units: number;
+  success_criteria: string;
+  produces: string;
+  state: string;
+}
+
+export interface SuperAgentFeasibility {
+  capital: string;
+  target: string;
+  months: number;
+  required_growth_pct: string;
+  required_monthly_return_pct: string;
+  required_annual_return_pct: string;
+  required_gross_monthly_return_pct: string;
+  verdict: string;
+  reasons: string[];
+  drawdown_months_to_breach: number | null;
+  risk_of_ruin: string | null;
+  ruin_method: string | null;
+  assumptions: Record<string, string>;
+}
+
+export interface SuperAgentObjective {
+  id: number;
+  user_id: number;
+  mode: string;
+  kind: string;
+  goal: string;
+  status: string;
+  financial_target: Record<string, string | number | null>;
+  plan: {
+    kind: string;
+    tasks: SuperAgentPlanTask[];
+    milestones: string[];
+    stop_conditions: string[];
+    approvals_required: string[];
+    total_budget: number;
+    notes: string[];
+  };
+  feasibility: Partial<SuperAgentFeasibility>;
+  evidence: { executor: string; executor_note: string };
+  approval_required: boolean;
+  approved_by: number | null;
+  approved_at: string | null;
+  cancelled_at: string | null;
+  created_at: string;
+}
+
+export const getSuperAgentCatalog = () => api<SuperAgentCatalog>("/super-agent/catalog");
+export const getSuperAgentObjectives = () =>
+  api<{ objectives: SuperAgentObjective[] }>("/super-agent/objectives");
+export const cancelSuperAgentObjective = (id: number) =>
+  api<SuperAgentObjective>(`/super-agent/objectives/${id}/cancel`, { method: "POST" });
+export const getCryptoInventory = () =>
+  api<{
+    entries: Array<{
+      key: string;
+      purpose: string;
+      algorithm: string;
+      location: string;
+      rotation: string;
+      quantum_status: string;
+      risk: string;
+      migration: string;
+      note: string;
+    }>;
+    summary: { entries: number; by_status: Record<string, number>; quantum_safe: boolean; statement: string };
+    standard_note: string;
+  }>("/security/crypto-inventory");

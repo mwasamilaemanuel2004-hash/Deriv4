@@ -16,6 +16,8 @@ from app.api.intelligence import router as intelligence_router
 from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
+from app.api.super_agent import router as super_agent_router
+from app.api.super_agent import security_router
 from app.api.system import router as system_router
 from app.api.validation import router as validation_router
 from app.config import settings
@@ -97,6 +99,8 @@ app.include_router(intelligence_router)
 app.include_router(governance_router)
 app.include_router(quant_router)
 app.include_router(execution_router)
+app.include_router(super_agent_router)
+app.include_router(security_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

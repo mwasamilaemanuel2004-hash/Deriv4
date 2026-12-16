@@ -982,3 +982,68 @@ class SystemFlag(Base):
     value: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_by: Mapped[str] = mapped_column(String(96), default="system")
+
+
+# ---------------------------------------------------------------------------
+# Super Agent: entitlements and objectives.
+# ---------------------------------------------------------------------------
+
+
+class SuperAgentEntitlement(Base):
+    """What one account may use Super Agent for.
+
+    A token level buys intelligence work only. It carries no financial
+    permission: ``trade.write`` and ``trade.live`` are granted by roles and the
+    execution authorization table, never here.
+    """
+
+    __tablename__ = "super_agent_entitlements"
+    __table_args__ = (Index("ix_super_agent_entitlements_user", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_level: Mapped[int] = mapped_column(Integer, default=1)
+    opt_in_modes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    bot_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    max_objectives_per_day: Mapped[int] = mapped_column(Integer, default=5)
+    max_bot_reviews_per_hour: Mapped[int] = mapped_column(Integer, default=20)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class SuperAgentObjective(Base):
+    """One objective, its plan, its feasibility record and its approval state.
+
+    ``status`` records authorisation, not execution: there is no autonomous
+    executor, so ``approved`` means the work may be started by a human or a
+    future worker, not that anything ran.
+    """
+
+    __tablename__ = "super_agent_objectives"
+    __table_args__ = (
+        Index("ix_super_agent_objectives_user_created", "user_id", "created_at"),
+        Index("ix_super_agent_objectives_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mode: Mapped[str] = mapped_column(String(24))
+    kind: Mapped[str] = mapped_column(String(32))
+    goal: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="planned")
+    financial_target: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    plan: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    feasibility: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    approval_required: Mapped[bool] = mapped_column(Boolean, default=True)
+    approved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
