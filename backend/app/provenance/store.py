@@ -7,10 +7,10 @@ clock that has moved on.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.orm import Session
 
 from app.models import DataObservation
@@ -21,6 +21,8 @@ from app.provenance.contracts import (
     FreshnessStatus,
     Observation,
     QualityStatus,
+    SourceType,
+    VerificationStatus,
 )
 
 
@@ -40,40 +42,80 @@ class RecordResult:
         }
 
 
-def _previous(session: Session, observation: Observation) -> Observation | None:
-    row = session.execute(
-        select(DataObservation)
-        .where(
-            DataObservation.provider == observation.provider,
-            DataObservation.data_category == observation.data_category.value,
-            DataObservation.instrument.is_(observation.instrument)
-            if observation.instrument is None
-            else DataObservation.instrument == observation.instrument,
-        )
-        .order_by(DataObservation.event_time.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    if row is None:
-        return None
+def to_observation(row: DataObservation) -> Observation:
+    """Rebuild the contract from a stored row. One mapping, used everywhere."""
+
     return Observation(
         data_id=row.data_id,
         source_id=row.source_id,
         provider=row.provider,
-        source_type=row.source_type,  # type: ignore[arg-type]
+        source_type=SourceType(row.source_type),
         data_category=DataCategory(row.data_category),
         value=row.value,
         unit=row.unit,
         currency=row.currency,
+        instrument=row.instrument,
+        market=row.market,
         event_time=row.event_time,
         published_at=row.published_at,
         retrieved_at=row.retrieved_at,
         provider_timestamp=row.provider_timestamp,
         freshness_status=FreshnessStatus(row.freshness_status),
         quality_status=QualityStatus(row.quality_status),
-        instrument=row.instrument,
-        market=row.market,
+        verification_status=VerificationStatus(row.verification_status),
+        transformation_version=row.transformation_version,
+        dataset_version=row.dataset_version,
         raw_reference=row.raw_reference,
         revision=row.revision,
+    )
+
+
+def _series_matches(observation: Observation) -> ColumnElement[bool]:
+    if observation.instrument is None:
+        return DataObservation.instrument.is_(None)
+    return DataObservation.instrument == observation.instrument
+
+
+def _previous(session: Session, observation: Observation) -> Observation | None:
+    row = session.execute(
+        select(DataObservation)
+        .where(
+            DataObservation.provider == observation.provider,
+            DataObservation.data_category == observation.data_category.value,
+            _series_matches(observation),
+        )
+        .order_by(DataObservation.event_time.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    return None if row is None else to_observation(row)
+
+
+def _to_row(observation: Observation, *, now: datetime, issues: tuple[str, ...]) -> DataObservation:
+    return DataObservation(
+        data_id=observation.data_id,
+        source_id=observation.source_id,
+        provider=observation.provider,
+        source_type=observation.source_type.value,
+        instrument=observation.instrument,
+        market=observation.market,
+        data_category=observation.data_category.value,
+        value=observation.value,
+        unit=observation.unit,
+        currency=observation.currency,
+        event_time=observation.event_time,
+        published_at=observation.published_at,
+        retrieved_at=observation.retrieved_at,
+        provider_timestamp=observation.provider_timestamp,
+        freshness_status=observation.freshness_status.value,
+        quality_status=observation.quality_status.value,
+        verification_status=observation.verification_status.value,
+        transformation_version=observation.transformation_version,
+        dataset_version=observation.dataset_version,
+        raw_reference=observation.raw_reference,
+        error_reason=observation.error_reason,
+        issues=list(issues),
+        revision=observation.revision,
+        recorded_at=now,
     )
 
 
@@ -94,8 +136,8 @@ def _record(
     observation: Observation,
     *,
     now: datetime,
-    disconnected: bool = False,
-    commit: bool = True,
+    disconnected: bool,
+    commit: bool,
 ) -> RecordResult:
     existing = session.execute(
         select(DataObservation).where(DataObservation.data_id == observation.data_id)
@@ -108,46 +150,18 @@ def _record(
             validation=quality.Validation(QualityStatus(existing.quality_status), ("duplicate_data_id",)),
         )
 
-    fresh, age, freshness_issues = freshness.evaluate(observation, now=now, disconnected=disconnected)
+    fresh, _age, freshness_issues = freshness.evaluate(observation, now=now, disconnected=disconnected)
     validation = quality.validate(
         observation, now=now, previous=_previous(session, observation), freshness=fresh
     )
-
-    judged = Observation(
-        **{
-            **observation.__dict__,
-            "freshness_status": fresh,
-            "quality_status": validation.quality_status,
-            "error_reason": "; ".join(validation.issues) or observation.error_reason,
-        }
+    issues = tuple(validation.issues) + freshness_issues
+    judged = replace(
+        observation,
+        freshness_status=fresh,
+        quality_status=validation.quality_status,
+        error_reason="; ".join(issues) or observation.error_reason,
     )
-    row = DataObservation(
-        data_id=judged.data_id,
-        source_id=judged.source_id,
-        provider=judged.provider,
-        source_type=judged.source_type.value,
-        instrument=judged.instrument,
-        market=judged.market,
-        data_category=judged.data_category.value,
-        value=judged.value,
-        unit=judged.unit,
-        currency=judged.currency,
-        event_time=judged.event_time,
-        published_at=judged.published_at,
-        retrieved_at=judged.retrieved_at,
-        provider_timestamp=judged.provider_timestamp,
-        freshness_status=fresh.value,
-        quality_status=validation.quality_status.value,
-        verification_status=judged.verification_status.value,
-        transformation_version=judged.transformation_version,
-        dataset_version=judged.dataset_version,
-        raw_reference=judged.raw_reference,
-        error_reason=judged.error_reason,
-        issues=list(validation.issues) + list(freshness_issues),
-        revision=judged.revision,
-        recorded_at=now,
-    )
-    session.add(row)
+    session.add(_to_row(judged, now=now, issues=issues))
     if commit:
         session.commit()
     return RecordResult(judged, stored=True, duplicate=False, validation=validation)

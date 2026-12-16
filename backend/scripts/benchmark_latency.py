@@ -13,7 +13,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from app.markets.quotes import QuoteStamp, assess
+from app.markets.quotes import QuoteProvenance, QuoteStamp, assess
 from app.observability.latency import LatencyRecorder, Stage, percentile
 from app.orchestration.risk_guardian import RiskContext, RiskGuardian
 from app.provenance.contracts import DataCategory, Observation, SourceType
@@ -50,7 +50,7 @@ def main() -> None:
         provider_time=now,
         received_at=now,
         sequence=1,
-        provenance=__import__("app.markets.quotes", fromlist=["QuoteProvenance"]).QuoteProvenance.PROVIDER,
+        provenance=QuoteProvenance.PROVIDER,
     )
     observation = Observation(
         source_id="bench",

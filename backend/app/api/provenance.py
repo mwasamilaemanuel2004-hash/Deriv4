@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -25,7 +25,7 @@ from app.provenance.contracts import (
     SourceType,
     VerificationStatus,
 )
-from app.provenance.store import record
+from app.provenance.store import record, to_observation
 from app.security.rbac import require_permission
 
 router = APIRouter(prefix="/api/provenance", tags=["provenance"])
@@ -92,33 +92,12 @@ def list_observations(
     return {
         "total": total,
         "count": len(rows),
-        "observations": [
-            {
-                "data_id": row.data_id,
-                "provider": row.provider,
-                "data_category": row.data_category,
-                "instrument": row.instrument,
-                "value": None if row.value is None else str(row.value),
-                "unit": row.unit,
-                "event_time": row.event_time.isoformat(),
-                "freshness_status": row.freshness_status,
-                "quality_status": row.quality_status,
-                "issues": list(row.issues or []),
-                "revision": row.revision,
-            }
-            for row in rows
-        ],
+        "observations": [{**to_observation(row).as_dict(), "issues": list(row.issues or [])} for row in rows],
     }
 
 
 @router.post("/observations")
 def post_observation(user: Operator, db: Db, payload: ObservationIn) -> dict[str, object]:
-    capability = capabilities.for_category(payload.data_category)
-    if capability.state is capabilities.CategoryState.NOT_SUPPORTED:
-        raise HTTPException(
-            status_code=409,
-            detail=f"{payload.data_category.value} has no supplier: {capability.note}",
-        )
     observation = Observation(
         source_id=payload.source_id,
         provider=payload.provider,

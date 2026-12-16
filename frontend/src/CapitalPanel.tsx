@@ -74,6 +74,7 @@ const VERDICT_LABEL: Record<string, string> = {
 
 export function CapitalPanel() {
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
+  const [scheduleUnavailable, setScheduleUnavailable] = useState(false);
   const [sessions, setSessions] = useState<SessionsResponse | null>(null);
   const [sessionsError, setSessionsError] = useState("");
   const [amount, setAmount] = useState("10");
@@ -90,7 +91,7 @@ export function CapitalPanel() {
         if (!cancelled) setSchedule(body);
       })
       .catch(() => {
-        // The week phase is supplementary; the panel still works without it.
+        if (!cancelled) setScheduleUnavailable(true);
       });
     return () => {
       cancelled = true;
@@ -149,6 +150,8 @@ export function CapitalPanel() {
               Week phase: <strong>{schedule.phase}</strong> · shutdown {schedule.policy.shutdown} · restart{" "}
               {schedule.policy.restart} ({schedule.policy.timezone})
             </p>
+          ) : scheduleUnavailable ? (
+            <p className="cycle-line cycle-line--unavailable">Week phase: unavailable</p>
           ) : null}
         </div>
         <div className="panel-icon" aria-hidden="true">

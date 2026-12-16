@@ -83,6 +83,7 @@ describe("CapitalPanel", () => {
     stubFetch(() => undefined);
     render(<CapitalPanel />);
     expect(await screen.findByRole("alert")).toHaveTextContent("not found");
+    expect(await screen.findByText("Week phase: unavailable")).toBeInTheDocument();
   });
 
   it("asks the API for the objective and renders its verdict", async () => {

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import lru_cache
 
 from app.integrations.registry import build_registry
 from app.provenance.contracts import DataCategory
@@ -88,6 +89,7 @@ _ABSENT: dict[DataCategory, str] = {
 }
 
 
+@lru_cache(maxsize=1)
 def matrix() -> tuple[CategoryCapability, ...]:
     adapters = {name.lower() for name in build_registry()}
     rows: list[CategoryCapability] = []

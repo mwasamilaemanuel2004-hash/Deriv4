@@ -58,7 +58,11 @@ class ProvenanceApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
         self.assertEqual(len(body["categories"]), 14)
-        self.assertEqual(body["summary"]["active"], 2)
+        states = {row["category"]: row["state"] for row in body["categories"]}
+        self.assertEqual(states["quote"], "active")
+        self.assertEqual(states["ohlcv"], "active")
+        self.assertEqual(states["macro"], "data_required")
+        self.assertEqual(states["order_book"], "data_required")
         self.assertGreaterEqual(body["summary"]["data_required"], 8)
         self.assertIn("not a category with a supplier", body["note"])
 

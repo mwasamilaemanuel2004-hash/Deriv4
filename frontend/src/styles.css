@@ -248,3 +248,4 @@ button:focus-visible, a:focus-visible, [tabindex]:focus-visible {
 }
 .cycle-line { margin: 9px 0 0; color: #93a3aa; font: 10px "DM Mono", monospace; letter-spacing: .04em; }
 .cycle-line strong { color: var(--lime); text-transform: uppercase; }
+.cycle-line--unavailable { color: #b4756b; }
