@@ -161,7 +161,7 @@ jobs:
               '"/api/research/risk/{symbol}"',
               '"/api/system/divisions"',
               '"/api/appearance/styles"',
-              '"/api/appearance/preference"',
+              '"/api/appearance/preferences"',
               '"/api/validation/summary"',
               '"/api/validation/run"',
               '"/api/validation/runs"',

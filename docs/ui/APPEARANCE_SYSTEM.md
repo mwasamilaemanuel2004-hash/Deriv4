@@ -61,8 +61,9 @@ build.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/appearance/styles` | Catalogue with tokens and contrast reports |
-| `GET` | `/api/appearance/preference` | The caller's saved preference, or the default |
-| `PUT` | `/api/appearance/preference` | Save style, mode, motion, density, contrast and colour overrides |
+| `GET` | `/api/appearance/preferences` | The caller's saved preference, or the default |
+| `PUT` | `/api/appearance/preferences` | Save style, mode, motion, density, contrast and colour overrides |
+| `DELETE` | `/api/appearance/preferences` | Forget the saved preference and return to the defaults |
 
 `PUT` rejects unknown style names and malformed colours with a `problems` list rather than a
 stack trace. Overrides are validated for contrast before they are stored, and a rejected
