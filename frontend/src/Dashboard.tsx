@@ -13,6 +13,7 @@ import { ResearchPanel } from "./ResearchPanel";
 import { ExecutionPanel } from "./ExecutionPanel";
 import { SuperAgentPanel } from "./SuperAgentPanel";
 import { SystemPanel } from "./SystemPanel";
+import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -415,6 +416,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <IntelligencePanel />
         <SuperAgentPanel />
         <ExecutionPanel />
+        <CapitalPanel />
         <SystemPanel />
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>

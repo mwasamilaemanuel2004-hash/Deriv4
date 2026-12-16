@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.agent_team import estimate_win_probability, review_trade
 from app.api.alerts import router as alerts_router
+from app.api.capital import router as capital_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
 from app.api.intelligence import router as intelligence_router
@@ -105,6 +106,7 @@ app.include_router(super_agent_router)
 app.include_router(security_router)
 app.include_router(news_router)
 app.include_router(alerts_router)
+app.include_router(capital_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

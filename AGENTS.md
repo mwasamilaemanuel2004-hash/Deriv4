@@ -43,6 +43,10 @@ modes).
   `impact`, `sources`, `pipeline` (pure) and `store` (the only place an
   `EventRecord` meets the database). Deterministic; no adapter fetches anything.
   `app/api/news.py` exposes it. See `docs/intelligence/NEWS_EVENT_INTELLIGENCE.md`.
+- `backend/app/capital/` — `tiers`, `sessions`, `feasibility`, `suitability`,
+  `checklist`: capital planning and the pre-trade rules. Advisory only — the
+  Risk Guardian remains the gate. `app/api/capital.py` exposes it; the dashboard
+  panel is `CapitalPanel.tsx`. See `docs/intelligence/CAPITAL_AND_SESSIONS.md`.
 - `backend/app/alerts/` — alert delivery (MW-007): `contracts`, `channels`
   (local sink, webhook), `policy` (cooldown, retry budget, severity routing),
   `service` (the `alert_deliveries` writer), `sources` (health, incidents,
