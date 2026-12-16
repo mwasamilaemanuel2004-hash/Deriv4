@@ -138,7 +138,9 @@ jobs:
           done
           curl -fsS http://127.0.0.1:8080/api/healthz
           python - <<'PY'
+          import glob
           import json
+          import re
           import urllib.request
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/openapi.json", timeout=10) as response:
@@ -158,6 +160,8 @@ jobs:
               '"/api/research/labs/{name}/run"',
               '"/api/research/risk/{symbol}"',
               '"/api/system/divisions"',
+              '"/api/appearance/styles"',
+              '"/api/appearance/preference"',
               '"/api/validation/summary"',
               '"/api/validation/run"',
               '"/api/validation/runs"',
@@ -191,8 +195,18 @@ jobs:
 
           with urllib.request.urlopen("http://127.0.0.1:8080/api/system/health", timeout=10) as response:
               health = json.loads(response.read().decode())
-          if health["schema_revision"] != "0014":
-              raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
+          revisions = {}
+          for path in glob.glob("backend/migrations/versions/*.py"):
+              text = open(path, encoding="utf-8").read()
+              revision = re.search(r'^revision: str = "([^"]+)"', text, re.M)
+              down = re.search(r'^down_revision: str \| None = "([^"]+)"', text, re.M)
+              if revision and down:
+                  revisions[revision.group(1)] = down.group(1)
+          heads = sorted(set(revisions) - set(revisions.values()))
+          if len(heads) != 1:
+              raise SystemExit(f"expected exactly one migration head, found {heads}")
+          if health["schema_revision"] != heads[0]:
+              raise SystemExit(f"unexpected schema revision: {health['schema_revision']}, head is {heads[0]}")
           if health["status"] not in {"ok", "degraded"}:
               raise SystemExit(f"unexpected health status: {health['status']}")
           for component in health["components"]:
