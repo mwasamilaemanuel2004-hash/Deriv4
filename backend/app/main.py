@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 from app.agent_team import estimate_win_probability, review_trade
 from app.api.alerts import router as alerts_router
 from app.api.capital import router as capital_router
-from app.api.schedule import router as schedule_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
 from app.api.intelligence import router as intelligence_router
@@ -20,6 +19,7 @@ from app.api.news import router as news_router
 from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
+from app.api.schedule import router as schedule_router
 from app.api.super_agent import router as super_agent_router
 from app.api.super_agent import security_router
 from app.api.system import router as system_router

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import unittest
-from datetime import UTC, datetime
 from decimal import Decimal
 
 import support  # noqa: F401  (must be imported before app modules)
@@ -61,7 +60,9 @@ class ScheduleApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/schedule").status_code, 401)
         self.assertEqual(self.client.get("/api/schedule/shutdown-plan").status_code, 401)
         self.assertEqual(
-            self.client.post("/api/schedule/classify", json={"position_id": 1, "horizon": "long_term"}).status_code,
+            self.client.post(
+                "/api/schedule/classify", json={"position_id": 1, "horizon": "long_term"}
+            ).status_code,
             401,
         )
 

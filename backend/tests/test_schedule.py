@@ -66,7 +66,9 @@ class PhaseTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     NOW = eat(2026, 12, 18, 18, 5)  # Friday 18:05 EAT
 
-    def _position(self, horizon: Horizon, division: MarketDivision = MarketDivision.CRYPTO, **kwargs: object) -> PositionView:
+    def _position(
+        self, horizon: Horizon, division: MarketDivision = MarketDivision.CRYPTO, **kwargs: object
+    ) -> PositionView:
         return PositionView(
             position_id=int(kwargs.get("position_id", 1)),
             symbol=str(kwargs.get("symbol", "BTCUSDT")),
@@ -101,7 +103,9 @@ class PlanTests(unittest.TestCase):
         self.assertIn("open_loss_over_the_weekend", rows[0].flags)
 
     def test_an_unclassified_position_is_never_closed(self) -> None:
-        rows = build([self._position(Horizon.UNCLASSIFIED)], now=self.NOW, policy=DEFAULT_POLICY, permit=allow)
+        rows = build(
+            [self._position(Horizon.UNCLASSIFIED)], now=self.NOW, policy=DEFAULT_POLICY, permit=allow
+        )
         self.assertIs(rows[0].action, Action.NEEDS_CLASSIFICATION)
 
     def test_a_closed_venue_reports_market_closed(self) -> None:
