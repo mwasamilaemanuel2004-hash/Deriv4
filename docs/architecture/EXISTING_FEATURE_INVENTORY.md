@@ -95,3 +95,29 @@ changed it. "Preserved" means behaviour is unchanged for existing users.
 | Market calendar / bot pause / execution failure-rate inputs | UNAVAILABLE — no source exists |
 
 Details: `docs/architecture/B4_EXECUTION_GATEWAY.md`.
+
+## Super Agent modes (new in the Phase 6 preparation release)
+
+| Feature | Status |
+| --- | --- |
+| Mode catalogue with four nested modes and a capability probe per capability | TESTED |
+| Capability state derived from the implementation probe, not a label | TESTED |
+| Token entitlements (level, opt-in modes, bot delegation, limits, expiry, revocation) | TESTED |
+| Limits enforced from recorded rows (objectives today, reviews in the last hour) | TESTED |
+| Objective planning with owners, dependencies, approval gates and stop conditions | TESTED |
+| Feasibility arithmetic: required return, cost drag, drawdown months, risk of ruin | TESTED |
+| Two-person approval; the owner can never approve their own objective | TESTED |
+| Specialist bot review built from recorded evaluations, never inferred | TESTED |
+| Challenger comparison returning a verdict, never promoting | TESTED |
+| Quantum claim gate: repetitions, one specification, hardware evidence | TESTED |
+| Buddy request routing with an entitlement check | TESTED |
+| Cryptographic inventory and post-quantum summary | TESTED |
+| Super Agent panel: modes, capability states, objectives, inventory | TESTED |
+| Migration 0010 with downgrade | TESTED |
+| Autonomous objective execution | NOT IMPLEMENTED — `evidence.executor` is `none` |
+| Token-level billing / self-service purchase | NOT IMPLEMENTED — grants are administrative |
+| Multi-account capital allocation | NOT IMPLEMENTED — no approved allocation policy |
+| Post-quantum algorithms in use | NOT IMPLEMENTED — inventory reports `not_supported` where true |
+
+Details: `docs/architecture/SUPER_AGENT_MODES.md`,
+`docs/security/POST_QUANTUM_READINESS.md`.

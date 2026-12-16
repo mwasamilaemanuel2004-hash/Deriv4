@@ -12,7 +12,7 @@ complete only when its exit criteria are met and its tests pass in CI.
 | 3 | AI brain, agents and strategy | delivered as the research and validation layer (`ba0d2d8` … `c87ef356`) |
 | 4 | Quantitative trading and execution | research and validation delivered; execution gateway and institutional validation open (B3, B4) |
 | 5 | Autonomous intelligence and evolution | **not started** — 5A personal buddy, 5B autonomous research and builders, 5C adaptive multi-agent operations |
-| 6 | Advanced security, cyber defence and data protection | **not started** — separate phase; the security work below is Phase 1/4 hardening, not Phase 6 |
+| 6 | Advanced security, cyber defence and data protection | **not started** — the cryptographic inventory and its endpoint are the first artifact; plan in `docs/roadmap/PHASE_6_SECURITY.md` |
 
 The earlier revision of this file called the operational substrate "Phase 5".
 That was a numbering error: the worker, queue, governance, incidents,
@@ -284,6 +284,10 @@ Entry conditions: B3 and B4 closed with recorded evidence, at least two
 divisions with verified market data, and the Phase 4 exit criteria met.
 
 ## Phase 6 — Advanced security, cyber defence and data protection (planned)
+
+One artifact exists: `GET /api/security/crypto-inventory` reports what the code
+actually uses and states that the application is not quantum-safe. The migration
+order and the dependency blockers are in `docs/roadmap/PHASE_6_SECURITY.md`.
 
 Phase 6 is a separate main phase, not part of Phase 4 or Phase 5. It covers
 threat detection and response, key management and rotation, supply-chain

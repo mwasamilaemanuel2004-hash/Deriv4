@@ -270,6 +270,39 @@ docker compose build && docker compose up -d
   placeholder descriptors publish `connection`/`market_data`. A component test
   that mocks the summary keys passes against a payload the API never returns.
 
+## Super Agent modes (Phase 6 preparation)
+
+- `app/super_agent/` is a bundling and gating layer over existing services. Never
+  add a second Mother Brain, risk engine, execution path or database here; add a
+  capability that points at the service that already exists.
+- `catalog.py` probes the real code (`_has(module, *attributes)`). A capability
+  whose probe fails must report `not_implemented`; do not replace a probe with a
+  constant `True` to make a mode look complete.
+- Mode state is the weakest state of its capabilities. `market_x100` reports
+  `degraded` because portfolio intelligence is partial. That is correct; do not
+  "fix" it by marking the capability tested.
+- `super_agent_entitlements` has no column that can hold a financial permission.
+  Keep it that way. Modes are intelligence rights; `trade.write`/`trade.live` stay
+  with roles, the authorization table and the gateway.
+- Token levels: 1 standard, 2 market_x100, 3 super_agent. `super_agent_trader`
+  needs `opt_in_modes`, so a level cannot silently gain execution visibility.
+- Limits are counted from recorded rows (`super_agent_objectives` today,
+  `super_agent.bot_review` audit rows in the last hour), never from memory.
+- An objective is a plan, not a job. `evidence.executor` is `none`; the owner can
+  never approve their own objective (`self_approval`), and approval does not imply
+  execution.
+- `feasibility.py` reports arithmetic and a verdict. Never add a "probability of
+  success" without a measured edge; `risk_of_ruin` stays `None` otherwise.
+- `bots.review_bot` reads; it never writes to the bot. Proposals carry
+  `requires_authorization`.
+- `quantum_claims.py` gates claims: three repetitions, one `spec_hash`, no
+  classical result scoring better, and hardware claims need an `available`
+  backend. A simulator run can never support a hardware claim.
+- `app/security/crypto_inventory.py` is the source of truth for the post-quantum
+  statement. The application is **not** quantum-safe; no entry may claim
+  `pqc_implemented`/`pqc_verified`/`hybrid_mode` without the tests to back it.
+- Request bodies in `api/super_agent.py` use `extra="forbid"`. Do not relax it.
+
 ## Environment
 
 - Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not
