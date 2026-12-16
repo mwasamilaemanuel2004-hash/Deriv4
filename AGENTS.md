@@ -382,3 +382,25 @@ docker compose build && docker compose up -d
   contrast ratio below 4.5:1. Do not weaken it to add a pretty palette.
 - Appearance is presentation only. It must never change a number, a status or a
   trading decision. See `docs/ui/APPEARANCE_SYSTEM.md`.
+
+## Agent policy and bundle hygiene
+
+- `app/orchestration/agent_policy.py` is the only place an agent's mandate is
+  declared. A policy grants tools and datasets; `execution_allowed` is a
+  property that returns `False` and there is no field that changes that.
+- Every shipped policy has `max_proposal_notional == 0`, so an agent cannot size
+  an order: a proposal carrying a notional is refused with `size_not_allowed`.
+  Sizing stays in `app/execution/sizing.py` behind Hard Risk.
+- A policy that holds `Tool.PROPOSE_ORDER` cannot be built with
+  `requires_human_approval=False`; the constructor raises.
+- `enforce()` writes an audit event for every verdict
+  (`agent.proposal.accepted` / `agent.proposal.refused`). Use it, not `check()`,
+  at any boundary where an agent's output enters the pipeline.
+- No agent runtime calls `enforce()` yet. Adding one means routing its output
+  through `POST /api/agents/proposals` or calling `enforce()` directly.
+- `frontend/scripts/check-bundle-secrets.mjs` scans `dist/` after the build
+  (`npm run check:bundle`, a CI step). It prints the pattern name and the file,
+  never the matched value. Add a pattern when a new provider is added.
+- The bundle test lives in `frontend/scripts/*.test.mjs` because `tsconfig.json`
+  includes only `src`; `vitest.config.ts` and `eslint.config.js` cover
+  `scripts/**` explicitly.
