@@ -141,6 +141,22 @@ class ExecutionApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"]["code"], "mode_not_executing")
 
+    def test_the_response_spelling_of_the_mode_is_honoured(self) -> None:
+        token = self.admin_with_authorization()
+        payload = body()
+        payload.pop("mode")
+        payload["execution_mode"] = "research"
+        response = self.client.post("/api/execution/orders", headers=auth(token), json=payload)
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "mode_not_executing")
+
+    def test_an_unknown_field_is_refused_not_ignored(self) -> None:
+        token = self.admin_with_authorization()
+        response = self.client.post(
+            "/api/execution/orders", headers=auth(token), json=body(executionmode="live")
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+
     def test_missing_risk_inputs_are_refused_not_guessed(self) -> None:
         token = self.admin_with_authorization()
         response = self.client.post("/api/execution/orders", headers=auth(token), json=body(equity=None))

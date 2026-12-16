@@ -11,10 +11,11 @@ from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
 from app.execution import lifecycle
@@ -22,6 +23,7 @@ from app.execution.contracts import ROUTABLE_BY_MODE, OrderIntent
 from app.execution.factory import get_gateway
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.orders import OrderValidationError
+from app.governance.incidents import emergency_stop_active
 from app.models import Execution, Order, OrderEvent, PortfolioSnapshot, TradingAccount, User
 from app.orchestration.risk_guardian import RiskContext
 from app.security.rbac import require_permission
@@ -34,6 +36,9 @@ DbSession = Annotated[Session, Depends(get_db)]
 
 
 class OrderRequestBody(BaseModel):
+    # A misspelled safety field must fail, not fall back to paper.
+    model_config = ConfigDict(extra="forbid")
+
     division: MarketDivision
     symbol: str = Field(min_length=1, max_length=48)
     side: OrderSide
@@ -43,7 +48,12 @@ class OrderRequestBody(BaseModel):
     agent_id: str = Field(min_length=1, max_length=64)
     risk_approval_ref: str = Field(min_length=1, max_length=96)
     idempotency_key: str = Field(min_length=1, max_length=96)
-    mode: ExecutionMode = ExecutionMode.PAPER
+    # The response calls this ``execution_mode``; accept both names rather than
+    # let a client that used the response spelling silently trade paper.
+    mode: ExecutionMode = Field(
+        default=ExecutionMode.PAPER,
+        validation_alias=AliasChoices("mode", "execution_mode"),
+    )
     price: Decimal | None = None
     stop_price: Decimal | None = None
     take_profit_price: Decimal | None = None
@@ -53,6 +63,12 @@ class OrderRequestBody(BaseModel):
     account_id: int | None = None
     expires_at: datetime | None = None
     reduce_only: bool = False
+    #: Fraction of equity the trade may lose if ``stop_price`` is hit. With a
+    #: stop and a venue contract specification, sizing uses the risk budget.
+    risk_fraction: Decimal | None = Field(default=None, gt=0, le=1)
+    #: When ``reference_price`` was observed. A strict mode (sandbox, live)
+    #: refuses a quote it cannot date or one older than 60 seconds.
+    quote_at: datetime | None = None
     # Risk inputs. When an account snapshot exists it wins; otherwise the caller
     # must supply equity and the response labels it as caller-supplied.
     equity: Decimal | None = Field(default=None, gt=0)
@@ -91,6 +107,10 @@ def _order_payload(session: Session, order: Order) -> dict[str, object]:
         "agent_id": order.agent_id,
         "risk_approval_ref": order.risk_approval_ref,
         "risk_verdict": order.risk_verdict,
+        "sizing_method": order.sizing_method,
+        "sizing": order.sizing_detail,
+        "evidence": order.evidence,
+        "quote_at": order.quote_at.isoformat() if order.quote_at else None,
         "idempotency_key": order.idempotency_key,
         "rejection_reason": order.rejection_reason,
         "last_error": order.last_error,
@@ -176,7 +196,11 @@ def _risk_context(session: Session, body: OrderRequestBody) -> tuple[RiskContext
 
 
 @router.get("/venues")
-def list_venues(_: Reader, gateway: Annotated[ExecutionGateway, Depends(get_gateway)]) -> dict[str, object]:
+def list_venues(
+    _: Reader,
+    db: DbSession,
+    gateway: Annotated[ExecutionGateway, Depends(get_gateway)],
+) -> dict[str, object]:
     venues = []
     for adapter in gateway.router.adapters:
         health = adapter.health()
@@ -194,6 +218,16 @@ def list_venues(_: Reader, gateway: Annotated[ExecutionGateway, Depends(get_gate
         )
     return {
         "venues": venues,
+        "system": {
+            "live_trading_enabled": settings.live_trading_enabled,
+            "kill_switch": emergency_stop_active(db),
+            "gateway": "simulated_only" if len(gateway.router.adapters) == 1 else "multi_venue",
+            "strict_modes": ["sandbox", "live"],
+            "strict_mode_policy": (
+                "sandbox and live refuse an order without a proof-gated champion strategy and a "
+                "quote dated within 60 seconds; paper records the same evidence without blocking"
+            ),
+        },
         "note": (
             "A capability is what an adapter has demonstrated. Only the in-process simulator is "
             "registered, so no request can reach a broker."
@@ -249,6 +283,8 @@ def submit_order(
         account_id=body.account_id,
         expires_at=body.expires_at,
         reduce_only=body.reduce_only,
+        risk_fraction=body.risk_fraction,
+        quote_at=body.quote_at,
     )
     risk_context, risk_source = _risk_context(db, body)
     try:

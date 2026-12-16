@@ -518,3 +518,75 @@ export const getChampionHistory = (division: string, symbol: string) =>
   api<{ events: ChampionEvent[] }>(
     `/intelligence/champions/${encodeURIComponent(division)}/${encodeURIComponent(symbol)}/history`,
   );
+
+export interface ExecutionVenue {
+  provider: string;
+  divisions: string[];
+  capabilities: Record<string, string>;
+  connected: boolean;
+  health_reason: string;
+  routable_for: string[];
+}
+
+export interface ExecutionSystem {
+  live_trading_enabled: boolean;
+  kill_switch: boolean;
+  gateway: string;
+  strict_modes: string[];
+  strict_mode_policy: string;
+}
+
+export interface ExecutionVenues {
+  venues: ExecutionVenue[];
+  system: ExecutionSystem;
+  note: string;
+}
+
+export interface ExecutionSizing {
+  method: string;
+  binding: string;
+  quantity: string;
+  units: string;
+  formula: string;
+  verification: string;
+  estimated_risk: string | null;
+  rounding: string;
+  notes: string[];
+  inputs: Record<string, string>;
+}
+
+export interface ExecutionEvidence {
+  mode: string;
+  enforced: boolean;
+  kill_switch: { engaged: boolean; reason: string };
+  strategy_proof: {
+    status: string;
+    satisfied: boolean;
+    champion_strategy: string | null;
+    enforced: boolean;
+  };
+  quote: { status: string; age_seconds: number | null; fresh: boolean; max_age_seconds: number };
+}
+
+export interface ExecutionOrder {
+  id: number;
+  state: string | null;
+  status: string;
+  provider: string;
+  symbol: string;
+  side: string;
+  quantity: string;
+  notional: string | null;
+  execution_mode: string | null;
+  strategy_key: string | null;
+  risk_verdict: string | null;
+  rejection_reason: string | null;
+  sizing_method: string | null;
+  sizing: ExecutionSizing | null;
+  evidence: ExecutionEvidence | null;
+  requested_at: string | null;
+}
+
+export const getExecutionVenues = () => api<ExecutionVenues>("/execution/venues");
+export const getExecutionOrders = (limit = 25) =>
+  api<{ orders: ExecutionOrder[] }>(`/execution/orders?limit=${limit}`);

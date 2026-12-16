@@ -46,14 +46,16 @@ modes).
 - `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
-  `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`).
+  `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`,
+  `0009_execution_sizing_evidence`).
   The current head is
   asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
   `.github/workflows/ci.yml`; bump all three when adding a migration.
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
 - `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
   `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),
-  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5).
+  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5),
+  `ExecutionPanel.tsx` (B5, read-only).
 - `docs/` — architecture, security, integrations, operations, testing, roadmap,
   `quantum/` and `research/`.
 
@@ -220,8 +222,10 @@ docker compose build && docker compose up -d
   alongside the result.
 - `app/markets/sizing.py` sizes from a risk budget, rounds **down** to the
   provider step and raises `RiskBudgetError` when the minimum order exceeds the
-  budget. Never "fix" that by rounding up. It is not wired to execution, and
-  wiring it before the gateway (B4) would create a second enforcement point.
+  budget. Never "fix" that by rounding up. It is reached only through
+  `app/execution/sizing.py`, which the gateway calls after Hard Risk. Do not call
+  it from a strategy or an API handler: that would create a second enforcement
+  point.
 
 ## Execution gateway (B4)
 
@@ -246,6 +250,21 @@ docker compose build && docker compose up -d
 - Gateway tests use `tests/test_execution_gateway.py` patterns: a fresh database,
   `default_simulated_venue(now=...)`, and an explicit paper authorization. Paper
   orders need an authorization row; that is by design.
+- `app/execution/evidence.py` reads the kill switch, the champion for the
+  scope and the quote age from the database. The caller's flags can only tighten
+  (`kill_switch` OR, `strategy_approved`/`data_fresh` AND); never let a caller
+  clear one, and never read them from the request body.
+- `sandbox` and `live` fail closed on evidence; `paper` records the same evidence
+  in `orders.evidence` without blocking. Do not "simplify" that into enforcing
+  everywhere (paper is where evidence is gathered) or nowhere (that would let an
+  unproven strategy look proven).
+- Sizing records `sizing_method` and `sizing_detail` on every order. A
+  `notional_cap` record means the risk is unknown; never present it as measured.
+  `sizing_detail["binding"]` names the constraint that decided the quantity
+  (`risk_budget`, `notional_cap` or `requested`) and can differ from `method`.
+- `OrderRequestBody` forbids unknown fields and accepts the mode as `mode` or
+  `execution_mode`. Do not relax that to `extra="ignore"`: a misspelled mode
+  would then trade paper instead of failing.
 - `SystemPanel`'s integration table resolves the detailed capability keys
   (`websocket_connection`, `public_market_data`, `tick_history`) because only the
   placeholder descriptors publish `connection`/`market_data`. A component test
