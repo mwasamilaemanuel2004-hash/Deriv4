@@ -47,7 +47,7 @@ QUANTUM_TABLES = {
 LEGACY_TABLES = {"users", "trading_accounts", "trades", "agent_runs", "agent_settings"}
 
 SUPER_AGENT_TABLES = {"super_agent_entitlements", "super_agent_objectives"}
-EVENT_TABLES = {"market_events"}
+EVENT_TABLES = {"market_events", "alert_deliveries"}
 
 
 class MigrationTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0011")
+        self.assertEqual(revision, "0012")
 
     def test_operational_tables_exist(self) -> None:
         migrated = support.database_tables()
@@ -105,6 +105,13 @@ class MigrationTests(unittest.TestCase):
 
         support.alembic("upgrade", "head")
         self.assertIn("market_events", support.database_tables())
+
+    def test_alert_deliveries_are_reversible(self) -> None:
+        support.alembic("downgrade", "0011")
+        self.assertNotIn("alert_deliveries", support.database_tables())
+
+        support.alembic("upgrade", "head")
+        self.assertIn("alert_deliveries", support.database_tables())
 
     def test_champion_history_is_reversible(self) -> None:
         support.alembic("downgrade", "0006")

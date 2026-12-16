@@ -67,6 +67,21 @@ def seed_validation_jobs() -> list[str]:
                 cadence_minutes=15,
                 priority=5,
             ),
+            runtime.enqueue(
+                session,
+                name="alerts-sweep",
+                kind="alerts.sweep",
+                cadence_minutes=10,
+                priority=5,
+            ),
+            runtime.enqueue(
+                session,
+                name="news-retention",
+                kind="news.retention",
+                payload={"retention_days": 90},
+                cadence_minutes=1440,
+                priority=50,
+            ),
         ]
     return [row.name for row in rows]
 

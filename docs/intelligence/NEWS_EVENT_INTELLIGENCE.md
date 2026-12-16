@@ -142,7 +142,9 @@ Rules enforced by `app/news/store.py` and its tests:
   rationale.
 
 Retention is a function, not a scheduled job. A worker that calls
-`purge_before` on a schedule is open work (MW-047 covers alerting; retention
+`purge_before` runs daily as the `news.retention` job, and material events are
+delivered by the `alerts.sweep` job (MW-047, closed — see `docs/operations/ALERTS.md`;
+retention
 scheduling is tracked there as well).
 
 ## API
@@ -179,5 +181,6 @@ scheduling is tracked there as well).
 ## Open work
 
 * Authenticated adapters (MW-046).
-* Alert delivery and scheduled retention for material events (MW-047).
+* Alert delivery and scheduled retention for material events (MW-047) — done:
+  `alerts.sweep` and `news.retention`, see `docs/operations/ALERTS.md`.
 * Learned classification behind the same contract (debt 50).

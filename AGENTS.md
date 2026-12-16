@@ -43,6 +43,12 @@ modes).
   `impact`, `sources`, `pipeline` (pure) and `store` (the only place an
   `EventRecord` meets the database). Deterministic; no adapter fetches anything.
   `app/api/news.py` exposes it. See `docs/intelligence/NEWS_EVENT_INTELLIGENCE.md`.
+- `backend/app/alerts/` — alert delivery (MW-007): `contracts`, `channels`
+  (local sink, webhook), `policy` (cooldown, retry budget, severity routing),
+  `service` (the `alert_deliveries` writer), `sources` (health, incidents,
+  security, material events) and `sweep` (collect → deliver → escalate).
+  `app/api/alerts.py` exposes it. Jobs `alerts.sweep` and `news.retention`.
+  See `docs/operations/ALERTS.md`.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
 - `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
   gated on recorded provider connectivity), `champion.py` (six evidence gates,
@@ -54,7 +60,8 @@ modes).
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
   `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`,
-  `0009_execution_sizing_evidence`, `0010_super_agent`, `0011_market_events`).
+  `0009_execution_sizing_evidence`, `0010_super_agent`, `0011_market_events`,
+  `0012_alert_deliveries`).
   The current head is
   asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
   `.github/workflows/ci.yml`; bump all three when adding a migration.

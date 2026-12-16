@@ -383,11 +383,13 @@ class HandlerTests(unittest.TestCase):
         self.assertEqual(
             self.registry.kinds(),
             (
+                "alerts.sweep",
                 "data.backfill",
                 "data.validate",
                 "intelligence.champion",
                 "intelligence.director",
                 "intelligence.drift",
+                "news.retention",
                 "ops.health",
                 "ops.provider_check",
                 "ops.report",

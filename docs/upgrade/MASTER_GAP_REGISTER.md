@@ -22,7 +22,7 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-004 | Overall health ignores `unknown` components | MEDIUM | 1 | **FIXED** |
 | MW-005 | SEC-11 claims CI coverage that does not exist | HIGH | 1 | **FIXED** (gitleaks job, increment 2) |
 | MW-006 | SEC-10 evidence text describes a gate that already exists | LOW | 1 | **FIXED** |
-| MW-007 | No alert delivery for stale data, incidents or security events | HIGH | 1 | NOT_IMPLEMENTED |
+| MW-007 | No alert delivery for stale data, incidents or security events | HIGH | 1 | FIXED (webhook never probed against a live endpoint) |
 | MW-008 | Rate limiting is per process, so two workers double the limit | HIGH | 1 | PARTIAL |
 | MW-009 | No health history or metrics endpoint, only the current snapshot | MEDIUM | 1 | NOT_IMPLEMENTED |
 | MW-010 | Provider connectivity probes are never scheduled | MEDIUM | 2 | NOT_IMPLEMENTED |
@@ -62,7 +62,7 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-044 | No news/event intelligence of any kind | HIGH | 2 | **FIXED** (engine, increment 2) |
 | MW-045 | Events are not persisted; the monitor is in-process | MEDIUM | 2 | **FIXED** (migration 0011) |
 | MW-046 | No news adapter is authenticated; every source is unavailable | HIGH | 2 | UNAVAILABLE |
-| MW-047 | No alerting or scheduled retention for material events | MEDIUM | 2 | NOT_IMPLEMENTED |
+| MW-047 | No alerting or scheduled retention for material events | MEDIUM | 2 | FIXED |
 
 ---
 
@@ -193,7 +193,20 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 - **Acceptance:** a stale-data event produces a recorded delivery attempt with a
   status; an unconfigured channel reports `unavailable` and never "sent".
 - **Tests:** adapter contract tests with a local sink; policy tests.
-- **Status:** NOT_IMPLEMENTED.
+- **Status:** FIXED — `backend/app/alerts/` (contracts, channels, policy, service,
+  sources, sweep), table `alert_deliveries` (migration `0012`), job `alerts.sweep`,
+  routes `/api/alerts*`. A degraded/stale/down component, an open incident, a
+  repeated-login pattern or a material confirmed event produces one row per
+  `(dedupe_key, channel)` with status, attempt count, last error and delivery
+  moment. The webhook channel reports `unconfigured` until `ALERT_WEBHOOK_URL` is
+  set and is never counted as delivered; a critical alert that no channel accepts
+  escalates into an incident `alert:<dedupe_key>`, and incident notifications are
+  never escalated again, so the loop is bounded.
+- **Remaining:** the webhook transport is exercised only with an injected
+  transport (UNVERIFIED against a real endpoint); email/SMS/Slack adapters are
+  NOT IMPLEMENTED because no provider credentials exist.
+- **Tests:** `tests/test_alerts_service.py` (8), `tests/test_alerts_sweep.py` (17),
+  `tests/test_api_alerts.py` (7).
 
 ### MW-008 — Rate limiting is per process
 
@@ -708,4 +721,12 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 - **Acceptance:** one material event produces one alert; a duplicate fingerprint
   produces none; a purge writes an audit event and keeps the configured window.
 - **Tests:** job test with a fake channel; retention test asserting the audit row.
-- **Status:** NOT_IMPLEMENTED.
+- **Status:** FIXED — `alerts.sweep` (10 min) alerts stored material, confirmed
+  events with dedupe key `event:<event_id>`, so a syndicated duplicate that
+  updated the same row cannot notify twice. `news.retention` (daily) deletes
+  events older than `retention_days` (default 90) and writes one
+  `news.retention.purge` audit event carrying the removed count and the cutoff.
+- **Tests:** `tests/test_alerts_sweep.py` (`test_stored_material_events_are_delivered`,
+  `test_retention_deletes_old_events_and_audits_the_purge`,
+  `test_retention_keeps_everything_when_nothing_is_old`).
+- **Docs:** `docs/operations/ALERTS.md`.

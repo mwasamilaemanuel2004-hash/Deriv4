@@ -15,6 +15,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.alerts import sweep as alert_sweep
 from app.data import datasets
 from app.enums import MarketDivision, ResearchTaskStatus
 from app.execution import modes as execution_modes
@@ -39,11 +40,13 @@ from app.models import (
     SystemHealthSnapshot,
     ValidationRun,
 )
+from app.news import store as news_store
 from app.quantum.optimization import Graph, benchmark_maxcut
 from app.quantum.providers import quantum_registry
 from app.research import strategies
 from app.research.datafeed import DataUnavailable, SeriesRequest, source_for
 from app.research.scheduler import LabJob, run_lab_cycle
+from app.security.audit import record_audit
 from app.validation import risk_scenarios, security_checks
 from app.validation.replay import MAX_REPLAY_BARS, ReplayConfig, ReplaySession, verify_no_lookahead
 from app.workers.runtime import HandlerRegistry, HandlerResult, JobHandler, queue_snapshot, worker_health
@@ -661,6 +664,49 @@ class OpsHealthHandler:
         )
 
 
+class AlertSweepHandler:
+    """Collect what is wrong and deliver it, recording every attempt.
+
+    The sweep reads the health contract, open incidents, recent audit events and
+    material market events. It delivers through the configured channels and
+    escalates a critical alert that no channel accepted into an incident.
+    """
+
+    kind = "alerts.sweep"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        outcome = alert_sweep.run(session, now=_now())
+        _complete_task(session, job.name, "done", outcome.as_dict())
+        return HandlerResult(status="succeeded", detail=outcome.as_dict())
+
+
+class NewsRetentionHandler:
+    """Delete events past the retention window and audit the deletion.
+
+    Retention is a policy, not a cleanup: the cutoff is computed from the
+    configured days and the number removed is written to the audit trail.
+    """
+
+    kind = "news.retention"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        days = _int(payload.get("retention_days", 90), 90)
+        now = _now()
+        cutoff = news_store.retention_cutoff(now, days=days)
+        removed = news_store.purge_before(session, cutoff=cutoff)
+        record_audit(
+            action="news.retention.purge",
+            resource_type="market_events",
+            detail={"removed": removed, "cutoff": cutoff.isoformat(), "retention_days": days},
+            db=session,
+        )
+        _complete_task(session, job.name, "done", {"removed": removed})
+        return HandlerResult(
+            status="succeeded",
+            detail={"removed": removed, "retention_days": days, "cutoff": cutoff.isoformat()},
+        )
+
+
 def default_handlers() -> list[JobHandler]:
     return [
         ResearchLabHandler(),
@@ -676,6 +722,8 @@ def default_handlers() -> list[JobHandler]:
         DriftHandler(),
         ProviderCheckHandler(),
         OpsHealthHandler(),
+        AlertSweepHandler(),
+        NewsRetentionHandler(),
     ]
 
 
