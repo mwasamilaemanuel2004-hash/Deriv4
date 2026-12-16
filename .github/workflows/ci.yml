@@ -179,6 +179,14 @@ jobs:
               health = json.loads(response.read().decode())
           if health["schema_revision"] != "0010":
               raise SystemExit(f"unexpected schema revision: {health['schema_revision']}")
+          if health["status"] not in {"ok", "degraded"}:
+              raise SystemExit(f"unexpected health status: {health['status']}")
+          for component in health["components"]:
+              if "required" not in component:
+                  raise SystemExit(f"{component['name']} does not declare required/optional")
+          scheduler = next(item for item in health["components"] if item["name"] == "research:scheduler")
+          if scheduler["status"] == "unknown" and health["status"] != "degraded":
+              raise SystemExit("an unknown required component must degrade overall health")
           if health["execution"]["live_trading_enabled"] is not False:
               raise SystemExit("live trading must be disabled by default")
           if health["execution"]["mother_brain_routes_orders"] is not False:

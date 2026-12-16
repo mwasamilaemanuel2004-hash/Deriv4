@@ -90,12 +90,13 @@ Needed: Redis-backed counters if replicas are added.
 `mfa_credentials` exists and `app/security/mfa.py` defines TOTP provisioning and
 verification, but no endpoint enrols a factor and login does not check one.
 
-### 10. Tick history is not persisted
+### 10. Tick history is persisted only as bounded dataset versions
 
-`market_data_cursors` and `instruments` exist; raw ticks do not. That is
-deliberate: ticks do not belong in the primary relational database.
-
-Needed: a time-series or object-store strategy before any model training.
+Ticks ingested through `datasets.ingest` are stored: a `dataset_versions` row
+holds the closes, the timestamps, the quality report and the lineage, bounded at
+`MAX_STORED_BARS = 5000`. What does not exist is a live capture from a streaming
+subscription, retention across versions, and a time-series or object store. See
+item 20; the two items are the same gap and item 20 is the accurate statement.
 
 ### 11. Audit events are not immutable
 
@@ -168,28 +169,34 @@ no-look-ahead proof is trustworthy. Cost is ~160 ms for 500 bars and ~2.5 s for
 Needed: a streaming strategy protocol (`update(bar) -> position`) so replay is
 linear, then the reference path is kept as a test oracle for the fast one.
 
-### 20. Tick history is not stored
+### 20. No time-series store for tick history
 
 Dataset versions hold metadata, quality and a bounded sample (`MAX_STORED_BARS =
-5000`). Tick-level research over weeks of data would bloat PostgreSQL.
+5000`) inside the relational database. Tick-level research over weeks of data
+would bloat PostgreSQL, and no live subscription writes ticks at all.
 
 Needed: a time-series store (TimescaleDB, or Parquet on object storage) with the
 relational row kept as the provenance pointer. Do not raise `MAX_STORED_BARS`
 instead; that trades a real cost for a fake capability.
 
-### 21. Four risk scenarios cannot run
+### 21. Risk scenarios run against the simulator, not a venue — FIXED
 
-RS-12 (order rejection handling), RS-13 (partial fill reconciliation), RS-14
-(slippage attribution) and RS-15 (execution halt) need an execution gateway.
-They report `blocked` and force the suite to `partial`. That is the intended
-signal: the platform has not proven execution safety because it has no execution
-path.
+RS-12 (order rejection), RS-13 (duplicate order), RS-14 (delayed confirmation)
+and RS-15 (partial execution) were reported `blocked` with reasons that named a
+missing execution gateway. The B4 gateway exists, so they now drive it end to
+end against the deterministic simulator, on a throwaway in-memory database, and
+the suite reports `passed` with 24 exercised scenarios. The remaining limitation
+is stated inside each scenario's evidence: the venue capability is
+`simulation_only`, so this proves gateway behaviour, not broker behaviour.
 
-### 22. Two security checks are unverified in the worker
+### 22. One security check has no gate — PARTLY FIXED
 
-SEC-10 (`pip-audit`) and SEC-11 (secret scan) need tools that are not installed
-in the runtime image. They report `unverified`, and CI runs them as real gates.
-Either add the tools to a worker image variant or accept `partial` here.
+SEC-10 (dependency audit) reports `unverified` in-process but CI runs
+`pip-audit -r requirements.txt` as a blocking gate, and the check now says so.
+SEC-11 (secret scan) reports `unverified` and **no gate exists**: CI has no
+history scan, and the previous `coverage` value claimed a job that was never
+written. That false claim is removed. Needed: a real secret-scan job before
+SEC-11 can be called covered.
 
 ### 23. One worker, no parallel execution
 

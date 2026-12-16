@@ -96,15 +96,21 @@ class SystemApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["status"], "ok")
+        # The scheduler has never run in a fresh database, so a required component
+        # is unknown and the system is honestly degraded rather than "ok".
+        self.assertEqual(body["status"], "degraded")
         self.assertEqual(body["schema_revision"], "0010")
         self.assertFalse(body["execution"]["live_trading_enabled"])
         self.assertFalse(body["execution"]["mother_brain_routes_orders"])
         self.assertEqual(body["execution"]["order_gateway"], "simulated_only")
         database = next(item for item in body["components"] if item["name"] == "database")
         self.assertEqual(database["status"], "ok")
+        scheduler = next(item for item in body["components"] if item["name"] == "research:scheduler")
+        self.assertEqual(scheduler["status"], "unknown")
+        self.assertTrue(scheduler["required"])
         unimplemented = next(item for item in body["components"] if item["name"] == "integration:binance")
         self.assertEqual(unimplemented["status"], "unavailable")
+        self.assertFalse(unimplemented["required"])
         coinbase = next(item for item in body["components"] if item["name"] == "integration:coinbase")
         self.assertEqual(coinbase["status"], "ok")
         self.assertIn("Probe to verify", coinbase["detail"])
@@ -154,6 +160,24 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(states["forex"], "unavailable")
         crypto = next(item for item in body["divisions"] if item["division"] == "crypto")
         self.assertFalse(crypto["execution_available"])
+
+    def test_architecture_limitations_are_derived_not_hand_written(self) -> None:
+        token = str(self.register("limitations@example.com")["access_token"])
+        body = self.client.get("/api/system/architecture", headers=auth(token)).json()
+        limitations = " ".join(body["limitations"])
+
+        divisions = {item["division"]: item for item in body["divisions"]}
+        with_data = sorted(name for name, item in divisions.items() if item["registered"])
+        with_execution = sorted(name for name, item in divisions.items() if item["execution_available"])
+        without = sorted(name for name, item in divisions.items() if not item["registered"])
+
+        self.assertIn(f"Market data adapters are registered for: {', '.join(with_data)}", limitations)
+        self.assertIn(f"Execution adapters are registered for: {', '.join(with_execution)}", limitations)
+        self.assertIn(f"Divisions without a data adapter: {', '.join(without)}", limitations)
+        # The stale claim that only Deriv has adapters must not come back.
+        self.assertNotIn("Only the Deriv division has market data", limitations)
+        self.assertNotIn("Six market divisions are declared boundaries", limitations)
+        self.assertNotIn("Four risk scenarios stay blocked", limitations)
 
     def test_trader_cannot_read_audit_events(self) -> None:
         token = str(self.register("trader-audit@example.com")["access_token"])

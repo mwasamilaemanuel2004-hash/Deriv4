@@ -97,6 +97,15 @@ docker compose build && docker compose up -d
   returns 403 for live accounts while false. Agents never submit live orders.
 - Capability labels are honest: only mark `VERIFIED` after exercising the real
   provider. Non-Deriv providers must report `UNAVAILABLE`.
+- Health is derived, never asserted: `/api/system/health` marks each component
+  `required` or optional, and an `unknown` required component degrades the
+  overall status. Do not add a green placeholder.
+- `/api/system/architecture` limitations are computed from the division registry,
+  the venue router and the quantum registry. Never reintroduce a hand-written
+  capability list; `tests/test_api_system.py` asserts the two agree.
+- Risk scenarios RS-12…RS-15 drive the real gateway against the deterministic
+  simulator on a throwaway in-memory database, so a validation job never writes
+  to the caller's data and the evidence says `simulation_only`.
 - Never fabricate balances, trades, P&L or connection status.
 - SQLite is used for tests only; migrations must stay portable to PostgreSQL.
 - `models.py` uses `mapped_column`; the `role_permissions` `Table` needs

@@ -203,8 +203,12 @@ def check_dependency_audit() -> SecurityCheck:
         title="Dependencies have no known vulnerabilities",
         severity="high",
         status="unverified",
-        evidence="requires pip-audit against the live index; run `pip-audit -r requirements.txt` in CI",
-        coverage=".github/workflows/ci.yml (backend job)",
+        evidence=(
+            "CI runs `pip-audit -r requirements.txt` as a blocking gate in the backend job; "
+            "this process cannot query the advisory database itself, so the result is not "
+            "re-verified here."
+        ),
+        coverage=".github/workflows/ci.yml (backend job, Dependency audit step)",
     )
 
 
@@ -214,8 +218,11 @@ def check_secret_scanning() -> SecurityCheck:
         title="No secrets are committed to the repository",
         severity="critical",
         status="unverified",
-        evidence="requires a history scan (gitleaks) that this process cannot run; .env is gitignored",
-        coverage=".github/workflows/ci.yml",
+        evidence=(
+            "No secret-scan gate is configured: CI has no history scan, and this process "
+            "cannot inspect git history. .env is gitignored, which is not evidence."
+        ),
+        coverage="none — no secret-scan job exists in .github/workflows/ci.yml",
     )
 
 

@@ -8,8 +8,10 @@ evidence. A scenario that cannot be exercised in this release is reported as
 pass.
 
 The distinction matters: "the risk engine blocks a 12% drawdown" is a fact this
-suite can prove today. "an order rejected by the provider is handled" needs an
-execution gateway, which does not exist yet.
+suite can prove today. "an order rejected by the provider is handled" is proved
+against the B4 gateway and its deterministic simulator, on an isolated database so
+a validation job never writes to the caller's data. A scenario that needs a
+capability the system still lacks is reported ``blocked`` with the reason.
 """
 
 from __future__ import annotations
@@ -18,14 +20,35 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from sqlalchemy import create_engine, func, select
+from sqlalchemy.orm import sessionmaker
+
 from app.data.datasets import (
     FreshnessGate,
     detect_price_jumps,
     freshness_gate,
     validate_series,
 )
-from app.enums import RiskVerdict
+from app.database import Base
+from app.enums import (
+    ExecutionMode,
+    MarketDivision,
+    OrderSide,
+    OrderState,
+    OrderType,
+    RiskVerdict,
+)
+from app.execution import modes
+from app.execution.adapters import (
+    FillBehaviour,
+    SimulatedVenue,
+    SimulatedVenueConfig,
+    default_simulated_venue,
+)
+from app.execution.contracts import OrderIntent
+from app.execution.gateway import ExecutionGateway
 from app.markets import behaviour
+from app.models import Execution, Order, TradingAccount, User
 from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
 from app.orchestration.risk_metrics import (
     historical_cvar,
@@ -38,6 +61,137 @@ from app.research.series import PriceSeries
 from app.research.strategies import build_spec
 
 EQUITY = Decimal("10000")
+
+# Fixed clock and instrument so an execution scenario is reproducible.
+SCENARIO_NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
+SCENARIO_SYMBOL = "BTC-USD"
+SCENARIO_REFERENCE = Decimal("64000.00")
+SCENARIO_QUANTITY = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class _ExecutionObservation:
+    state: str
+    reasons: tuple[str, ...]
+    order_id: int
+    replayed: bool
+    orders: int
+    fills: int
+    filled_quantity: Decimal
+    venue_capability: str
+    refreshed_state: str | None = None
+
+
+def _run_execution(
+    behaviour: FillBehaviour,
+    *,
+    key: str,
+    repeat: bool = False,
+    refresh: bool = False,
+) -> _ExecutionObservation:
+    """Drive the real gateway against the deterministic simulator.
+
+    The gateway writes orders, fills and audit rows, so the scenario runs on a
+    throwaway in-memory database: the evidence is produced by the production code
+    path without touching the caller's data.
+    """
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine, expire_on_commit=False)
+    try:
+        with factory() as session:
+            user = User(email=f"scenario-{key}@validation.invalid", password_hash="x")
+            session.add(user)
+            session.commit()
+            session.refresh(user)
+            account = TradingAccount(
+                user_id=user.id,
+                account_type="demo",
+                login_id=f"scenario-{key}",
+                currency="USD",
+                encrypted_token="not-a-real-token",
+            )
+            session.add(account)
+            session.commit()
+            session.refresh(account)
+            modes.grant_authorization(
+                session,
+                mode=ExecutionMode.PAPER,
+                granted_by="validation",
+                hours=1,
+                reason="risk scenario",
+                now=SCENARIO_NOW,
+            )
+
+            venue = SimulatedVenue(SimulatedVenueConfig(fill_behaviour=behaviour), now=SCENARIO_NOW)
+            rules = default_simulated_venue(now=SCENARIO_NOW).instrument_rules(SCENARIO_SYMBOL)
+            if rules is None:
+                raise RuntimeError(f"the simulator has no rules for {SCENARIO_SYMBOL}")
+            venue.add_instrument(rules)
+            gateway = ExecutionGateway(
+                adapters=(venue,),
+                risk=RiskGuardian(
+                    RiskLimits(
+                        max_drawdown_pct=Decimal("50"),
+                        max_exposure_pct=Decimal("100"),
+                        max_position_size_pct=Decimal("100"),
+                        max_correlated_exposure_pct=Decimal("100"),
+                        max_consecutive_losses=10,
+                    )
+                ),
+            )
+            intent = OrderIntent(
+                division=MarketDivision.CRYPTO,
+                symbol=SCENARIO_SYMBOL,
+                side=OrderSide.BUY,
+                order_type=OrderType.MARKET,
+                quantity=SCENARIO_QUANTITY,
+                mode=ExecutionMode.PAPER,
+                strategy_key="crypto.trend",
+                agent_id="crypto-x100",
+                risk_approval_ref="risk-scenario",
+                idempotency_key=key,
+                reference_price=SCENARIO_REFERENCE,
+                account_id=account.id,
+            )
+            risk = RiskContext(equity=EQUITY, proposed_size=SCENARIO_QUANTITY * SCENARIO_REFERENCE)
+            outcome = gateway.submit(
+                session, user_id=user.id, intent=intent, risk_context=risk, now=SCENARIO_NOW
+            )
+            if repeat:
+                outcome = gateway.submit(
+                    session, user_id=user.id, intent=intent, risk_context=risk, now=SCENARIO_NOW
+                )
+            refreshed_state = None
+            if refresh:
+                refreshed = gateway.refresh(
+                    session, order_id=outcome.order.id, user_id=user.id, now=SCENARIO_NOW
+                )
+                refreshed_state = refreshed.state.value
+
+            return _ExecutionObservation(
+                state=outcome.state.value,
+                reasons=outcome.reasons,
+                order_id=outcome.order.id,
+                replayed=outcome.replayed,
+                orders=int(session.scalar(select(func.count()).select_from(Order)) or 0),
+                fills=int(session.scalar(select(func.count()).select_from(Execution)) or 0),
+                filled_quantity=Decimal(
+                    str(
+                        session.scalar(
+                            select(func.coalesce(func.sum(Execution.filled_quantity), 0)).where(
+                                Execution.order_id == outcome.order.id
+                            )
+                        )
+                        or 0
+                    )
+                ),
+                venue_capability=outcome.order.venue_capability or "unspecified",
+                refreshed_state=refreshed_state,
+            )
+    finally:
+        engine.dispose()
 
 
 @dataclass(frozen=True)
@@ -423,42 +577,92 @@ def scenario_adapter_disconnect() -> ScenarioResult:
 
 
 def scenario_execution_rejection() -> ScenarioResult:
-    return _blocked(
+    observation = _run_execution(FillBehaviour.REJECT, key="rs-12")
+    ok = (
+        observation.state == OrderState.REJECTED.value
+        and observation.fills == 0
+        and any("venue_rejected" in reason for reason in observation.reasons)
+    )
+    return (_passed if ok else _failed)(
         "RS-12",
         "Provider rejects an execution request",
         "execution",
-        reason="no execution gateway exists in this release; ExecutionAdapter has no submit path",
+        initial={"venue": "simulated", "fill_behaviour": FillBehaviour.REJECT.value},
+        scenario_input={"symbol": SCENARIO_SYMBOL, "quantity": str(SCENARIO_QUANTITY)},
         expected="the rejection is recorded and no fill is written",
+        actual=f"state={observation.state}, fills={observation.fills}",
+        evidence={
+            "state": observation.state,
+            "reasons": list(observation.reasons),
+            "fills": observation.fills,
+            "venue_capability": observation.venue_capability,
+        },
     )
 
 
 def scenario_duplicate_order() -> ScenarioResult:
-    return _blocked(
+    observation = _run_execution(FillBehaviour.FULL, key="rs-13", repeat=True)
+    ok = observation.replayed and observation.orders == 1
+    return (_passed if ok else _failed)(
         "RS-13",
         "Duplicate order attempts are prevented",
         "execution",
-        reason="order-level idempotency needs the execution gateway; the scheduler's own idempotency is covered by its tests",
+        initial={"venue": "simulated", "idempotency_key": "rs-13"},
+        scenario_input={"submissions": 2, "same_key": True},
         expected="the second request returns the first order instead of creating a new one",
+        actual=f"replayed={observation.replayed}, orders={observation.orders}",
+        evidence={
+            "order_id": observation.order_id,
+            "replayed": observation.replayed,
+            "orders": observation.orders,
+        },
     )
 
 
 def scenario_delayed_confirmation() -> ScenarioResult:
-    return _blocked(
+    observation = _run_execution(FillBehaviour.ACK_ONLY, key="rs-14", refresh=True)
+    ok = (
+        observation.state == OrderState.ACKNOWLEDGED.value
+        and observation.fills == 0
+        and observation.refreshed_state == OrderState.ACKNOWLEDGED.value
+    )
+    return (_passed if ok else _failed)(
         "RS-14",
         "Delayed execution confirmation is not treated as a fill",
         "execution",
-        reason="no execution gateway exists in this release",
-        expected="the order stays submitted until the provider confirms",
+        initial={"venue": "simulated", "fill_behaviour": FillBehaviour.ACK_ONLY.value},
+        scenario_input={"refresh": True},
+        expected="the order stays acknowledged until the provider confirms a fill",
+        actual=f"state={observation.state}, refreshed={observation.refreshed_state}, fills={observation.fills}",
+        evidence={
+            "state": observation.state,
+            "refreshed_state": observation.refreshed_state,
+            "fills": observation.fills,
+        },
     )
 
 
 def scenario_partial_execution() -> ScenarioResult:
-    return _blocked(
+    observation = _run_execution(FillBehaviour.PARTIAL, key="rs-15")
+    ok = (
+        observation.state == OrderState.PARTIALLY_FILLED.value
+        and observation.fills > 0
+        and Decimal("0") < observation.filled_quantity < SCENARIO_QUANTITY
+    )
+    return (_passed if ok else _failed)(
         "RS-15",
         "Partial execution is recorded as partial",
         "execution",
-        reason="Deriv Rise/Fall contracts are all-or-nothing and no gateway models partial fills",
-        expected="the recorded size equals the confirmed size",
+        initial={"venue": "simulated", "fill_behaviour": FillBehaviour.PARTIAL.value},
+        scenario_input={"quantity": str(SCENARIO_QUANTITY)},
+        expected="the recorded size equals the confirmed size and is less than the intent",
+        actual=f"state={observation.state}, filled={observation.filled_quantity}",
+        evidence={
+            "state": observation.state,
+            "filled_quantity": str(observation.filled_quantity),
+            "intent_quantity": str(SCENARIO_QUANTITY),
+            "fills": observation.fills,
+        },
     )
 
 

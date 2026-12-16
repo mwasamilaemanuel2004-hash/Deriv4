@@ -25,6 +25,8 @@ from app.enums import (
     RiskScope,
     RiskVerdict,
 )
+from app.execution.contracts import ExecutionCapability
+from app.execution.factory import get_gateway
 from app.integrations import connectivity
 from app.integrations.contracts import ProbeNotSupported
 from app.integrations.provider_facts import PROVIDER_FACTS
@@ -47,6 +49,7 @@ from app.orchestration.mother_brain import (
     ResearchEvidence,
 )
 from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
+from app.quantum.providers import QuantumProviderState, quantum_registry
 from app.security.audit import record_audit
 from app.security.rbac import require_permission
 
@@ -64,6 +67,9 @@ class ComponentHealth(BaseModel):
     name: str
     status: Literal["ok", "degraded", "down", "unavailable", "stale", "unknown"]
     detail: str = ""
+    #: A required component that has never run degrades overall health; an
+    #: optional one (a provider without an adapter) does not.
+    required: bool = True
 
 
 class HealthOut(BaseModel):
@@ -299,6 +305,7 @@ def _integration_checks() -> list[ComponentHealth]:
                     name=f"integration:{provider}",
                     status="unavailable",
                     detail=descriptor.notes or "Adapter declared but not implemented.",
+                    required=False,
                 )
             )
     return checks
@@ -308,6 +315,9 @@ def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "do
     if any(component.status == "down" for component in components):
         return "down"
     if any(component.status in {"degraded", "stale"} for component in components):
+        return "degraded"
+    # A required component that has never run is not evidence of health.
+    if any(component.required and component.status == "unknown" for component in components):
         return "degraded"
     return "ok"
 
@@ -367,16 +377,68 @@ def architecture(_: SystemReader) -> ArchitectureOut:
         risk_verdicts=[verdict.value for verdict in RiskVerdict],
         divisions=[DivisionOut.model_validate(report) for report in division_registry.spec_reports()],
         execution_policy=execution_policy_snapshot(),
-        limitations=[
-            "Only the Deriv division has market data and execution adapters.",
-            "Mother Brain decisions are advisory and are not routed to any broker.",
-            "Six market divisions are declared boundaries without adapters.",
-            "Quantum results come from the local statevector simulator; no hardware provider is connected.",
-            "Research evidence is experimental until an independent re-run validates it.",
-            "Scheduled work runs only in the worker process; queued jobs do not run without it.",
-            "Four risk scenarios stay blocked until an execution gateway exists.",
-        ],
+        limitations=_architecture_limitations(),
     )
+
+
+def _architecture_limitations() -> list[str]:
+    """Facts about what this deployment cannot do, derived from the registries.
+
+    Hand-written limitation lists rot: the previous one still claimed only Deriv
+    had an adapter after the crypto adapter and the order gateway landed. Every
+    sentence here is produced from the object that would have to change.
+    """
+
+    specs = division_registry.spec_reports()
+    with_data = sorted(str(spec["division"]) for spec in specs if spec["registered"])
+    with_execution = sorted(str(spec["division"]) for spec in specs if spec["execution_available"])
+    without_adapter = sorted(str(spec["division"]) for spec in specs if not spec["registered"])
+
+    adapters = get_gateway().router.adapters
+    venues = sorted(adapter.provider for adapter in adapters)
+    real_submission = sorted(
+        {
+            adapter.provider
+            for adapter in adapters
+            if {
+                ExecutionCapability.VERIFIED_ORDER_SUBMISSION,
+                ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION,
+            }
+            & {claim.capability for claim in adapter.capabilities()}
+        }
+    )
+
+    limitations = [
+        f"Market data adapters are registered for: {', '.join(with_data) or 'none'}.",
+        f"Execution adapters are registered for: {', '.join(with_execution) or 'none'}.",
+        f"Divisions without a data adapter: {', '.join(without_adapter) or 'none'}.",
+        f"Registered venues: {', '.join(venues) or 'none'}.",
+        "Mother Brain decisions are advisory and are not routed to any broker.",
+        "Scheduled work runs only in the worker process; queued jobs do not run without it.",
+    ]
+    if real_submission:
+        limitations.insert(
+            4,
+            f"Venues claiming verified submission: {', '.join(real_submission)}.",
+        )
+    else:
+        limitations.insert(
+            4,
+            "No registered venue claims verified order or sandbox submission; "
+            "every order stays inside the simulator.",
+        )
+
+    hardware = [
+        provider
+        for provider in quantum_registry.hardware()
+        if provider.health().state is QuantumProviderState.CONNECTED
+    ]
+    if not hardware:
+        limitations.append(
+            "No quantum hardware provider is connected; results come from simulators or "
+            "quantum-inspired classical methods only."
+        )
+    return limitations
 
 
 @router.get("/integrations", response_model=list[IntegrationOut])

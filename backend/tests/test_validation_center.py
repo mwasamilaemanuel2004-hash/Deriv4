@@ -1,6 +1,7 @@
 import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 import support  # noqa: F401  (must be imported before app modules)
@@ -9,7 +10,7 @@ from app.data import datasets
 from app.database import SessionLocal
 from app.enums import DatasetStatus
 from app.markets.readiness import readiness_summary
-from app.models import Dataset, DatasetVersion, QuantumBenchmark, ValidationRun
+from app.models import Dataset, DatasetVersion, Order, QuantumBenchmark, ValidationRun
 from app.research.series import PriceSeries
 from app.validation import risk_scenarios, security_checks
 from app.validation.replay import MAX_REPLAY_BARS, ReplayConfig, ReplaySession, verify_no_lookahead
@@ -221,22 +222,37 @@ class RiskScenarioTests(unittest.TestCase):
         self.assertEqual(failed, [])
         self.assertGreaterEqual(len(results), 20)
 
-    def test_summary_distinguishes_exercised_from_blocked(self) -> None:
+    def test_summary_counts_exercised_scenarios(self) -> None:
         summary = risk_scenarios.summarise(risk_scenarios.run_risk_scenarios())
-        self.assertEqual(summary["status"], "partial")
-        self.assertGreater(summary["passed"], 0)
-        self.assertGreater(summary["blocked"], 0)
-        blocked = {row["id"] for row in summary["blockers"]}
-        self.assertIn("RS-12", blocked)
-        self.assertIn("RS-13", blocked)
-        for row in summary["blockers"]:
-            self.assertTrue(row["actual"].startswith("not exercised"))
+        self.assertEqual(summary["status"], "passed")
+        self.assertEqual(summary["blocked"], 0)
+        self.assertEqual(summary["unverified"], 0)
+        self.assertEqual(summary["exercised"], summary["total"])
+        self.assertEqual(summary["blockers"], [])
 
-    def test_execution_scenarios_are_blocked_not_passed(self) -> None:
+    def test_execution_scenarios_run_against_the_gateway_simulator(self) -> None:
         results = {result.scenario_id: result for result in risk_scenarios.run_risk_scenarios()}
-        self.assertEqual(results["RS-12"].status, "blocked")
-        self.assertEqual(results["RS-15"].status, "blocked")
-        self.assertIn("gateway", results["RS-12"].evidence["blocker"])
+        for scenario_id in ("RS-12", "RS-13", "RS-14", "RS-15"):
+            self.assertEqual(results[scenario_id].status, "passed", results[scenario_id].actual)
+        self.assertEqual(results["RS-12"].evidence["venue_capability"], "simulation_only")
+        self.assertEqual(results["RS-12"].evidence["fills"], 0)
+        self.assertTrue(results["RS-13"].evidence["replayed"])
+        self.assertEqual(results["RS-13"].evidence["orders"], 1)
+        self.assertEqual(results["RS-14"].evidence["refreshed_state"], "acknowledged")
+        self.assertEqual(results["RS-15"].evidence["fills"], 1)
+        self.assertLess(
+            Decimal(results["RS-15"].evidence["filled_quantity"]),
+            Decimal(results["RS-15"].evidence["intent_quantity"]),
+        )
+
+    def test_execution_scenarios_do_not_write_to_the_caller_database(self) -> None:
+        def order_count() -> int:
+            with SessionLocal() as db:
+                return int(db.query(Order).count())
+
+        before = order_count()
+        risk_scenarios.run_risk_scenarios()
+        self.assertEqual(order_count(), before)
 
 
 class SecurityCheckTests(unittest.TestCase):
@@ -330,7 +346,7 @@ class HandlerTests(unittest.TestCase):
         with SessionLocal() as session:
             run = session.query(ValidationRun).one()
             self.assertEqual(run.kind, "risk_scenarios")
-            self.assertEqual(run.status, "partial")
+            self.assertEqual(run.status, "passed")
             self.assertGreater(len(run.results["scenarios"]), 20)
 
     def test_security_handler_records_checks(self) -> None:
