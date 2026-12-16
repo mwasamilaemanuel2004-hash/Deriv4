@@ -63,6 +63,7 @@ from app.execution.contracts import (
 from app.execution.orders import OrderBuilder, OrderValidationError
 from app.execution.router import ExecutionRouter, RoutingDecision, VenueHealth
 from app.execution.sizing import SizingOutcome, size_position
+from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
 from app.models import Execution, ExecutionReconciliation, Order, OrderEvent, Position
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
@@ -149,6 +150,9 @@ class ExecutionGateway:
     ) -> None:
         self.router = ExecutionRouter(adapters)
         self.risk = risk or RiskGuardian()
+        # Per-process ordering memory: a replayed or reordered provider tick
+        # must not be accepted twice as if it were new.
+        self.quotes = quote_gate.QuoteLedger()
         self.builder = builder or OrderBuilder()
         self.duplicate_window = duplicate_window
 
@@ -191,6 +195,19 @@ class ExecutionGateway:
         if duplicate is not None:
             return self._reject(session, order, "duplicate_order", duplicate, actor=actor, now=moment)
 
+        try:
+            provenance = quote_gate.QuoteProvenance(intent.quote_provenance)
+        except ValueError:
+            provenance = quote_gate.QuoteProvenance.UNKNOWN
+        ordering = self.quotes.observe(
+            quote_gate.QuoteStamp(
+                symbol=intent.symbol,
+                source=intent.quote_source,
+                provider_time=intent.quote_at,
+                sequence=intent.quote_sequence,
+                provenance=provenance,
+            )
+        )
         found = evidence_gate.collect(
             session,
             mode=intent.mode,
@@ -199,6 +216,10 @@ class ExecutionGateway:
             strategy_key=intent.strategy_key,
             quote_at=intent.quote_at,
             now=moment,
+            quote_source=intent.quote_source,
+            quote_sequence=intent.quote_sequence,
+            quote_provenance=provenance,
+            ordering_issues=ordering,
         )
         order.evidence = found.as_dict()
         # The caller may tighten these flags but never loosen them: a strategy

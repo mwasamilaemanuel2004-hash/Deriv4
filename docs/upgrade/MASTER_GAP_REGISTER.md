@@ -20,14 +20,14 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-002 | Four risk scenarios report `blocked` although the gateway implements them | HIGH | 1 | **FIXED** |
 | MW-003 | `TECHNICAL_DEBT.md` items 10, 20, 21, 22 contradict the code | MEDIUM | 1 | **FIXED** |
 | MW-004 | Overall health ignores `unknown` components | MEDIUM | 1 | **FIXED** |
-| MW-005 | SEC-11 claims CI coverage that does not exist | HIGH | 1 | PARTIAL (claim removed, no gate yet) |
+| MW-005 | SEC-11 claims CI coverage that does not exist | HIGH | 1 | **FIXED** (gitleaks job, increment 2) |
 | MW-006 | SEC-10 evidence text describes a gate that already exists | LOW | 1 | **FIXED** |
 | MW-007 | No alert delivery for stale data, incidents or security events | HIGH | 1 | NOT_IMPLEMENTED |
 | MW-008 | Rate limiting is per process, so two workers double the limit | HIGH | 1 | PARTIAL |
 | MW-009 | No health history or metrics endpoint, only the current snapshot | MEDIUM | 1 | NOT_IMPLEMENTED |
 | MW-010 | Provider connectivity probes are never scheduled | MEDIUM | 2 | NOT_IMPLEMENTED |
 | MW-011 | Five divisions have no data adapter; crypto has no execution | HIGH | 2 | UNAVAILABLE |
-| MW-012 | No adapter supplies a provider quote timestamp to the order path | HIGH | 2 | NOT_IMPLEMENTED |
+| MW-012 | No adapter supplies a provider quote timestamp to the order path | HIGH | 2 | PARTIAL (integrity gate done; no provider adapter yet) |
 | MW-013 | No live tick capture and no time-series store | MEDIUM | 2 | PARTIAL |
 | MW-014 | No market calendar, so `market_open` is always true | MEDIUM | 2 | NOT_IMPLEMENTED |
 | MW-015 | No bot pause source for the risk context | LOW | 2 | NOT_IMPLEMENTED |
@@ -59,6 +59,10 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-041 | No market workspaces; one dashboard with seven panels | HIGH | 11 | NOT_IMPLEMENTED |
 | MW-042 | No manual holdings, business or betting workspaces | FUTURE_CAPABILITY | 11 | NOT_IMPLEMENTED |
 | MW-043 | One worker, no per-kind concurrency | LOW | 12 | PARTIAL |
+| MW-044 | No news/event intelligence of any kind | HIGH | 2 | **FIXED** (engine, increment 2) |
+| MW-045 | Events are not persisted; the monitor is in-process | MEDIUM | 2 | NOT_IMPLEMENTED |
+| MW-046 | No news adapter is authenticated; every source is unavailable | HIGH | 2 | UNAVAILABLE |
+| MW-047 | No alerting on material events | MEDIUM | 2 | NOT_IMPLEMENTED |
 
 ---
 
@@ -246,22 +250,27 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 
 ### MW-012 — No adapter supplies a provider quote timestamp
 
-- **Component:** `backend/app/execution/contracts.py:218`, `app/execution/evidence.py:120`
-- **Evidence:** `OrderIntent.quote_at` is supplied by the caller. Strict modes
-  refuse with `stale_data` when it is missing or older than 60 s. Coinbase
-  candles carry `provider_timestamps`, but nothing maps them to an order quote.
-- **Impact:** `sandbox` and `live` cannot pass the freshness gate, so execution
-  safety is unproven outside `paper`.
-- **Resolution:** a quote source interface that returns
-  `(price, provider_timestamp, received_at, sequence)`, implemented for the
-  providers that actually publish a timestamp, wired into the gateway instead of
-  the request body.
-- **Acceptance:** an order built from a fresh provider quote passes the gate; a
-  stale one is refused with the real age; a provider without timestamps is
-  reported `unsupported` rather than guessed.
-- **Tests:** quote source contract tests plus a gateway test using a real
-  timestamp.
-- **Status:** NOT_IMPLEMENTED.
+- **Component:** `backend/app/markets/quotes.py`, `app/execution/evidence.py`,
+  `app/execution/gateway.py`, `app/api/execution.py`
+- **Evidence (before):** `OrderIntent.quote_at` was supplied by the caller and
+  judged on age alone. A stamp for another instrument, another source, a
+  replayed tick, a skewed provider clock or a delayed feed all looked fine.
+- **Evidence (now):** `app.markets.quotes.assess()` returns eight statuses and
+  the issues that produced them; `QuoteLedger` detects regressions in provider
+  time and sequence; the gateway records source, provenance and issues on every
+  order; strict modes refuse anything that is not `fresh`.
+- **Remaining:** no adapter supplies the stamp. The caller still provides it, now
+  labelled `client` unless a provider adapter says otherwise. The registry of
+  provider quote sources (Deriv ticks, Coinbase candles, Binance klines) is the
+  next step; until then the gate is enforced but its input is caller-asserted.
+- **Acceptance (met):** an order built from a fresh, provider-stamped quote
+  passes; stale, undated, future-dated, reordered, mismatched and clock-skewed
+  quotes are refused in strict modes and recorded in paper.
+- **Acceptance (open):** a provider adapter supplies `(price, provider_time,
+  received_at, sequence)` without operator input.
+- **Tests:** `backend/tests/test_quote_integrity.py` (26).
+- **Status:** PARTIAL — integrity gate IMPLEMENTED and TESTED; provider supply
+  NOT_IMPLEMENTED.
 
 ### MW-013 — No live tick capture and no time-series store
 
@@ -638,3 +647,57 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
    re-worded. It is never deleted to make the register look better.
 3. A new gap discovered during implementation is added here before it is fixed.
 4. Severity changes require a reason recorded in the entry.
+
+### MW-044 — No news/event intelligence
+
+- **Component:** `backend/app/news/*`, `app/api/news.py`,
+  `app/orchestration/mother_brain.py`
+- **Evidence (before):** nothing in the repository classified, scored or
+  monitored market events.
+- **Resolution (done):** deterministic pipeline (classify → materiality →
+  scenarios → monitor) with a Mother Brain stage that can hold or dampen only.
+- **Acceptance (met):** the same item always yields the same category,
+  materiality and scenarios; an unclassified item is `other`; a material event
+  inside its release window turns TRADE into WAIT; a dampener lowers confidence
+  and never raises it; no adapter is claimed as connected.
+- **Tests:** `tests/test_news_intelligence.py` (30), `tests/test_api_news.py` (9).
+- **Status:** FIXED.
+
+### MW-045 — Events are not persisted
+
+- **Component:** `app/news/pipeline.py` (in-process store)
+- **Evidence:** `EventPipeline` keeps events in a dictionary; a restart loses
+  them, and two workers do not share a view.
+- **Impact:** no history, no retention policy, no cross-worker assessment.
+- **Resolution:** an `events` table with fingerprint uniqueness, retention and
+  provenance columns; the pipeline writes through it; the monitor reads it.
+- **Acceptance:** an event survives a restart; a duplicate fingerprint does not
+  create a second row; retention deletes by age with an audit row.
+- **Tests:** migration test, dedupe test at the database level, retention test.
+- **Status:** NOT_IMPLEMENTED.
+
+### MW-046 — No news adapter is authenticated
+
+- **Component:** `app/news/sources.py`
+- **Evidence:** every registered source reports `credentials_missing` or
+  `unavailable`; no adapter performs a request.
+- **Impact:** events can only be analysed when supplied by an operator or
+  another service.
+- **Resolution:** one adapter per authorized source, each reporting
+  `connected`/`disconnected`, rate limits and last success; credentials through
+  the existing secret store.
+- **Acceptance:** `/api/news/sources` reports the real state after a probe; an
+  unreachable source is `DISCONNECTED`, not connected.
+- **Tests:** adapter contract test with a recorded fixture.
+- **Status:** UNAVAILABLE.
+
+### MW-047 — No alerting on material events
+
+- **Component:** none
+- **Evidence:** the monitor produces an assessment only when asked.
+- **Resolution:** a worker job that polls the monitor and delivers material
+  events to the existing alert channel (MW-007), with dedupe by `event_id`.
+- **Acceptance:** one material event produces one alert; a duplicate fingerprint
+  produces none.
+- **Tests:** job test with a fake channel.
+- **Status:** NOT_IMPLEMENTED.

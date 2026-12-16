@@ -8,7 +8,7 @@ any venue is consulted.
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
@@ -69,6 +69,12 @@ class OrderRequestBody(BaseModel):
     #: When ``reference_price`` was observed. A strict mode (sandbox, live)
     #: refuses a quote it cannot date or one older than 60 seconds.
     quote_at: datetime | None = None
+    #: Which feed produced the price, its sequence number, and who stamped the
+    #: time. A caller-supplied stamp is recorded as ``client``; only a provider
+    #: stamp is provenance, and strict modes say so in the order evidence.
+    quote_source: str | None = Field(default=None, max_length=32)
+    quote_sequence: int | None = Field(default=None, ge=0)
+    quote_provenance: Literal["provider", "client", "unknown"] = "unknown"
     # Risk inputs. When an account snapshot exists it wins; otherwise the caller
     # must supply equity and the response labels it as caller-supplied.
     equity: Decimal | None = Field(default=None, gt=0)
@@ -285,6 +291,9 @@ def submit_order(
         reduce_only=body.reduce_only,
         risk_fraction=body.risk_fraction,
         quote_at=body.quote_at,
+        quote_source=body.quote_source,
+        quote_sequence=body.quote_sequence,
+        quote_provenance=body.quote_provenance,
     )
     risk_context, risk_source = _risk_context(db, body)
     try:

@@ -19,7 +19,7 @@ is stored on the order either way, so a paper order can never look proven.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -27,12 +27,14 @@ from sqlalchemy.orm import Session
 
 from app.enums import ExecutionMode
 from app.governance.incidents import EMERGENCY_STOP_FLAG, emergency_stop_active, get_flag
+from app.markets import quotes as quote_gate
 from app.models import StrategyChampion
 
 #: A strict mode refuses a quote older than this.
-MAX_QUOTE_AGE_SECONDS = 60
+#: Re-exported from the quote gate so existing importers keep working.
+MAX_QUOTE_AGE_SECONDS = quote_gate.MAX_QUOTE_AGE_SECONDS
 #: Clock skew tolerated before a quote looks future-dated.
-MAX_FUTURE_SKEW_SECONDS = 5
+MAX_FUTURE_SKEW_SECONDS = quote_gate.MAX_FUTURE_SKEW_SECONDS
 
 STRICT_MODES = (ExecutionMode.SANDBOX, ExecutionMode.LIVE)
 
@@ -51,6 +53,9 @@ class Evidence:
     quote_age_seconds: float | None
     quote_fresh: bool
     strict: bool
+    quote_source: str | None = None
+    quote_provenance: str = quote_gate.QuoteProvenance.UNKNOWN.value
+    quote_issues: tuple[str, ...] = ()
 
     @property
     def strategy_approved(self) -> bool:
@@ -78,6 +83,9 @@ class Evidence:
                 "age_seconds": self.quote_age_seconds,
                 "fresh": self.quote_fresh,
                 "max_age_seconds": MAX_QUOTE_AGE_SECONDS,
+                "source": self.quote_source,
+                "provenance": self.quote_provenance,
+                "issues": list(self.quote_issues),
                 "enforced": self.strict,
             },
         }
@@ -102,6 +110,11 @@ def collect(
     strategy_key: str,
     quote_at: datetime | None,
     now: datetime,
+    quote_source: str | None = None,
+    quote_sequence: int | None = None,
+    quote_provenance: quote_gate.QuoteProvenance = quote_gate.QuoteProvenance.UNKNOWN,
+    quote_received_at: datetime | None = None,
+    ordering_issues: tuple[str, ...] = (),
 ) -> Evidence:
     kill = emergency_stop_active(session)
     reason = ""
@@ -117,18 +130,20 @@ def collect(
     else:
         strategy_status, satisfied, champion_key = "not_champion", False, champion.strategy_key
 
-    if quote_at is None:
-        quote_status, age = "undated", None
-    else:
-        if quote_at.tzinfo is None:
-            quote_at = quote_at.replace(tzinfo=UTC)
-        age = (now - quote_at).total_seconds()
-        if age < -MAX_FUTURE_SKEW_SECONDS:
-            quote_status = "future_dated"
-        elif age <= MAX_QUOTE_AGE_SECONDS:
-            quote_status = "fresh"
-        else:
-            quote_status = "stale"
+    assessment = quote_gate.assess(
+        quote_gate.QuoteStamp(
+            symbol=symbol,
+            source=quote_source,
+            provider_time=quote_at,
+            received_at=quote_received_at,
+            sequence=quote_sequence,
+            provenance=quote_provenance,
+        ),
+        symbol=symbol,
+        expected_source=quote_source,
+        now=now,
+        ordering_issues=ordering_issues,
+    )
 
     return Evidence(
         mode=mode,
@@ -137,8 +152,11 @@ def collect(
         strategy_status=strategy_status,
         strategy_satisfied=satisfied,
         champion_strategy=champion_key,
-        quote_status=quote_status,
-        quote_age_seconds=age,
-        quote_fresh=quote_status == "fresh",
+        quote_status=assessment.status.value,
+        quote_age_seconds=assessment.age_seconds,
+        quote_fresh=assessment.fresh,
         strict=mode in STRICT_MODES,
+        quote_source=quote_source,
+        quote_provenance=quote_provenance.value,
+        quote_issues=assessment.issues,
     )

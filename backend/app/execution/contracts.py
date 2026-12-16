@@ -216,6 +216,12 @@ class OrderIntent:
     #: When the reference price was observed. A strict mode refuses a quote it
     #: cannot date; paper records the age without blocking.
     quote_at: datetime | None = None
+    #: Who produced the timestamp, and their sequence number when the feed
+    #: carries one. ``quote_provenance`` is ``provider`` only when the venue
+    #: itself stamped the price; a caller-supplied stamp is ``client``.
+    quote_source: str | None = None
+    quote_sequence: int | None = None
+    quote_provenance: str = "unknown"
     note: str = ""
 
 

@@ -357,11 +357,14 @@ without persistence.
 
 ### 41. No adapter supplies a quote timestamp
 
-`OrderIntent.quote_at` exists and strict modes enforce a 60-second age, but no
-adapter or feed records when a price was observed. Until one does, every
-`sandbox` or `live` order is refused with `stale_data`. That is the intended
-fail-closed behaviour, not a bug; it becomes a real control only when a provider
-timestamps its quotes.
+`OrderIntent.quote_at` exists and strict modes enforce a 60-second age. Since
+increment 2 the age is only one of eight checks (`app/markets/quotes.py`): the
+symbol, the source, the provider clock and the ordering of the feed are examined
+too, and every order records the verdict. What is still missing is the producer
+side: no adapter supplies the stamp, so it remains caller-asserted and is
+labelled `client` unless an adapter says `provider`. Until a feed supplies
+`(price, provider_time, received_at, sequence)`, a `sandbox` or `live` order
+with a `provider` stamp is only as trustworthy as the caller.
 
 ### 42. No market calendar
 
@@ -394,3 +397,44 @@ The stop distance drives the quantity. A strategy that supplies an unrealistical
 tight stop receives a larger quantity for the same budget. A future check could
 compare the stop against realised volatility (ATR) and refuse a stop that is
 implausibly close, instead of silently sizing up.
+
+## Quote integrity and event intelligence (increment 2)
+
+### 47. The quote ledger is per process and in memory
+
+`QuoteLedger` remembers the last `(provider_time, sequence)` per
+`(symbol, source)` for the running process. Two workers do not share it, and a
+restart forgets it, so a replay that crosses a process boundary is not caught.
+The durable version belongs with the tick store (item 20 in the register), not
+with a bigger dictionary.
+
+### 48. A caller-supplied quote stamp is not provenance
+
+`quote_provenance` defaults to `unknown` and may be set to `provider` by the
+caller. Nothing yet verifies that claim, because no adapter produces the stamp.
+Until MW-012's producer side exists, a `provider` label is an assertion. The
+evidence records it as given rather than upgrading it.
+
+### 49. Events are not persisted
+
+`EventPipeline` keeps events in a dictionary inside the API process. A restart
+loses them, two workers disagree, and there is no retention policy. The
+fingerprint is already stable and unique per story, so the table is a small
+step; the design is in MW-045.
+
+### 50. The classifier is keyword-based
+
+`app/news/classify.py` matches phrases at word boundaries against 19 categories.
+It cannot read context: "the Fed is not expected to cut" classifies as monetary
+policy, which is correct, while "no tariff decision today" classifies as a trade
+restriction, which overstates the event. The materiality weights and the
+two-scenario minimum limit the damage, and an unmatched story is `other` rather
+than guessed. A learned classifier can replace the rules behind the same
+contract when there is labelled data to evaluate it.
+
+### 51. No news adapter is authenticated
+
+Every source in `app/news/sources.py` reports `credentials_missing` or
+`unavailable`, and no adapter performs a request. Events reach the engine only
+when an operator or another service supplies them. That is stated in the API
+rather than papered over.

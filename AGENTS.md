@@ -36,6 +36,12 @@ modes).
 - `backend/app/validation/` — `replay.py`, `risk_scenarios.py`, `security_checks.py`.
 - `backend/app/security/redaction.py` — shared credential redactor.
 - `backend/app/markets/readiness.py` — division readiness from evidence.
+- `backend/app/markets/quotes.py` — quote timestamp integrity: `assess()` (eight
+  statuses) and `QuoteLedger` (provider time/sequence regressions). Used by
+  `app/execution/evidence.py`; the verdict is stored on every order.
+- `backend/app/news/` — news and event intelligence: `contracts`, `classify`,
+  `impact`, `sources`, `pipeline`. Deterministic; no adapter fetches anything.
+  `app/api/news.py` exposes it. See `docs/intelligence/NEWS_EVENT_INTELLIGENCE.md`.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
 - `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
   gated on recorded provider connectivity), `champion.py` (six evidence gates,
@@ -107,6 +113,19 @@ docker compose build && docker compose up -d
   simulator on a throwaway in-memory database, so a validation job never writes
   to the caller's data and the evidence says `simulation_only`.
 - Never fabricate balances, trades, P&L or connection status.
+- Quote integrity is enforced in `app/markets/quotes.py`. A strict-mode order
+  needs `quote.status == fresh`; source, instrument, clock skew and feed ordering
+  are checked as well as age. Do not re-introduce an age-only check.
+- Event intelligence can only hold or dampen a decision: `NewsAssessment.hold`
+  turns TRADE into WAIT and `dampener` multiplies strategy confidence by
+  `(1 - dampener)`. Nothing in `app/news` may raise confidence or size, and the
+  research boost is applied after dampening. `PipelineStage.NEWS` must stay
+  between INTELLIGENCE and STRATEGY.
+- A news source is `connected` only when an adapter is authenticated. The
+  registry reports `credentials_missing`/`unavailable`; never flip a state to
+  make the dashboard look complete.
+- `.gitleaks.toml` allowlists test fixtures only. Never add an application path
+  or a real secret pattern to it.
 - SQLite is used for tests only; migrations must stay portable to PostgreSQL.
 - `models.py` uses `mapped_column`; the `role_permissions` `Table` needs
   `Column(...)` (a `MappedColumn` breaks SQLAlchemy).

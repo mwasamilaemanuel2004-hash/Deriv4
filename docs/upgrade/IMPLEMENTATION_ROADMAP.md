@@ -29,7 +29,7 @@ Smallest safe changes that remove false statements and make health honest.
 | Risk scenarios re-implemented against the gateway | MW-002 | RS-12…RS-15 assert real behaviour | scenario tests | **delivered** |
 | Debt file corrected | MW-003 | Rewrite items 10/20/21/22 | doc review | **delivered** |
 | Required vs optional health components | MW-004 | `unknown` required ⇒ degraded | aggregation tests | **delivered** |
-| Secret scan in CI | MW-005 | Remove the false coverage claim, then add a real job | CI config | claim removed; job open |
+| Secret scan in CI | MW-005 | Remove the false coverage claim, then add a real job | CI config | **delivered** (gitleaks job, `.gitleaks.toml`) |
 | SEC-10 wording | MW-006 | describe the existing gate | — | **delivered** |
 | Alert delivery interface | MW-007 | one interface, local sink, delivery records | adapter + policy tests | open |
 | Shared rate limiter | MW-008 | Redis-backed when configured, memory with `degraded` note | contract tests | open |
@@ -39,9 +39,17 @@ Gate: every self-description in the API matches a registry; no security check
 claims a control that does not exist; health distinguishes required from
 optional; a stale event produces a recorded delivery attempt.
 
-Progress: four of six truth fixes are delivered and tested
-(`PHASE_1_INCREMENT_1.md`). The gate stays open until alert delivery, the shared
-limiter and health history exist.
+Progress: five of six truth fixes are delivered and tested
+(`PHASE_1_INCREMENT_1.md`, `PHASE_1_INCREMENT_2.md`). The gate stays open until
+alert delivery, the shared limiter and health history exist.
+
+Increment 2 also delivered two Phase 2 items early because they were cheap and
+self-contained:
+
+| Work | Gap | State |
+| --- | --- | --- |
+| Quote timestamp integrity (eight statuses, ordering ledger, evidence on every order) | MW-012 | **delivered**; producer side (a provider-stamped feed) open |
+| News and event intelligence (classify, materiality, scenarios, monitor, Mother Brain hold/dampen) | MW-044 | **delivered**; persistence (MW-045), adapters (MW-046) and alerting (MW-047) open |
 
 ## Phase 2 — Market data and provider intelligence
 
@@ -49,7 +57,8 @@ limiter and health history exist.
 | --- | --- |
 | Provider registry split per capability (data, stream, history, account, submit, status, fills, positions, reconcile) | MW-010 |
 | Scheduled connectivity probes with stored results | MW-010 |
-| Quote source interface with provider timestamps, wired into the gateway | MW-012 |
+| Quote source interface with provider timestamps, wired into the gateway (gate side delivered in increment 2; producer side open) | MW-012 |
+| Event persistence, authenticated news adapters and material-event alerting | MW-045, MW-046, MW-047 |
 | One new division adapter **only if** access is real; otherwise stay `UNAVAILABLE` | MW-011 |
 | Market calendar sourced per instrument | MW-014 |
 | Contract specifications with source URLs | MW-016 |

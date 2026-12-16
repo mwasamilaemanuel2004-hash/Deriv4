@@ -5,7 +5,9 @@
 | Layer | Tool | Where | Runs in CI |
 | --- | --- | --- | --- |
 | Backend unit | `unittest` | `backend/tests/test_risk_guardian.py`, `test_mother_brain.py`, `test_market_divisions.py`, `test_integrations.py`, `test_security.py` | yes |
-| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py`, `test_quantum_api.py` | yes |
+| Backend integration | `unittest` + `TestClient` | `backend/tests/test_api_system.py`, `test_quantum_api.py`, `test_api_news.py` | yes |
+| Quote timestamp integrity | `unittest` | `backend/tests/test_quote_integrity.py` | yes |
+| News and event intelligence | `unittest` | `backend/tests/test_news_intelligence.py` | yes |
 | Quantum simulator correctness | `unittest` | `backend/tests/test_quantum_simulator.py` | yes |
 | Quantum providers and honesty | `unittest` | `backend/tests/test_quantum_providers.py` | yes |
 | Quantum ML | `unittest` | `backend/tests/test_quantum_qml.py` | yes |
@@ -384,6 +386,18 @@ result.
 `tests/test_quant_registry.py::test_the_documented_registry_matches_the_code` fails
 when `docs/quant/CAPABILITY_REGISTRY.md` no longer matches `app/quant/registry.py`.
 
+## Current baseline
+
+| Suite | Result |
+| --- | --- |
+| Backend (`pytest -q tests`) | 1027 passed, 110 subtests passed |
+| Frontend (`npm test -- --run`) | 51 passed (8 files) |
+| Static | ruff clean, 186 files formatted, mypy clean (125 files), bandit `-ll` clean |
+| Supply chain | `pip-audit` blocking; `gitleaks` secret scan job |
+
+The count is recorded per increment in `docs/upgrade/PHASE_1_INCREMENT_*.md`; a
+number in this table is a measurement, not a target.
+
 ## Gaps
 
 - No browser end-to-end test (Playwright). The SystemPanel is covered by
@@ -407,3 +421,19 @@ when `docs/quant/CAPABILITY_REGISTRY.md` no longer matches `app/quant/registry.p
 - New behaviour requires a test in the same change.
 - Tests must not fabricate broker responses: adapters are tested through their
   failure paths or against real endpoints.
+
+## Increment 2 additions
+
+| Area | What is now tested | What is not |
+| --- | --- | --- |
+| Quote integrity | Eight statuses, boundary, naive stamps, ledger regressions, strict refusal, paper recording, gateway evidence | A real provider stamp (no adapter exists) |
+| News engine | Classification, materiality, surprise, scenarios, dedupe, monitor windows, retraction, Mother Brain hold/dampen | Learned classification; persistence; a live source |
+| News API | Authentication on every route, honest sources, determinism, operator-only ingest | Alert delivery |
+
+Two invariants deserve their own note because they are easy to break later:
+
+* `test_news_never_increases_confidence` compares a decision with and without
+  news; the commands must match.
+* `test_paper_order_records_a_reordered_tick` drives the real gateway twice with
+  a decreasing provider sequence and asserts the second order records
+  `out_of_order`.

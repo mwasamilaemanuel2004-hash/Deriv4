@@ -1,0 +1,143 @@
+"""News and event intelligence API.
+
+Read endpoints report what the engine knows and what it cannot reach. The
+analysis endpoint is deterministic: the same item always produces the same
+category, materiality and scenarios, and an unclassified item says so.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.enums import MarketDivision
+from app.models import User
+from app.news.classify import default_divisions
+from app.news.contracts import (
+    ConfirmationStatus,
+    EventCategory,
+    RawItem,
+    SourceTier,
+)
+from app.news.pipeline import HOLD_MATERIALITY, MONITOR_WINDOW, EventPipeline, pipeline
+from app.news.sources import news_sources
+from app.security.rbac import require_permission
+
+router = APIRouter(prefix="/api/news", tags=["news"])
+
+Reader = Annotated[User, Depends(require_permission("system.read"))]
+Operator = Annotated[User, Depends(require_permission("system.operate"))]
+
+
+class AnalyzeIn(BaseModel):
+    source: str = Field(min_length=1, max_length=64)
+    headline: str = Field(min_length=1, max_length=512)
+    body: str = Field(default="", max_length=4000)
+    url: str | None = Field(default=None, max_length=1024)
+    tier: Literal["official", "primary_news", "secondary", "social", "unverified"] = "unverified"
+    confirmation: Literal["rumour", "reported", "confirmed", "official", "retracted"] = "reported"
+    symbols: list[str] = Field(default_factory=list, max_length=32)
+    divisions: list[str] = Field(default_factory=list, max_length=7)
+    published_at: datetime | None = None
+    event_at: datetime | None = None
+    consensus: str | None = Field(default=None, max_length=64)
+    actual: str | None = Field(default=None, max_length=64)
+
+
+def _item(body: AnalyzeIn) -> RawItem:
+    return RawItem(
+        source=body.source,
+        headline=body.headline,
+        body=body.body,
+        url=body.url,
+        tier=SourceTier(body.tier),
+        confirmation=ConfirmationStatus(body.confirmation),
+        symbols=tuple(body.symbols),
+        divisions=tuple(body.divisions),
+        published_at=body.published_at,
+        event_at=body.event_at,
+        consensus=body.consensus,
+        actual=body.actual,
+    )
+
+
+@router.get("/sources")
+def list_sources(_: Reader) -> dict[str, object]:
+    sources = news_sources.describe()
+    return {
+        "sources": sources,
+        "summary": {
+            "total": len(sources),
+            "connected": sum(1 for source in sources if source["connected"]),
+            "note": (
+                "No news adapter is authenticated in this deployment. Events can be "
+                "analysed when supplied, but nothing is fetched automatically."
+            ),
+        },
+    }
+
+
+@router.get("/categories")
+def list_categories(_: Reader) -> dict[str, object]:
+    return {
+        "categories": [
+            {"category": category.value, "default_divisions": list(default_divisions(category))}
+            for category in EventCategory
+        ],
+        "hold_materiality": HOLD_MATERIALITY,
+        "monitor_window_hours": MONITOR_WINDOW.total_seconds() / 3600,
+    }
+
+
+@router.post("/analyze")
+def analyze(body: AnalyzeIn, _: Reader) -> dict[str, object]:
+    """Classify one item without touching the monitor.
+
+    Useful for reviewing a headline before an adapter exists, and for tests: the
+    analysis is pure, so the same input cannot produce a different answer.
+    """
+
+    engine = EventPipeline()
+    result = engine.ingest(_item(body), now=datetime.now(UTC))
+    return {
+        "record": result.record.as_dict(),
+        "duplicate": result.duplicate,
+        "disclaimer": (
+            "Scenarios are hypotheses, not forecasts. Materiality ranks attention; "
+            "it is not a probability of profit."
+        ),
+    }
+
+
+@router.post("/events")
+def ingest_event(body: AnalyzeIn, db: Annotated[Session, Depends(get_db)], _: Operator) -> dict[str, object]:
+    """Record an event in the live monitor, collapsing syndicated duplicates."""
+
+    result = pipeline.ingest(_item(body), now=datetime.now(UTC))
+    return {"record": result.record.as_dict(), "duplicate": result.duplicate}
+
+
+@router.get("/events")
+def list_events(_: Reader, limit: int = Query(default=50, ge=1, le=200)) -> dict[str, object]:
+    return {"events": [event.as_dict() for event in pipeline.events(limit=limit)]}
+
+
+@router.get("/assessment")
+def assessment(
+    _: Reader,
+    division: Annotated[list[str], Query()] = [],  # noqa: B006 - FastAPI query default
+) -> dict[str, object]:
+    """What the monitor would tell Mother Brain about these markets right now."""
+
+    if not division:
+        raise HTTPException(status_code=422, detail="at least one division is required")
+    valid = {member.value for member in MarketDivision}
+    unknown = sorted(name for name in division if name not in valid)
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"unknown division(s): {', '.join(unknown)}")
+    return pipeline.assess(divisions=tuple(division), now=datetime.now(UTC)).as_dict()

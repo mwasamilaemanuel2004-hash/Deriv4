@@ -69,6 +69,9 @@ class DecisionCommand(StrEnum):
 class PipelineStage(StrEnum):
     DATA = "data"
     INTELLIGENCE = "intelligence"
+    #: Event intelligence sits between intelligence and strategy: it can hold a
+    #: decision or lower its confidence, never raise either.
+    NEWS = "news"
     STRATEGY = "strategy"
     RESEARCH = "research"
     HARD_RISK = "hard_risk"
