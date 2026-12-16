@@ -20,6 +20,13 @@ interface SessionsResponse {
   markets: MarketSession[];
 }
 
+interface ScheduleResponse {
+  phase: string;
+  next_phase: string;
+  next_transition: string;
+  policy: { timezone: string; shutdown: string; restart: string };
+}
+
 interface PlanResponse {
   amount: string;
   currency: string;
@@ -66,6 +73,7 @@ const VERDICT_LABEL: Record<string, string> = {
 };
 
 export function CapitalPanel() {
+  const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
   const [sessions, setSessions] = useState<SessionsResponse | null>(null);
   const [sessionsError, setSessionsError] = useState("");
   const [amount, setAmount] = useState("10");
@@ -74,6 +82,20 @@ export function CapitalPanel() {
   const [plan, setPlan] = useState<PlanResponse | null>(null);
   const [planError, setPlanError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    api<ScheduleResponse>("/schedule")
+      .then((body) => {
+        if (!cancelled) setSchedule(body);
+      })
+      .catch(() => {
+        // The week phase is supplementary; the panel still works without it.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -122,6 +144,12 @@ export function CapitalPanel() {
             What the current hour allows, and what a target actually demands. The arithmetic is
             shown; no return is promised.
           </p>
+          {schedule ? (
+            <p className="cycle-line">
+              Week phase: <strong>{schedule.phase}</strong> · shutdown {schedule.policy.shutdown} · restart{" "}
+              {schedule.policy.restart} ({schedule.policy.timezone})
+            </p>
+          ) : null}
         </div>
         <div className="panel-icon" aria-hidden="true">
           <Gauge size={18} />

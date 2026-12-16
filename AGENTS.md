@@ -47,6 +47,11 @@ modes).
   `checklist`: capital planning and the pre-trade rules. Advisory only — the
   Risk Guardian remains the gate. `app/api/capital.py` exposes it; the dashboard
   panel is `CapitalPanel.tsx`. See `docs/intelligence/CAPITAL_AND_SESSIONS.md`.
+- `backend/app/schedule/` — weekly rest cycle: `policy` (Friday 18:00 EAT shutdown,
+  Saturday 18:00 restart), `cycle` (phase from the clock, never cached), `plan`
+  (shutdown assessment using the real execution gate). `app/api/schedule.py`.
+  Position horizon lives on `positions.horizon`; `unclassified` is never closed.
+  See `docs/operations/WEEKLY_CYCLE.md`.
 - `backend/app/alerts/` — alert delivery (MW-007): `contracts`, `channels`
   (local sink, webhook), `policy` (cooldown, retry budget, severity routing),
   `service` (the `alert_deliveries` writer), `sources` (health, incidents,

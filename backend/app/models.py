@@ -527,6 +527,8 @@ class Position(Base):
     average_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
     unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    #: Policy classification for the weekly cycle. Never inferred from age.
+    horizon: Mapped[str] = mapped_column(String(16), default="unclassified", index=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

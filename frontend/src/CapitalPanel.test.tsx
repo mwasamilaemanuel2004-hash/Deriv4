@@ -42,6 +42,13 @@ const plan = {
   },
 };
 
+const schedule = {
+  phase: "rest",
+  next_phase: "restart",
+  next_transition: "2026-12-19T15:00:00+00:00",
+  policy: { timezone: "Africa/Dar_es_Salaam", shutdown: "Friday 18:00", restart: "Saturday 18:00" },
+};
+
 function stubFetch(handler: (url: string) => unknown) {
   vi.stubGlobal(
     "fetch",
@@ -63,9 +70,10 @@ describe("CapitalPanel", () => {
   });
 
   it("renders the session state the API reported, not a placeholder", async () => {
-    stubFetch((url) => (url.includes("/capital/sessions") ? sessions : undefined));
+    stubFetch((url) => (url.includes("/capital/sessions") ? sessions : url.endsWith("/schedule") ? schedule : undefined));
     render(<CapitalPanel />);
     expect(await screen.findByText("Forex majors")).toBeInTheDocument();
+    expect(await screen.findByText(/Saturday 18:00/)).toBeInTheDocument();
     expect(screen.getByText("Preferred")).toBeInTheDocument();
     expect(screen.getByText("Closed")).toBeInTheDocument();
     expect(screen.getByText("10:00–19:00 EAT")).toBeInTheDocument();
@@ -78,7 +86,11 @@ describe("CapitalPanel", () => {
   });
 
   it("asks the API for the objective and renders its verdict", async () => {
-    stubFetch((url) => (url.includes("/capital/sessions") ? sessions : plan));
+    stubFetch((url) => {
+      if (url.includes("/capital/sessions")) return sessions;
+      if (url.endsWith("/schedule")) return schedule;
+      return plan;
+    });
     render(<CapitalPanel />);
     await screen.findByText("Forex majors");
     fireEvent.click(screen.getByRole("button", { name: /evaluate/i }));
