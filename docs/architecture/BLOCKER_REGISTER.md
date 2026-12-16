@@ -84,7 +84,20 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Closure test: `GET /api/validation/runs/{id}` shows a `replay` run with
   `status=passed` whose dataset hash resolves to a stored `DatasetVersion`.
 
-## B4. Execution is unverifiable — OPEN
+## B4. Execution is unverifiable — OPEN (scope corrected 2026-12-16)
+
+> **Reconciliation (2026-12-16).** The two sentences below — "the gateway that
+> would submit an order does not exist yet" and "no route submits an order" —
+> were already false at `e8e04a9`. `app/execution/gateway.py` (1019 lines) walks
+> mode check, idempotency, evidence, Hard Risk, routing, sizing, authorization,
+> construction, submission and reconciliation, and `POST /api/execution/orders`
+> exposes it. `tests/test_execution_gateway.py` covers duplicates, ambiguous
+> timeouts (`unknown`, not `failed`), partial fills, cancels and reconciliation.
+> What remains open is only the **provider leg**: every test runs against
+> `app/execution/adapters/simulated.py`, no venue has confirmed a fill, and
+> settlement reconciliation against a contract reference is unverified. The
+> closing evidence below is unchanged and still unmet. See
+> `docs/architecture/RECONCILIATION_2026-12-16.md`.
 
 - Evidence: no route submits an order; `live_trading_enabled` is false; live mode
   returns 409. The Deriv execution path cannot be exercised while B1 is open.
@@ -99,7 +112,16 @@ Status values: `OPEN`, `PARTIAL`, `CLOSED (date)`.
 - Closure test: an `executions` row reconciled against the provider's
   contract reference, produced without editing the database by hand.
 
-## B5. No alert delivery — OPEN
+## B5. No alert delivery — OPEN (scope corrected 2026-12-16)
+
+> **Reconciliation (2026-12-16).** "No notification adapter is registered" is no
+> longer true. `app/alerts/` ships `LocalSink` and `WebhookChannel` with a
+> delivery record per `(dedupe_key, channel)`, cooldown deduplication, retry with
+> delay, a finite attempt budget and an `unavailable` state for an unconfigured
+> channel (`tests/test_alerts_service.py`, 8 tests). What remains open is
+> **external confirmation**: every test injects a transport, so no record holds a
+> real provider message id. Supply one webhook URL and send one test incident to
+> close it. See `docs/architecture/RECONCILIATION_2026-12-16.md`.
 
 - Evidence: incidents and the emergency stop are rows and API responses. No
   notification adapter is registered.

@@ -98,6 +98,10 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Scan the built bundle for secrets
+        working-directory: frontend
+        run: npm run check:bundle
+
       - name: Tests
         working-directory: frontend
         run: npm test
@@ -160,6 +164,9 @@ jobs:
               '"/api/research/labs/{name}/run"',
               '"/api/research/risk/{symbol}"',
               '"/api/system/divisions"',
+              '"/api/agents/policies"',
+              '"/api/agents/policies/{agent_id}"',
+              '"/api/agents/proposals"',
               '"/api/appearance/styles"',
               '"/api/appearance/preferences"',
               '"/api/validation/summary"',

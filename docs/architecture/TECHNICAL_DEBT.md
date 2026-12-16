@@ -14,6 +14,14 @@ Needed: per-division market data adapters with documented, credentialed APIs.
 
 ### 2. Mother Brain is advisory only
 
+> **Reconciliation (2026-12-16).** The sentence "no gateway consumes it yet" is
+> out of date: `app/execution/gateway.py` is the single execution path and
+> `POST /api/execution/orders` consumes an `OrderIntent`. What is still true is
+> narrower and deliberate: the gateway does **not** consume a `BrainDecision`, so
+> Mother Brain cannot place an order even if it wanted to. That is the intended
+> separation, not a gap. The only adapter is the simulator.
+
+
 `MotherBrain.decide()` is deterministic and tested, and
 `/api/system/mother-brain/evaluate` exposes it. It does not call any execution
 path. `ExecutionPolicy.gateway_enabled` defaults to the value the API builds,
