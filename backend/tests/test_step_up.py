@@ -99,9 +99,7 @@ class StepUpServiceTests(unittest.TestCase):
     def test_a_confirmed_factor_with_no_proof_yet_is_unsatisfied(self) -> None:
         self._enrol()
         with SessionLocal() as session:
-            credential = session.scalar(
-                select(MfaCredential).where(MfaCredential.user_id == self.user_id)
-            )
+            credential = session.scalar(select(MfaCredential).where(MfaCredential.user_id == self.user_id))
             assert credential is not None
             credential.last_verified_at = None
             session.commit()
@@ -115,9 +113,7 @@ class StepUpRouteTests(unittest.TestCase):
         self.token = self._register("trader@example.com")
 
     def _register(self, email: str) -> str:
-        response = self.client.post(
-            "/api/auth/register", json={"email": email, "password": PASSWORD}
-        )
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
         self.assertEqual(response.status_code, 201, response.text)
         return str(response.json()["access_token"])
 
@@ -165,7 +161,7 @@ class StepUpRouteTests(unittest.TestCase):
         self.assertFalse(fresh.json()["step_up_required"])
 
     def test_a_wrong_code_does_not_refresh_the_proof(self) -> None:
-        secret = self._enrol()
+        self._enrol()
         with SessionLocal() as session:
             credential = session.scalar(
                 select(MfaCredential).where(MfaCredential.last_verified_at.is_not(None))
@@ -258,16 +254,12 @@ class StepUpOnPrivilegeChangeTests(unittest.TestCase):
         self.trader_id = self._register_user("trader@example.com")
 
     def _register_user(self, email: str) -> int:
-        response = self.client.post(
-            "/api/auth/register", json={"email": email, "password": PASSWORD}
-        )
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
         self.assertEqual(response.status_code, 201, response.text)
         return int(response.json()["user"]["id"])
 
     def _register(self, email: str) -> str:
-        response = self.client.post(
-            "/api/auth/register", json={"email": email, "password": PASSWORD}
-        )
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
         self.assertEqual(response.status_code, 201, response.text)
         return str(response.json()["access_token"])
 
@@ -284,9 +276,7 @@ class StepUpOnPrivilegeChangeTests(unittest.TestCase):
     def test_a_stale_proof_blocks_a_role_change(self) -> None:
         self._enrol()
         with SessionLocal() as session:
-            credential = session.scalar(
-                select(MfaCredential).where(MfaCredential.user_id == self.admin_id)
-            )
+            credential = session.scalar(select(MfaCredential).where(MfaCredential.user_id == self.admin_id))
             assert credential is not None
             credential.last_verified_at = datetime.now(UTC) - timedelta(hours=2)
             session.commit()
