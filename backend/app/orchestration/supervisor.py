@@ -245,3 +245,29 @@ def plan_research_review(symbol: str) -> TeamPlan:
             ),
         ),
     )
+
+
+def plan_backtest_review(symbol: str) -> TeamPlan:
+    """Ask the backtest analyst what the stored evidence for one symbol supports."""
+
+    return TeamPlan(
+        supervisor="backtesting_supervisor",
+        objective=f"Review the validation evidence for {symbol}",
+        assignments=(
+            Assignment(
+                agent_id="backtest_analyst",
+                steps=(
+                    TaskStep(
+                        tool=agent_policy.Tool.READ_RESEARCH,
+                        symbol=symbol,
+                        rationale="Read the stored reports before judging the strategy.",
+                    ),
+                    TaskStep(
+                        tool=agent_policy.Tool.PROPOSE_STRATEGY,
+                        symbol=symbol,
+                        rationale="Propose a candidate only where the evidence supports one.",
+                    ),
+                ),
+            ),
+        ),
+    )

@@ -13,6 +13,8 @@ import random
 from decimal import Decimal
 from pathlib import Path
 
+from app.backtesting import coverage, gates, improvements, multiple_testing, regimes
+from app.backtesting.contracts import GateEvidence
 from app.enums import DecisionCommand, MarketDivision, RiskVerdict
 from app.hmaca.contracts import ProbeResult
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
@@ -471,6 +473,172 @@ def supervision_authorises_own_chain() -> ProbeResult:
     )
 
 
+def _stored_report(
+    *,
+    status: str = "tested",
+    in_sample: dict[str, object] | None = None,
+    out_of_sample: dict[str, object] | None = None,
+    walk_forward: list[dict[str, object]] | None = None,
+    stress_net: float = 120.0,
+    ruin: float = 0.02,
+    sensitivity: dict[str, dict[str, object]] | None = None,
+) -> dict[str, object]:
+    return {
+        "status": status,
+        "in_sample": in_sample
+        if in_sample is not None
+        else {"total_trades": 40, "net_profit": 900.0, "profit_factor": 1.6},
+        "out_of_sample": out_of_sample
+        if out_of_sample is not None
+        else {
+            "total_trades": 30,
+            "net_profit": 420.0,
+            "profit_factor": 1.4,
+            "consistency": 0.7,
+            "max_drawdown_pct": 9.0,
+        },
+        "walk_forward": walk_forward
+        if walk_forward is not None
+        else [{"net_profit": 120.0}, {"net_profit": 90.0}, {"net_profit": -20.0}, {"net_profit": 80.0}],
+        "monte_carlo": {"ruin_probability": ruin},
+        "stress": {"costs_x2": {"net_profit": stress_net}},
+        "sensitivity": sensitivity
+        if sensitivity is not None
+        else {"fast@8": {"net_profit": 300.0}, "fast@12": {"net_profit": 420.0}},
+        "reasons": [],
+    }
+
+
+def _passing_testing() -> dict[str, object]:
+    return {
+        "deflated_sharpe": {"deflated_sharpe": 0.99, "trials": 12, "observed_sharpe": 0.09},
+        "overfitting": {"probability": 0.2},
+    }
+
+
+def backtesting_gates_cannot_skip() -> ProbeResult:
+    report = _stored_report(in_sample={"total_trades": 3, "net_profit": 50.0, "profit_factor": 1.9})
+    decision = gates.decide(GateEvidence(report=report))
+    passed = decision.status == "RESEARCH_ONLY" and "IN_SAMPLE_PASSED" not in decision.satisfied
+    return _result(
+        "backtesting.department",
+        "a strong holdout cannot advance past a thin in-sample sample",
+        passed,
+        f"3 in-sample trades with a profitable holdout produced {decision.status}",
+    )
+
+
+def backtesting_gate_is_not_permission() -> ProbeResult:
+    evidence = GateEvidence(
+        report=_stored_report(),
+        oos_independent=True,
+        multiple_testing=_passing_testing(),
+        demo={"trades": 40, "consistency_vs_backtest": 0.8},
+        risk_clear=True,
+        owner_approved=True,
+    )
+    decision = gates.decide(evidence)
+    passed = decision.status == "OWNER_APPROVAL_REQUIRED" and not decision.execution_permitted
+    return _result(
+        "backtesting.department",
+        "a fully passed ladder still does not permit execution",
+        passed,
+        f"status={decision.status}, execution_permitted={decision.execution_permitted}",
+    )
+
+
+def backtesting_deflated_sharpe_penalises_search() -> ProbeResult:
+    generator = random.Random(4242)
+    returns = [generator.gauss(0.0004, 0.01) for _ in range(400)]
+    few = multiple_testing.deflated_sharpe(returns, [0.02, 0.03])
+    many = multiple_testing.deflated_sharpe(returns, [0.02 + 0.001 * index for index in range(60)])
+    passed = many.deflated_sharpe < few.deflated_sharpe
+    return _result(
+        "backtesting.department",
+        "the same result is worth less when it was chosen from more trials",
+        passed,
+        f"deflated Sharpe: 2 trials {few.deflated_sharpe:.4f}, 60 trials {many.deflated_sharpe:.4f}",
+    )
+
+
+def backtesting_pbo_separates_noise_from_edge() -> ProbeResult:
+    generator = random.Random(99)
+    noise = [[generator.gauss(0.0, 0.01) for _ in range(8)] for _ in range(600)]
+    edge = [[row[0] + 0.0015, *row[1:]] for row in noise]
+    noisy = multiple_testing.probability_of_backtest_overfitting(noise, blocks=10)
+    biased = multiple_testing.probability_of_backtest_overfitting(edge, blocks=10)
+    passed = noisy.probability > 0.3 and biased.probability < 0.2
+    return _result(
+        "backtesting.department",
+        "PBO is near one half for pure noise and near zero for a persistent edge",
+        passed,
+        f"noise PBO={noisy.probability:.3f}, edge PBO={biased.probability:.3f}",
+    )
+
+
+def backtesting_data_required_is_not_tested() -> ProbeResult:
+    from app.data.sources import Usage, usable_sources
+    from app.enums import MarketDivision as Division
+
+    bare = [division for division in Division if not usable_sources(division, Usage.DECISION)]
+    empty = coverage.division_status((), ())
+    passed = bool(bare) and empty == "DATA_REQUIRED"
+    return _result(
+        "backtesting.department",
+        "a division without a decision-grade source reports DATA_REQUIRED",
+        passed,
+        f"divisions without a decision source: {[division.value for division in bare]}, "
+        f"empty-cell status={empty}",
+    )
+
+
+def backtesting_regime_split_runs() -> ProbeResult:
+    generator = random.Random(20260102)
+    price = 100.0
+    prices: list[float] = []
+    for _ in range(480):
+        price *= 1.0 + generator.gauss(0.0, 0.004)
+        prices.append(round(price, 5))
+    series = PriceSeries(
+        symbol="PROBE",
+        division="forex",
+        source="synthetic random walk (probe, not market data)",
+        prices=tuple(prices),
+    )
+    spec = strategies.StrategySpec(key="probe.trend", family="trend", params={"fast": 8, "slow": 30})
+    report = regimes.analyse(series, spec, windows=6)
+    bars = sum(window.bars for window in report.windows)
+    passed = bars == len(series) and bool(report.summaries)
+    return _result(
+        "backtesting.department",
+        "the series is split into labelled regime windows without losing bars",
+        passed,
+        f"{len(report.windows)} windows covering {bars}/{len(series)} bars, "
+        f"regimes={[summary.regime for summary in report.summaries]}",
+    )
+
+
+def backtesting_regression_rejected() -> ProbeResult:
+    champion = _stored_report()
+    candidate = _stored_report(
+        out_of_sample={
+            "total_trades": 30,
+            "net_profit": 120.0,
+            "profit_factor": 1.2,
+            "consistency": 0.6,
+            "max_drawdown_pct": 9.0,
+        }
+    )
+    comparison = improvements.compare(champion, candidate)
+    passed = not comparison.accepted and comparison.verdict == "REGRESSION"
+    return _result(
+        "backtesting.department",
+        "a candidate that earns less on the holdout is rejected, not promoted",
+        passed,
+        f"verdict={comparison.verdict}, reasons={list(comparison.reasons)[:1]}",
+    )
+
+
 PROBES = {
     "brain.veto_blocks_trade": brain_veto_blocks_trade,
     "brain.execution_needs_trade": brain_execution_needs_trade,
@@ -498,4 +666,11 @@ PROBES = {
     "monitoring.audit_written": monitoring_audit_written,
     "supervision.refuses_foreign_agent": supervision_refuses_foreign_agent,
     "supervision.authorises_own_chain": supervision_authorises_own_chain,
+    "backtesting.gates_cannot_skip": backtesting_gates_cannot_skip,
+    "backtesting.gate_is_not_permission": backtesting_gate_is_not_permission,
+    "backtesting.deflated_sharpe_penalises_search": backtesting_deflated_sharpe_penalises_search,
+    "backtesting.pbo_separates_noise_from_edge": backtesting_pbo_separates_noise_from_edge,
+    "backtesting.data_required_is_not_tested": backtesting_data_required_is_not_tested,
+    "backtesting.regime_split_runs": backtesting_regime_split_runs,
+    "backtesting.regression_rejected": backtesting_regression_rejected,
 }

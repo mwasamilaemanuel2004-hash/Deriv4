@@ -227,6 +227,51 @@ TEAMS: tuple[Team, ...] = (
         known_weaknesses=("There is no scheduled report delivery; reports are produced on request.",),
         probe_names=("monitoring.health_route", "monitoring.audit_written"),
     ),
+    Team(
+        team_id="backtesting.department",
+        department="Backtesting and Strategy Validation",
+        level="L2",
+        supervisor="backtesting_supervisor",
+        purpose=(
+            "Decide what a stored backtest is worth: which rung of the acceptance ladder it "
+            "reaches, which weaknesses it exposes, and whether a candidate beats the champion."
+        ),
+        modules=(
+            "app.backtesting.gates",
+            "app.backtesting.multiple_testing",
+            "app.backtesting.regimes",
+            "app.backtesting.weaknesses",
+            "app.backtesting.improvements",
+            "app.backtesting.coverage",
+            "app.backtesting.department",
+        ),
+        agents=("backtest_analyst",),
+        dependencies=("research.quant", "data.intelligence", "risk.guardian"),
+        verification_scope=(
+            "A thin in-sample sample cannot advance on a strong holdout; a fully passed ladder "
+            "still reports execution_permitted=false; the same Sharpe is worth less when it was "
+            "chosen from more trials; PBO separates noise from a persistent edge; a division "
+            "without a decision-grade source is DATA_REQUIRED; a candidate that earns less on "
+            "the holdout is rejected."
+        ),
+        known_weaknesses=(
+            "Eleven of the eighteen named roles are implemented, five are partial and two are "
+            "absent: portfolio/correlation testing and benchmark comparison.",
+            "Nothing schedules a backtest: the department reads records, it does not create them.",
+            "Coverage cannot enumerate instruments for divisions whose providers state coverage "
+            "in prose, so those cells appear only once a dataset is ingested and a record stored.",
+            "No record stamps the engine version, so a code change is invisible to reproducibility.",
+        ),
+        probe_names=(
+            "backtesting.gates_cannot_skip",
+            "backtesting.gate_is_not_permission",
+            "backtesting.deflated_sharpe_penalises_search",
+            "backtesting.pbo_separates_noise_from_edge",
+            "backtesting.data_required_is_not_tested",
+            "backtesting.regime_split_runs",
+            "backtesting.regression_rejected",
+        ),
+    ),
 )
 
 #: Departments named in the directive with no implementation in this repository.

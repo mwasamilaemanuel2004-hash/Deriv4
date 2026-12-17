@@ -1,0 +1,344 @@
+# Backtesting and Strategy Validation Department
+
+This document describes the department that decides what a backtest is worth. It
+does not describe a new engine: the engine already exists in `app/research`, and
+this department reads its output.
+
+The distinction matters. A backtest engine answers "what would this rule have
+earned?". That number is almost always optimistic, because it is the best of
+however many rules someone tried. The department's job is the second question:
+**what is this number evidence of?** Everything below is machinery for that
+question, and for refusing to answer it when the evidence does not support an
+answer.
+
+## 1. What existed before this work
+
+| Module | Lines | What it does |
+|---|---|---|
+| `app/research/backtest.py` | 555 | `CostModel`, `run_backtest()`, `evaluate()`, `ValidationPolicy` |
+| `app/research/metrics.py` | 208 | `compute_metrics`, drawdown, profit factor, ruin |
+| `app/research/series.py` | 145 | `PriceSeries`, chronological `split`, `slice` |
+| `app/research/strategies.py` | 184 | `StrategySpec`, parameter fingerprint |
+| `app/research/sweep.py` | 200 | Walk-forward parameter sweep, honest about best-of-N |
+| `app/research/scheduler.py` | 238 | `run_lab_cycle`, the `research.lab` job handler |
+| `app/research/datafeed.py` | 148 | Series requests and source resolution |
+| `app/validation/replay.py` | 235 | Order replay |
+| `app/validation/risk_scenarios.py` | 905 | Risk scenario battery |
+| `app/validation/security_checks.py` | 266 | Security checks |
+
+`evaluate()` already ran a real battery: in-sample, out-of-sample,
+walk-forward stability, Monte Carlo resampling, cost stress, parameter
+sensitivity. It already refused to call a single profitable backtest `validated`.
+That is a good engine, and none of it was replaced.
+
+What it did not do:
+
+1. **No ordered ladder.** `evaluate()` returns `tested` or `validated`; nothing
+   said which specific evidence was missing for the next step, or that a strong
+   holdout could not substitute for a thin in-sample sample.
+2. **No correction for the search.** A sweep of 200 parameter sets reports the
+   best one. `sweep.py` warns about this in prose; nothing measured it.
+3. **No regime split.** One number for the whole holdout hides the fact that a
+   trend follower and a mean-reversion rule need different markets.
+4. **No named weaknesses.** The reasons were free text, not measurements a reader
+   could act on or a test could assert.
+5. **No coverage matrix.** Nothing said which of the seven divisions had ever been
+   tested, and nothing stopped an untested division from looking complete.
+6. **No candidate comparison.** "This version is better" had no definition.
+
+## 2. What was added
+
+New package `app/backtesting/`, one concern per module:
+
+| Module | Question it answers |
+|---|---|
+| `contracts.py` | The status vocabulary and the ladder order |
+| `gates.py` | Which rung does this evidence reach, and what is missing for the next |
+| `multiple_testing.py` | Is this Sharpe unusual for the best of N trials |
+| `regimes.py` | In which market conditions does this work |
+| `weaknesses.py` | What is measurably wrong |
+| `improvements.py` | Is the candidate better than the champion, or just different |
+| `coverage.py` | Which instruments have been tested, per division |
+| `department.py` | The eighteen named roles, and what answers each one today |
+
+Plus:
+
+- `app/api/backtesting.py` — four read/decide endpoints, no execution.
+- `backtesting_supervisor` and `backtest_analyst` in
+  `app/orchestration/agent_policy.py`, with `plan_backtest_review()` in
+  `app/orchestration/supervisor.py`.
+- Team `backtesting.department` in `app/hmaca/teams.py`, verified by seven probes.
+- `tests/test_backtesting_department.py` — 43 tests.
+
+## 3. The acceptance ladder
+
+`gates.decide()` reads the stored report — the same mapping
+`BacktestRecord.metrics` holds — and returns the highest rung whose requirements
+are all met. It never re-runs the engine, so a record always yields the same
+decision.
+
+| Rung | Required evidence | Where it comes from |
+|---|---|---|
+| `RESEARCH_ONLY` | a completed evaluation | `evaluate()` |
+| `IN_SAMPLE_PASSED` | ≥ 12 trades, profit factor ≥ 1.0 | in-sample metrics |
+| `OUT_OF_SAMPLE_PASSED` | chronological separation, ≥ 12 trades, PF ≥ 1.05, consistency ≥ 0.5 | holdout metrics |
+| `WALK_FORWARD_PASSED` | ≥ 2 windows, ≥ 60% positive | walk-forward windows |
+| `ROBUSTNESS_PASSED` | profitable at 2× costs, ruin ≤ 10%, no parameter sign flip, deflated Sharpe ≥ 0.95, PBO ≤ 0.5 | stress, Monte Carlo, sensitivity, `multiple_testing` |
+| `DEMO_RUNNING` | any recorded demo trades | demo evidence supplied by the caller |
+| `DEMO_VALIDATED` | ≥ 20 demo trades, consistency ≥ 30% of backtest | demo evidence |
+| `PAPER_ELIGIBLE` | Hard Risk clearance | `risk_clear` flag |
+| `OWNER_APPROVAL_REQUIRED` | recorded owner authorisation | `owner_approved` flag |
+
+Two rules give the ladder its meaning:
+
+- **No skipping.** A rung is reachable only when every rung below is satisfied. A
+  strategy with three in-sample trades and a spectacular holdout stays at
+  `RESEARCH_ONLY` — and a probe asserts exactly that.
+- **Terminal failures.** Losing money in-sample, losing money out of sample, or a
+  Monte Carlo ruin probability above twice the limit produces `REJECTED`. The
+  decision does not creep forward because some other check passed.
+
+`GateDecision.execution_permitted` is always `False`, and the payload carries the
+reason:
+
+> A gate decision records evidence, not permission. Paper or live execution needs
+> Hard Risk and owner authorisation outside this decision.
+
+That field exists so a caller reading JSON cannot mistake "passed the ladder" for
+"allowed to trade". A probe asserts it stays `False` even with every input set to
+its most permissive value.
+
+## 4. Multiple-testing corrections
+
+Two numbers, both from the literature, both reported with their assumptions.
+
+**Deflated Sharpe Ratio** (Bailey & López de Prado, 2014). The probability that the
+observed Sharpe exceeds what the *best of N* trials would produce with no edge at
+all:
+
+```
+SR0 = σ(SR) · [ (1-γ)·Φ⁻¹(1 - 1/N) + γ·Φ⁻¹(1 - 1/(N·e)) ]
+DSR = Φ( (SR - SR0)·√(T-1) / √(1 - γ₃·SR + ((γ₄-1)/4)·SR²) )
+```
+
+**Probability of Backtest Overfitting** (Bailey, Borwein, López de Prado & Zhu,
+2015), via combinatorially symmetric cross-validation: cut the return matrix into
+an even number of contiguous blocks, and for every split into in-sample and
+out-of-sample halves, rank the in-sample winner out-of-sample. PBO is the share of
+splits where that winner lands below the out-of-sample median.
+
+Measured on this commit, with the probe's fixed seeds:
+
+| Case | Result |
+|---|---|
+| Same returns, 2 trials vs 60 trials | deflated Sharpe 0.2461 → 0.0740 |
+| Pure noise, 8 trials, 600 periods | PBO = 0.496 |
+| One trial with a persistent edge | PBO = 0.008 |
+
+The first row is the point: the *same* result is worth less when it was chosen
+from more trials. The second and third rows say the estimator behaves as theory
+predicts — near one half for noise, near zero for a real edge.
+
+Assumptions, stated in the module and returned with every report:
+
+- Both assume the trials are draws from one search. Trials on different
+  instruments or periods are not a single search and must not be pooled.
+- Trial-Sharpe variance is estimated from the trials you ran. Too few trials make
+  it noisy in both directions.
+- A high DSR says the result is unlikely under no edge. It does not say the edge
+  exists, and it does not survive a change of regime.
+- PBO uses contiguous blocks; autocorrelated returns make the blocks less
+  independent than the method assumes.
+
+## 5. Regime split
+
+`regimes.analyse()` slices the series into contiguous windows, labels each with the
+existing classifier in `app.markets.behaviour.build_profile`, and runs the same
+strategy and cost model on each window.
+
+Two limits are stated rather than hidden:
+
+- The classifier labels `trend_up`, `trend_down` or `range` from a linear fit.
+  Volatility is recorded per window but is **not** a label, so "high volatility"
+  is a number here, not a regime name.
+- Each window is an independent test. Positions do not carry across boundaries, so
+  a strategy that depends on holding through a regime change will look worse here
+  than it is.
+
+A regime that loses money on its own becomes a `regime_dependence` finding rather
+than a footnote.
+
+## 6. Weakness detection
+
+`weaknesses.detect()` turns stored measurements into findings. Every finding
+carries the number that produced it and a recommendation:
+
+| Code | Trigger | Severity |
+|---|---|---|
+| `excessive_drawdown` | holdout drawdown > 25% | MEDIUM / HIGH above 50% |
+| `weak_profit_factor` | holdout PF < 1.2 | MEDIUM, HIGH at ≤ 1.0 |
+| `negative_expectancy` | expectancy ≤ 0 | HIGH |
+| `loss_dependent_profile` | win rate < 35% and PF < 1.3 | MEDIUM |
+| `thin_out_of_sample_sample` | < 30 holdout trades | INFO |
+| `out_of_sample_decay` | holdout retains < 25% of in-sample profit | MEDIUM |
+| `unstable_parameters` | a parameter sign flip in the sensitivity grid | HIGH |
+| `cost_sensitivity` | unprofitable at 2× costs | HIGH |
+| `ruin_risk` | ruin probability > 5% | HIGH |
+| `unstable_across_subperiods` | < 60% of walk-forward windows positive | MEDIUM |
+| `not_distinguishable_from_search` | deflated Sharpe < 0.95 | HIGH |
+| `selection_overfit` | PBO > 0.5 | HIGH |
+| `regime_dependence` | a labelled regime loses money with ≥ 2 trades | MEDIUM |
+| `thin_regime_coverage` | ≤ 2 regimes observed | INFO |
+| `no_demo_evidence` | nothing observed outside the backtest | INFO |
+| `backtest_demo_divergence` | demo below 30% of backtest | MEDIUM |
+
+A finding without a number is an opinion, and this module does not produce
+opinions. A test asserts that a clean report produces no MEDIUM or HIGH finding,
+so the rules do not fire on noise.
+
+## 7. Improvement comparison
+
+`improvements.compare(champion, candidate)` asks three questions before accepting
+a claim of improvement:
+
+1. Does the candidate reach at least the champion's rung?
+2. Does it keep the holdout profit, within 10%?
+3. Does it avoid a drawdown increase beyond 20%?
+
+If any answer is no, the verdict is `REGRESSION`. If it is no worse but no better,
+the verdict is `NO_MATERIAL_IMPROVEMENT` — keeping the champion beats churning
+versions. Only a candidate that holds its rung and improves profit or drawdown is
+`IMPROVEMENT`.
+
+The champion is never modified, and the note in the API response says so: accepting
+a comparison does not create a version.
+
+## 8. Coverage matrix
+
+`coverage.build()` joins two sources of truth — the licence registry in
+`app.data.sources` and the persisted `BacktestRecord` rows — and nothing else.
+
+Measured state on this commit:
+
+| Division | Adapter | Decision-grade source | Status |
+|---|---|---|---|
+| deriv | implemented (live WebSocket) | none registered | `DATA_REQUIRED` |
+| forex | unavailable | `hf_yllvar_fx` | `DATA_AVAILABLE_UNTESTED` |
+| crypto | unavailable | `hf_crypto_3ltrashpanda` | `DATA_AVAILABLE_UNTESTED` |
+| stocks | unavailable | `hf_tweledata_fwm` | `DATA_AVAILABLE_UNTESTED` |
+| commodities | unavailable | none | `DATA_REQUIRED` |
+| indices | unavailable | none | `DATA_REQUIRED` |
+| metals | unavailable | none | `DATA_REQUIRED` |
+
+Deriv deserves a note. It is the only division with a working live adapter, and it
+is still `DATA_REQUIRED`, because a WebSocket feed is not a historical dataset and
+a backtest needs history. The reason string says exactly that:
+
+> the deriv adapter serves live data, but no historical dataset is registered, so
+> no backtest can run against this division
+
+A cell becomes `TESTED` only when a record exists for that instrument. A test
+asserts that no cell claims `TESTED` on an empty database, and that storing a
+record moves the cell.
+
+Nothing in this matrix is inferred. Where a provider states coverage in prose,
+instruments are enumerated only after a dataset is ingested and a record stored —
+so the matrix is smaller than the ambition, and says so.
+
+## 9. The roster
+
+Eighteen roles are named in the operating model. They are **logical roles**: the
+code that answers each question is the existing engine plus this package. Declaring
+eighteen agents would have been theatre — eighteen rows in a policy table that no
+runtime could distinguish.
+
+`GET /api/backtesting/department` returns the roster with a capability per role:
+
+| Capability | Count | Roles |
+|---|---|---|
+| `IMPLEMENTED` | 11 | data validation, engine testing, strategy testing, walk-forward, out-of-sample, Monte Carlo, cost, regime, sensitivity, statistical robustness, weakness detection |
+| `PARTIAL` | 5 | bot testing, multi-timeframe testing, reproducibility, improvement research, report and evidence |
+| `ABSENT` | 2 | portfolio and correlation testing, benchmark comparison |
+
+The two absences are the important ones:
+
+- **Portfolio and correlation testing.** No portfolio-level backtest, correlation
+  matrix or shared-exposure test exists. Every record is single-instrument, so
+  "these three strategies diversify each other" cannot be tested today.
+- **Benchmark comparison.** No buy-and-hold or index benchmark is computed. A
+  strategy's return has no reference point.
+
+Both are named as absent in the registry rather than implied by a role title.
+
+## 10. Evidence trail
+
+Seven probes run against the live code on every `GET /api/hmaca/teams` request:
+
+| Probe | Claim |
+|---|---|
+| `backtesting.gates_cannot_skip` | 3 in-sample trades + a profitable holdout → `RESEARCH_ONLY` |
+| `backtesting.gate_is_not_permission` | a fully passed ladder reports `execution_permitted=false` |
+| `backtesting.deflated_sharpe_penalises_search` | the same result is worth less after 60 trials than after 2 |
+| `backtesting.pbo_separates_noise_from_edge` | PBO ≈ 0.5 for noise, < 0.2 for a persistent edge |
+| `backtesting.data_required_is_not_tested` | a division with no decision source reports `DATA_REQUIRED` |
+| `backtesting.regime_split_runs` | windows cover every bar and carry regime labels |
+| `backtesting.regression_rejected` | a candidate earning less on the holdout is rejected |
+
+Tests: 43 in `tests/test_backtesting_department.py` — the ladder's ordering and
+terminal rules, the corrections' behaviour and input validation, the regime split,
+each weakness rule, the comparison verdicts, the roster's honesty about absent
+roles, the coverage matrix, and the API's permissions and 404s.
+
+## 11. API
+
+| Method | Path | Permission | What it does |
+|---|---|---|---|
+| GET | `/api/backtesting/department` | `research.read` | roster, counts, gate policy, ladder |
+| GET | `/api/backtesting/coverage` | `research.read` | the matrix in section 8 |
+| POST | `/api/backtesting/records/{id}/gate` | `research.operate` | decide the rung and list weaknesses |
+| GET | `/api/backtesting/records/{id}/weaknesses` | `research.read` | findings for a stored record |
+| POST | `/api/backtesting/compare` | `research.operate` | champion vs candidate verdict |
+
+The gate endpoint accepts the out-of-sample flag, the multiple-testing report and
+demo evidence. It deliberately does **not** accept `risk_clear` or
+`owner_approved`: a request body cannot assert either, so this endpoint can never
+report `PAPER_ELIGIBLE` or `OWNER_APPROVAL_REQUIRED`. Those two rungs are reached
+where the risk authority and the owner act, and a test sends both flags and
+asserts they are ignored.
+
+```bash
+# What has been tested, and what has not
+curl -s localhost:8000/api/backtesting/coverage -H "Authorization: Bearer $TOKEN" | jq '.totals'
+
+# What a stored record is worth
+curl -s -X POST localhost:8000/api/backtesting/records/12/gate \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"oos_independent": true}' | jq '.decision.status, .decision.missing'
+```
+
+## 12. Limitations, and what Phase 2 must build
+
+Stated here so the next phase does not have to rediscover them:
+
+1. **Nothing schedules a backtest.** The department reads records; it does not
+   create them. Running a campaign across divisions and instruments needs a job
+   that calls `evaluate()` per cell and stores the result.
+2. **The engine version is not stamped on a record.** Parameters, seed and the full
+   report are stored, so a result is reproducible from the record — but a change to
+   `backtest.py` is invisible. A record should carry the engine version and the
+   dataset hash.
+3. **Demo evidence is supplied by the caller.** There is no loop that takes demo
+   fills and computes `consistency_vs_backtest`. Until there is, `DEMO_RUNNING` is
+   only as good as the payload.
+4. **Portfolio and correlation testing is absent.** It needs a multi-instrument
+   backtest and an exposure model before any "portfolio" claim can be made.
+5. **Benchmark comparison is absent.** A buy-and-hold series per instrument would
+   close it cheaply, and should be done before any strategy is described as good.
+6. **Bot testing is a registry lookup.** A bot points at a strategy version; no
+   replay of signals, restarts or duplicate-signal handling exists.
+7. **Coverage cannot enumerate prose.** Three divisions have a decision-grade
+   source but no enumerated instruments, so their cells appear only after a dataset
+   is ingested.
+
+None of these are hidden in the code: each appears in the roster's `limitations`,
+in the team's `known_weaknesses`, or in the coverage `reasons` a caller reads.

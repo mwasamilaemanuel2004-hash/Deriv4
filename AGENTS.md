@@ -22,6 +22,15 @@ modes).
   planning).
 - `backend/app/research` — Phase 4 validation layer: `series`, `metrics`,
   `strategies`, `backtest`, `datafeed`, `scheduler`. No order path.
+- `backend/app/backtesting/` — the strategy validation department layered over
+  `app/research` (it never runs its own engine): `gates` (ordered acceptance
+  ladder, always `execution_permitted=false`), `multiple_testing` (deflated
+  Sharpe, PBO via CSCV), `regimes` (window-level regime split), `weaknesses`
+  (measured findings), `improvements` (champion vs candidate, regressions
+  rejected), `coverage` (which instrument is tested, per division) and
+  `department` (18 logical roles with honest capabilities). `app/api/backtesting.py`
+  exposes it (`research.read` / `research.operate`); team `backtesting.department`
+  in HMACA. See `docs/architecture/BACKTESTING_DEPARTMENT.md`.
 - `backend/app/markets/behaviour.py` — MBPI profiles (regime, volatility,
   autocorrelation, motifs, sessions, strategy compatibility).
 - `backend/app/orchestration/risk_metrics.py` — VaR/CVaR/drawdown/concentration

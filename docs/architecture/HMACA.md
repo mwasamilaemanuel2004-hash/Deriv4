@@ -4,6 +4,10 @@ HMACA is the multi-agent structure this repository already implements, plus the
 machinery that tests it. The important part is the second half: a hierarchy that
 describes itself is worth nothing unless something checks the description.
 
+Twelve teams are registered, one per department that has code behind it. The most
+recent is `backtesting.department`, which verifies the acceptance ladder rather
+than the trading path; see `docs/architecture/BACKTESTING_DEPARTMENT.md`.
+
 `GET /api/hmaca/teams` rebuilds the whole registry on every request. Each status
 in the response is computed by running the probes listed with it, so the answer
 is the state of the code at that moment, not a claim recorded once and left to

@@ -308,6 +308,28 @@ POLICIES: dict[str, AgentPolicy] = {
         timeout_seconds=90,
         retry_limit=1,
     ),
+    "backtesting_supervisor": AgentPolicy(
+        agent_id="backtesting_supervisor",
+        role=AgentRole.SUPERVISOR,
+        supervisor="mother_brain",
+        allowed_tools=frozenset({Tool.READ_MARKET_DATA, Tool.READ_RESEARCH, Tool.WRITE_NOTES}),
+        allowed_datasets=frozenset({_OHLCV, DataCategory.VOLATILITY}),
+        token_budget=50_000,
+        timeout_seconds=120,
+        retry_limit=1,
+    ),
+    "backtest_analyst": AgentPolicy(
+        agent_id="backtest_analyst",
+        role=AgentRole.EXPERT,
+        supervisor="backtesting_supervisor",
+        allowed_tools=frozenset(
+            {Tool.READ_MARKET_DATA, Tool.READ_RESEARCH, Tool.PROPOSE_STRATEGY, Tool.WRITE_NOTES}
+        ),
+        allowed_datasets=frozenset({_OHLCV, DataCategory.VOLATILITY}),
+        token_budget=80_000,
+        timeout_seconds=180,
+        retry_limit=2,
+    ),
 }
 
 
