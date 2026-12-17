@@ -396,11 +396,40 @@ docker compose build && docker compose up -d
 - `enforce()` writes an audit event for every verdict
   (`agent.proposal.accepted` / `agent.proposal.refused`). Use it, not `check()`,
   at any boundary where an agent's output enters the pipeline.
-- No agent runtime calls `enforce()` yet. Adding one means routing its output
-  through `POST /api/agents/proposals` or calling `enforce()` directly.
+- `app/orchestration/agent_runtime.py` is the only loop that runs an agent. It
+  calls `enforce()` for every step, stops at the first refusal, never retries a
+  refusal, and its reports are constant `executed=False`. New agent work enters
+  through `AgentTask`; do not add a second loop or a path that skips `enforce()`.
+- `POST /api/agents/tasks` returns `201` with `status: refused` when a step is
+  outside the grant. Do not turn that into a 4xx: the refusal code is the signal
+  an operator needs.
 - `frontend/scripts/check-bundle-secrets.mjs` scans `dist/` after the build
   (`npm run check:bundle`, a CI step). It prints the pattern name and the file,
   never the matched value. Add a pattern when a new provider is added.
 - The bundle test lives in `frontend/scripts/*.test.mjs` because `tsconfig.json`
   includes only `src`; `vitest.config.ts` and `eslint.config.js` cover
   `scripts/**` explicitly.
+
+## Authentication, second factor and administration
+
+- `app/security/totp.py` is the RFC 6238 implementation (stdlib only) and is
+  tested against the published vectors. Do not add a TOTP dependency.
+- A confirmed factor makes `POST /api/auth/login` return a `challenge` token
+  (`typ=mfa`) instead of an access token. `decode_access_token` refuses that
+  token, so it opens only `POST /api/auth/mfa/challenge`. Never accept a
+  challenge token on a normal route.
+- A code is single-use: `mfa_credentials.last_used_step` records the matched step
+  and a second use of the same step is refused. Five failures lock the factor for
+  fifteen minutes. Tests that need a fresh code must use the next time step.
+- Recovery codes are argon2 hashes, shown once, consumed once. Regenerating them
+  requires a current TOTP code (not a recovery code) and commits before the route
+  writes its audit event, because the audit writer uses its own session and an
+  open write transaction would block it.
+- Disabling a factor needs the password and a code. An administrator with
+  `admin.users` can reset a lost factor; that path is audited as `admin.mfa.reset`
+  and drops the account back to password-only sign-in.
+- `app/api/admin.py` is gated by `require_permission("admin.users")`. The
+  interface hides the workspace when `/api/auth/access` does not list the
+  permission; the server is the enforcement point either way.
+- Registration grants the default `trader` role. A test that wants a pure viewer
+  must delete the existing `user_roles` rows first, because `assign_role` adds.

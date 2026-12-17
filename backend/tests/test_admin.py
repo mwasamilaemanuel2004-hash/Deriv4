@@ -199,6 +199,14 @@ class AdminSeesEveryWorkspaceTests(unittest.TestCase):
             assign_role(session, admin.id, "admin")
             session.commit()
 
+    def test_the_access_route_reports_the_roles_and_permissions(self) -> None:
+        response = self.client.get("/api/auth/access", headers=auth(self.token))
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertIn("admin", body["roles"])
+        self.assertIn("admin.users", body["permissions"])
+        self.assertEqual(len(body["permissions"]), len(PERMISSION_DESCRIPTIONS))
+
     def test_every_read_workspace_answers_the_administrator(self) -> None:
         for path in [
             "/api/system/health",

@@ -104,12 +104,36 @@ failed request still leaves a record. Recorded actions include
 - `GET /api/system/health` reports the flags so operators can verify them.
 - CI asserts live trading is disabled in the built stack.
 
-## MFA readiness
+## Second factor (TOTP)
 
-`mfa_credentials` (user id, secret, confirmed flag) and
-`app/security/mfa.py` (TOTP provisioning URI, verification) exist. No enrolment
-endpoint and no login challenge exist yet, so MFA is IMPLEMENTED but not
-enforced. Do not describe the deployment as MFA-protected.
+Status: IMPLEMENTED, TESTED and ENFORCED for any account that confirms a factor.
+
+- `app/security/totp.py` implements RFC 6238 with the standard library and is
+  checked against the published test vectors. The verifier accepts one step of
+  drift either side and returns the matched step.
+- `app/security/mfa.py` stores the secret encrypted with the same Fernet envelope
+  as broker tokens, accepts each code once (`last_used_step`), locks the factor
+  after five failures for fifteen minutes, and stores recovery codes as argon2
+  hashes that are consumed once.
+- `POST /api/auth/login` returns a *challenge* token instead of an access token
+  when a confirmed factor exists. The challenge token carries `typ=mfa` and
+  `decode_access_token` refuses it, so it opens exactly one route:
+  `POST /api/auth/mfa/challenge`.
+- `POST /api/auth/mfa/enroll`, `/confirm`, `/recovery-codes` and `/disable` manage
+  the factor. Disabling needs the password *and* a current code, so a borrowed
+  session cannot remove it.
+- An administrator with `admin.users` can reset a lost factor
+  (`POST /api/admin/users/{id}/mfa/reset`). The reset is audited as
+  `admin.mfa.reset`, and the account falls back to password-only sign-in.
+
+Known limits, stated so nobody over-reads the protection:
+
+- There is no SMS or push channel; TOTP and recovery codes are the only methods.
+- A reset by an administrator removes the factor without the user's code. That is
+  the recovery path for a lost phone, and it is why the admin role is powerful.
+- Nothing forces an account to enrol. A deployment is only MFA-protected for the
+  accounts that confirmed a factor; `GET /api/auth/mfa/status` reports the truth
+  per account.
 
 ## Dependency and code scanning
 

@@ -93,10 +93,16 @@ each replica enforces its own limit. nginx covers the single-replica deployment.
 
 Needed: Redis-backed counters if replicas are added.
 
-### 9. MFA is schema and policy only
+### 9. MFA is enforced, but nothing forces enrolment
 
-`mfa_credentials` exists and `app/security/mfa.py` defines TOTP provisioning and
-verification, but no endpoint enrols a factor and login does not check one.
+Closed in this increment: a factor can be enrolled, confirmed, verified at
+sign-in, rotated, disabled and reset by an administrator, and login stops at a
+challenge token when one exists. See `docs/security/SECURITY_ARCHITECTURE.md`.
+
+What remains: enrolment is voluntary, there is no SMS or push channel, and an
+administrator can remove a factor without the user's code. A deployment is
+MFA-protected only for the accounts that confirmed a factor, and the per-account
+status endpoint says which.
 
 ### 10. Tick history is persisted only as bounded dataset versions
 
