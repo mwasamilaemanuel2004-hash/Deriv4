@@ -19,6 +19,7 @@ from app.api.alerts import router as alerts_router
 from app.api.appearance import router as appearance_router
 from app.api.auth_mfa import router as auth_mfa_router
 from app.api.backtesting import router as backtesting_router
+from app.api.capabilities import router as capabilities_router
 from app.api.capital import router as capital_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
@@ -131,6 +132,7 @@ async def measure_request(request: Request, call_next: Callable[[Request], Await
 
 
 app.include_router(system_router)
+app.include_router(capabilities_router)
 app.include_router(hmaca_router)
 app.include_router(backtesting_router)
 app.include_router(quantum_router)

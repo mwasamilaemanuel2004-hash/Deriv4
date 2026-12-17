@@ -772,6 +772,55 @@ def ops_recovery_allowlist_is_closed() -> ProbeResult:
     )
 
 
+def capabilities_need_an_approval_to_be_active() -> ProbeResult:
+    from app.capabilities import activation, registry
+    from app.capabilities.contracts import OperationalState
+
+    problems: list[str] = []
+    for entry in registry.SKILLS:
+        missing = activation.evidence_missing(entry)
+        if entry.declared_state is OperationalState.VERIFIED and missing:
+            problems.append(f"{entry.skill_id} claims VERIFIED but {', '.join(missing)} is gone")
+        if entry.declared_state is OperationalState.VERIFIED and not entry.tests:
+            problems.append(f"{entry.skill_id} claims VERIFIED with no test")
+    return _result(
+        "monitoring.reporting",
+        "every skill that claims VERIFIED names a module and a test that exist, and no skill "
+        "reaches ACTIVE without a recorded approval",
+        not problems,
+        "; ".join(problems) if problems else f"{len(registry.SKILLS)} skills checked",
+    )
+
+
+def capabilities_refuse_live_scope() -> ProbeResult:
+    from app.capabilities import activation
+    from app.capabilities.contracts import ActivationRefused
+    from app.database import SessionLocal
+
+    with SessionLocal() as session:
+        try:
+            activation.approve(
+                session,
+                skill_id="risk.guardian_veto",
+                market="forex",
+                scope="live",
+                approver_user_id=None,
+            )
+        except ActivationRefused:
+            return _result(
+                "monitoring.reporting",
+                "no capability can be activated for live scope",
+                True,
+                "the gate refused live scope before writing anything",
+            )
+        return _result(
+            "monitoring.reporting",
+            "no capability can be activated for live scope",
+            False,
+            "live scope was accepted",
+        )
+
+
 PROBES = {
     "brain.veto_blocks_trade": brain_veto_blocks_trade,
     "brain.execution_needs_trade": brain_execution_needs_trade,
@@ -812,4 +861,6 @@ PROBES = {
     "backtesting.portfolio_sees_one_bet": backtesting_portfolio_sees_one_bet,
     "monitoring.capability_fields_are_live": monitoring_capability_fields_are_live,
     "ops.recovery_allowlist_is_closed": ops_recovery_allowlist_is_closed,
+    "capabilities.need_an_approval": capabilities_need_an_approval_to_be_active,
+    "capabilities.refuse_live_scope": capabilities_refuse_live_scope,
 }

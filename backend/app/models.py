@@ -1246,3 +1246,30 @@ class AgentTaskRun(Base):
     note: Mapped[str] = mapped_column(Text, default="")
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CapabilityActivation(Base):
+    """One grant of one skill, for one market, at one scope.
+
+    This row is the only thing that makes a skill ACTIVE. It names who granted it
+    and when, and a revoke writes ``revoked_at`` instead of deleting the row, so
+    the history of who activated what survives.
+    """
+
+    __tablename__ = "capability_activations"
+    __table_args__ = (Index("ix_capability_activations_skill_market", "skill_id", "market"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    skill_id: Mapped[str] = mapped_column(String(96), index=True)
+    skill_version: Mapped[str] = mapped_column(String(32))
+    market: Mapped[str] = mapped_column(String(16))
+    scope: Mapped[str] = mapped_column(String(16))
+    approver_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    note: Mapped[str] = mapped_column(Text, default="")
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

@@ -49,6 +49,13 @@ modes).
   `assess` writes nothing, `apply` runs only the three allowlisted queue repairs
   and audits each one; `FORBIDDEN` names the money-moving actions it refuses).
   `backend/scripts/worker.py` is the CLI.
+- `backend/app/capabilities/` — the skill registry and its activation gate:
+  `contracts.py` (the fourteen operational states, scopes, the `Skill` contract),
+  `registry.py` (fourteen skills, each naming a module and a test) and
+  `activation.py` (per-market state from evidence; `ACTIVE` only from a recorded
+  approval row; refusals for self-approval, incompatible markets, missing
+  evidence, `DATA_REQUIRED` skills and live scope). Exposed at
+  `/api/capabilities`. See `docs/architecture/CAPABILITY_ACTIVATION.md`.
 - `backend/app/hmaca/` — the hierarchy registry: `teams.py` (one team per
   department with code, plus `ABSENT_DEPARTMENTS`), `probes.py` (executable
   claims), `discovery.py` (status from probes), `capability.py` (the seventeen

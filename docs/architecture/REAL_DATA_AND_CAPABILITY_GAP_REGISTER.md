@@ -1,0 +1,172 @@
+# Real data and capability gap register
+
+Stage 1 of the upgrade directive: what exists, what does not, and what the
+evidence for each answer is. Every row names the module, the route or the
+measured number that produced it. Nothing here is a plan; plans are in
+`docs/roadmap/PHASE_2_TO_5.md`.
+
+Measured on a fresh database at commit `e771271` plus this branch's work.
+
+## Stage 2 — real data foundation
+
+The data registry (`app/data/sources.py`) is the only record of which datasets
+exist and what their licences permit. Nine sources are declared:
+
+| Source | Licence status | Divisions | Usage | Verdict |
+|---|---|---|---|---|
+| `hf_yllvar_fx` (Yllvar, HistData-derived) | VERIFIED, CC-BY-4.0 | forex | decision, research, redistribution | decision-grade |
+| `hf_twelvedata_fwm` | VERIFIED, MIT | stocks | decision, research, redistribution | decision-grade |
+| `hf_crypto_3ltrashpanda` | VERIFIED | crypto | decision, research, redistribution | decision-grade |
+| `hf_garyliuwen_syncster` | LICENSE_RESTRICTED | commodities, crypto, indices, stocks | research only | not decision-grade |
+| `gh_sepaulresearch` | LICENSE_RESTRICTED | crypto, metals | research only | not decision-grade |
+| `gh_yllvar_fx` | LICENSE_RESTRICTED | forex | research only | a second copy, not independent evidence |
+| `gh_revred_tradesmart` | LICENSE_RESTRICTED | stocks | research only | not decision-grade |
+| `hf_ddzi43_tradelab` | LICENSE_RESTRICTED | forex, stocks | research only | not decision-grade |
+| `deriv_synthetic_history` | DATA_REQUIRED | deriv | — | capture required |
+
+Coverage (`app/backtesting/coverage.py`, `GET /api/backtesting/coverage`):
+
+| Division | Data status | Recorded backtests |
+|---|---|---|
+| forex | decision-grade source present | **0** |
+| stocks | decision-grade source present | **0** |
+| crypto | decision-grade source present | **0** |
+| metals | DATA_REQUIRED | 0 |
+| indices | DATA_REQUIRED | 0 |
+| commodities | DATA_REQUIRED | 0 |
+| deriv | DATA_REQUIRED | 0 |
+
+Totals: `TESTED 0`, `DATA_AVAILABLE_UNTESTED 3`, `DATA_REQUIRED 4`.
+
+So the honest state of Stage 2 is: **the acquisition and licence layer exists and
+is tested; the ingestion of forex, metals, S&P 500 and Nasdaq history has not been
+performed in this deployment, and metals and indices have no decision-grade
+source at all.** The directive's instruction not to treat a research licence as a
+decision licence is already implemented: `usable_sources(division, DECISION)`
+returns nothing for metals and indices, and the coverage matrix says
+DATA_REQUIRED rather than borrowing another market's series.
+
+Remaining work, in order:
+
+1. Ingest the `hf_yllvar_fx` pairs and record a backtest, which moves forex from
+   `DATA_AVAILABLE_UNTESTED` to `TESTED` for those instruments.
+2. Find a metals dataset whose licence permits decision use. The gold and silver
+   question is a licence question before it is an engineering one.
+3. Find an S&P 500 / Nasdaq source with a decision-use licence, or accept that
+   indices stay DATA_REQUIRED and say so in every report.
+4. Keep SPX, SPY, NDX, QQQ and the futures contracts as separate instruments with
+   separate cost models — the division contract already has the fields
+   (`app/markets/contracts.py`), but no dataset fills them yet.
+
+## Stage 3 — universal market backtesting
+
+**IMPLEMENTED, UNUSED.** The engine, the acceptance ladder, walk-forward,
+multiple-testing correction, regime split, Monte Carlo, buy-and-hold benchmark,
+provenance and reproducibility exist and are tested
+(`docs/architecture/BACKTESTING_DEPARTMENT.md`). Campaign dispatch exists
+(`app/backtesting/campaign.py`, job kind `backtest.campaign`). Zero campaigns have
+been run against real data in this deployment, because no dataset has been
+ingested.
+
+## Stage 4 — system capability testing
+
+**ABSENT.** The department evaluates strategies. It does not evaluate the
+intelligence that produces them: there is no harness that asks whether regime
+classification, market-structure labels, quant outputs, risk decisions, adaptive
+selection, agent reasoning or multi-agent coordination are correct against
+historical evidence. This is the largest gap in the directive and it is not
+started. Building it on the existing engine is the next stage after ingestion,
+because a capability evaluation with no real series would measure nothing.
+
+## Stage 5 — options intelligence
+
+| Part | State | Evidence |
+|---|---|---|
+| Payoff, breakevens, strategy Greeks, iron condor, straddle, strangle, max pain, put/call ratio | VERIFIED | `app/quant/options.py`, `tests/test_quant_options.py` |
+| Live chain, implied volatility surface, open interest, dealer positioning | DATA_REQUIRED | no licensed provider; declared as `options.live_chain` |
+| Vanna, volga, charm, speed, color, zomma | ABSENT | not implemented; no test |
+| IV rank, term structure, skew metrics | ABSENT as a named capability | `app/quant/volatility.py` has estimators, not an IV surface |
+
+The registry says `options.greeks` is `execution_allowed=false`, so the maths can
+be approved for research but never for execution.
+
+## Stage 6 — simple hybrid intelligence
+
+| Layer | State | Evidence |
+|---|---|---|
+| Deterministic analysis | IMPLEMENTED | indicators, volatility, regimes, structure, sizing |
+| Quantitative models | IMPLEMENTED | `app/quant/*`, `app/research/*` |
+| ML / DL | ABSENT | no trained model exists; `ModelVersion` table is empty |
+| LLM reasoning | UNAVAILABLE | no provider configured; declared as `llm.routing` |
+| Specialist agents | PARTIAL | policies and tool grants exist; no model reasons inside them |
+| Shared knowledge | PARTIAL | this branch adds the skill registry; retrieval is by id |
+
+## Stage 7 — learning and training
+
+**ABSENT** beyond evaluation. `app/backtesting/demo.py` measures demo fills
+against the backtest that predicted them, and `improvements.py` compares a
+candidate with a champion and rejects regressions. Nothing trains a model, and no
+`ModelVersion` row exists. The distinction the directive demands — configured,
+selected, trained, fine-tuned, evaluated, validated, deployed — is not represented
+anywhere, and inventing it before a training run exists would be a label without a
+referent.
+
+## Stage 8 — shared skills and controlled activation
+
+**IMPLEMENTED by this branch** (`docs/architecture/CAPABILITY_ACTIVATION.md`):
+fourteen skills, per-market states, a recorded-approval gate, refusals for
+self-approval, incompatible markets, missing evidence, `DATA_REQUIRED` skills and
+live scope. Fresh-database totals: 84 APPROVAL_REQUIRED, 2 DATA_REQUIRED, 7
+UNAVAILABLE, 0 ACTIVE.
+
+## Stage 9 — regression and verification
+
+**PARTIAL.** The suite, the probes, lint, types, bandit and the Docker contract
+run in CI. What is not covered: no test exercises a real ingested dataset, because
+none is ingested; no test exercises an LLM path, because none exists.
+
+## Agentic and coordination testing
+
+| Claim | State | Evidence |
+|---|---|---|
+| Agent policies grant tools and budgets | VERIFIED | `app/orchestration/agent_policy.py`, `tests/test_agent_policy.py` |
+| A supervisor can only task its own reports | VERIFIED | `Supervisor.delegate` refuses otherwise |
+| A delegated task produces proposals, never executions | VERIFIED | `tests/test_agent_runtime.py` |
+| Multi-agent coordination improves an outcome | **NOT MEASURED** | no experiment compares independent with coordinated analysis |
+
+The last row is the one the directive asks for most insistently, and it cannot be
+answered by a test that asserts a coordinator was called. It needs a scored task
+set, which does not exist.
+
+## Risk management
+
+**IMPLEMENTED and tested** for the deterministic path: Guardian veto, hard limits,
+sizing with instrument constraints, portfolio concentration, VaR/CVaR, and
+`app/validation/risk_scenarios.py` for stress. No adaptive model may raise a limit,
+because no adaptive model can write a limit.
+
+## Dashboard
+
+The API exposes coverage, the capability report, HMACA, backtesting records and
+system health. No frontend work was done in this stage. Every number the dashboard
+would show exists behind a route; none of it is fabricated, and the empty states
+(0 backtests, DATA_REQUIRED) are the truthful ones.
+
+## Summary
+
+| Stage | State |
+|---|---|
+| 1 Inspection | DONE — this document |
+| 2 Real data | PARTIAL — acquisition and licence layer done; ingestion not performed |
+| 3 Universal backtesting | IMPLEMENTED, UNUSED — no real campaign run |
+| 4 System capability testing | ABSENT |
+| 5 Options | PARTIAL — maths VERIFIED, data DATA_REQUIRED, advanced Greeks absent |
+| 6 Hybrid intelligence | PARTIAL — deterministic layers only; no LLM, no ML |
+| 7 Learning and training | ABSENT |
+| 8 Skills and activation | IMPLEMENTED |
+| 9 Regression and verification | PARTIAL |
+
+The two things that would move this furthest are, in order: ingest the licensed
+forex history and run one real campaign, then build the capability evaluation
+suite on top of the engine that campaign proves works. Both need real data in the
+deployment, which is an operational step, not a code step.

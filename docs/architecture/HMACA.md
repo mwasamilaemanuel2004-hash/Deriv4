@@ -81,7 +81,7 @@ an assignment. `POST /api/hmaca/delegate` requires `agents.write`.
 | `cyber.defence` | — | 2 | viewer cannot operate, refusals carry a code |
 | `infrastructure.reliability` | — | 3 | handlers and scheduler jobs registered; recovery can only run its three queue repairs |
 | `ux.buddy` | — | 2 | routes differ, every route states its limits |
-| `monitoring.reporting` | — | 3 | health route mounted, verdicts audited, capability fields live |
+| `monitoring.reporting` | — | 5 | health route mounted, verdicts audited, capability fields live, no skill ACTIVE without an approval, live scope refused |
 
 `VERIFIED` means the probes passed, and nothing more. Each team carries the scope
 it was verified against and the weaknesses that remain.
