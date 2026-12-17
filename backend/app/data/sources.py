@@ -14,6 +14,7 @@ a paper or live decision.
 from __future__ import annotations
 
 import json
+import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -299,8 +300,11 @@ def registry_rows() -> list[dict[str, Any]]:
 
 
 def _http_json(url: str, timeout: float = 30.0) -> dict[str, Any]:
+    if urllib.parse.urlparse(url).scheme != "https":
+        raise SourceNotPermitted(f"refusing a non-https provider URL: {url}")
     request = urllib.request.Request(url, headers={"User-Agent": "deriv4-source-audit"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    # The scheme is checked above, so only https reaches urlopen.
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # nosec B310
         return json.load(response)
 
 

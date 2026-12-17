@@ -124,6 +124,13 @@ class LiveVerificationTests(unittest.TestCase):
         result = verify_live("gh_sepaulresearch", fetch)
         self.assertTrue(result["matches"])
 
+    def test_a_non_https_provider_url_is_never_opened(self) -> None:
+        from app.data.sources import _http_json
+
+        for url in ("file:///etc/passwd", "http://example.com/x", "ftp://example.com/x"):
+            with self.subTest(url=url), self.assertRaises(SourceNotPermitted):
+                _http_json(url)
+
     def test_a_source_without_a_live_check_says_so(self) -> None:
         result = verify_live("deriv_synthetic_history", lambda url: {})
         self.assertFalse(result["checked"])
