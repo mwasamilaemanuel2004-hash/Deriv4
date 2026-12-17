@@ -131,6 +131,16 @@ def route_request(text: str) -> Route:
         limitations.append("Live trading stays disabled; only the simulator is registered.")
     if intent is Intent.QUANTUM_RESEARCH:
         limitations.append("No quantum hardware is connected, so no hardware result may be claimed.")
+    if intent is Intent.SECURITY_REVIEW:
+        limitations.append(
+            "A security answer reflects the recorded inventory, audit trail and test results; it is "
+            "not a live penetration test."
+        )
+    if intent is Intent.SIMPLE_QUESTION:
+        limitations.append(
+            "No language model is configured in this release, so Buddy routes and explains a "
+            "general question instead of answering it from a model."
+        )
     return Route(
         intent=intent,
         mode=mode,

@@ -264,6 +264,38 @@ POLICIES: dict[str, AgentPolicy] = {
         timeout_seconds=120,
         retry_limit=2,
     ),
+    "market_supervisor": AgentPolicy(
+        agent_id="market_supervisor",
+        role=AgentRole.SUPERVISOR,
+        supervisor="mother_brain",
+        allowed_tools=frozenset(
+            {Tool.READ_MARKET_DATA, Tool.READ_NEWS, Tool.READ_RESEARCH, Tool.WRITE_NOTES}
+        ),
+        allowed_datasets=frozenset({_QUOTE, _OHLCV, DataCategory.NEWS}),
+        token_budget=50_000,
+        timeout_seconds=120,
+        retry_limit=1,
+    ),
+    "quant_supervisor": AgentPolicy(
+        agent_id="quant_supervisor",
+        role=AgentRole.SUPERVISOR,
+        supervisor="mother_brain",
+        allowed_tools=frozenset({Tool.READ_MARKET_DATA, Tool.READ_RESEARCH, Tool.WRITE_NOTES}),
+        allowed_datasets=frozenset({_OHLCV, DataCategory.VOLATILITY}),
+        token_budget=50_000,
+        timeout_seconds=120,
+        retry_limit=1,
+    ),
+    "risk_supervisor": AgentPolicy(
+        agent_id="risk_supervisor",
+        role=AgentRole.SUPERVISOR,
+        supervisor="mother_brain",
+        allowed_tools=frozenset({Tool.READ_MARKET_DATA, Tool.READ_RESEARCH, Tool.WRITE_NOTES}),
+        allowed_datasets=frozenset({_QUOTE, _OHLCV}),
+        token_budget=50_000,
+        timeout_seconds=120,
+        retry_limit=1,
+    ),
     "execution_supervisor": AgentPolicy(
         agent_id="execution_supervisor",
         role=AgentRole.SUPERVISOR,

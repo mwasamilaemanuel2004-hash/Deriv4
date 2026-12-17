@@ -101,6 +101,10 @@ trade.
 - **No approval workflow.** A proposal is recorded and shown; there is no queue
   where a human accepts it and no handoff to Hard Risk. `pending_approvals` is a
   count, not a workflow.
-- **No L1/L2 supervisors.** `market_supervisor`, `quant_supervisor` and
-  `risk_supervisor` are named in the policies but no supervisor agent runs.
+- **Supervisors run fixed plans.** `market_supervisor`, `quant_supervisor` and
+  `risk_supervisor` are registered agents and delegate through
+  `app/orchestration/supervisor.py`, which refuses any task outside the
+  supervisor's own chain. They do not decompose a free-form goal: the plans are
+  written in code and chosen by name. See `docs/architecture/HMACA.md`.
+- **No L1 executives.** Mother Brain reaches the L2 supervisors directly.
 - **No scheduler.** Tasks are started by a request, not by the worker.

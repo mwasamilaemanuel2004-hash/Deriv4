@@ -1,0 +1,249 @@
+"""The teams this repository actually contains, one per department.
+
+A team appears here only if code exists for it. Departments from the directive
+that have no implementation are listed in :data:`ABSENT_DEPARTMENTS` with the
+reason, so their absence is data rather than an omission a reader has to notice.
+"""
+
+from app.hmaca.contracts import Team
+
+TEAMS: tuple[Team, ...] = (
+    Team(
+        team_id="trading.intelligence",
+        department="Trading Intelligence",
+        level="L2",
+        supervisor="market_supervisor",
+        purpose="Turn market data and regime evidence into a strategy intent, then hand it to Hard Risk.",
+        modules=(
+            "app.orchestration.mother_brain",
+            "app.markets.contracts",
+            "app.markets.behaviour",
+            "app.research.strategies",
+        ),
+        agents=("market_expert",),
+        dependencies=("data.intelligence", "research.quant", "risk.guardian"),
+        verification_scope=(
+            "Mother Brain cannot emit TRADE while Risk Guardian vetoes, and execution stays "
+            "permitted=false whenever the veto is active."
+        ),
+        known_weaknesses=(
+            "market_supervisor can delegate, but it runs one fixed plan: there is no goal "
+            "decomposition driven by the objective.",
+            "Intents are produced by deterministic reference strategies only; no learned model "
+            "proposes anything.",
+        ),
+        probe_names=("brain.veto_blocks_trade", "brain.execution_needs_trade"),
+    ),
+    Team(
+        team_id="risk.guardian",
+        department="Risk (independent authority)",
+        level="L2",
+        supervisor=None,
+        purpose="Veto any intent that breaches account, portfolio, market, strategy or trade limits.",
+        modules=("app.orchestration.risk_guardian", "app.orchestration.risk_metrics"),
+        dependencies=(),
+        verification_scope=(
+            "Kill switch produces EMERGENCY_STOP; a drawdown beyond the limit produces BLOCK; "
+            "a clean context is approved with a size no larger than the limit."
+        ),
+        known_weaknesses=("Limits are process defaults; there is no per-account override table.",),
+        probe_names=(
+            "risk.kill_switch_stops",
+            "risk.drawdown_blocks",
+            "risk.clean_context_approves",
+        ),
+    ),
+    Team(
+        team_id="research.quant",
+        department="Quantitative Research",
+        level="L2",
+        supervisor="quant_supervisor",
+        purpose="Validate strategies in and out of sample before anything is proposed.",
+        modules=("app/research/backtest.py", "app/research/strategies.py", "app/research/series.py"),
+        agents=("quant_expert",),
+        dependencies=("data.intelligence",),
+        verification_scope=(
+            "A random-walk series is rejected out of sample, and the annualisation factor is "
+            "carried on the proof report."
+        ),
+        known_weaknesses=(
+            "No correction for the number of variants tested: deflated Sharpe and PBO are not implemented.",
+            "The validation plan is fixed to one symbol per call; no batch study exists.",
+        ),
+        probe_names=("research.random_walk_rejected", "research.bars_per_year_recorded"),
+    ),
+    Team(
+        team_id="data.intelligence",
+        department="Market Data Intelligence",
+        level="L2",
+        supervisor=None,
+        purpose="Decide which datasets may be used for what, and refuse the ones that may not.",
+        modules=(
+            "app/data/sources.py",
+            "app/data/parquet_source.py",
+            "app/data/datasets.py",
+            "app/research/datafeed.py",
+        ),
+        dependencies=(),
+        verification_scope=(
+            "A source licensed for research only is refused for a decision, and an unknown id "
+            "is refused with a reason."
+        ),
+        known_weaknesses=(
+            "One licensed FX file has been carried through the protocol; the remaining "
+            "registered sources are readable but unmeasured.",
+        ),
+        probe_names=("data.licence_gate_refuses", "data.unknown_source_refused"),
+    ),
+    Team(
+        team_id="bot.operations",
+        department="Bot Engineering and Operations",
+        level="L2",
+        supervisor=None,
+        purpose="Supervise bot configuration, execution policy and reconciliation.",
+        modules=("app/super_agent/bots.py", "app/execution", "app/orchestration/mother_brain.py"),
+        agents=("execution_supervisor",),
+        dependencies=("risk.guardian", "trading.intelligence"),
+        verification_scope=(
+            "Execution policy refuses live routing while live is disabled and refuses a disabled gateway."
+        ),
+        known_weaknesses=(
+            "No bot has produced a broker-confirmed demo fill in this environment, so "
+            "reconciliation has never run against real confirmations.",
+        ),
+        probe_names=("execution.live_disabled", "execution.gateway_disabled"),
+    ),
+    Team(
+        team_id="agent.intelligence",
+        department="Agent Intelligence",
+        level="L2",
+        supervisor=None,
+        purpose="Run agent tasks under per-agent policy, budget and audit.",
+        modules=("app/orchestration/agent_policy.py", "app/orchestration/agent_runtime.py"),
+        agents=("buddy", "market_expert", "quant_expert", "risk_analyst", "execution_supervisor"),
+        dependencies=("risk.guardian",),
+        verification_scope=(
+            "The assistant cannot propose, an expert cannot be created without a supervisor, "
+            "and a tool outside the grant is refused with a code."
+        ),
+        known_weaknesses=(
+            "Supervisors run fixed plans; nothing turns a free-form goal into a task tree.",
+            "There are no L1 executives above the L2 supervisors, so Mother Brain reaches the "
+            "supervisors directly.",
+            "No LLM is involved: an agent's reasoning is the deterministic code behind its tool.",
+        ),
+        probe_names=(
+            "agents.assistant_cannot_propose",
+            "agents.expert_needs_supervisor",
+            "agents.tool_not_granted",
+            "supervision.refuses_foreign_agent",
+            "supervision.authorises_own_chain",
+        ),
+    ),
+    Team(
+        team_id="quality.assurance",
+        department="Quality Assurance and Verification",
+        level="L2",
+        supervisor=None,
+        purpose="Test the platform and refuse to release on a failing check.",
+        modules=("backend/tests", "frontend/src", ".github/workflows/ci.yml"),
+        dependencies=(),
+        verification_scope=(
+            "A backend test suite and a CI workflow with a test job exist and the workflow "
+            "is wired to run them."
+        ),
+        known_weaknesses=(
+            "There is no browser-level test of the dashboard; frontend coverage is component level only.",
+        ),
+        probe_names=("qa.backend_tests_exist", "qa.ci_runs_tests"),
+    ),
+    Team(
+        team_id="cyber.defence",
+        department="Cyber Defence",
+        level="L2",
+        supervisor=None,
+        purpose="Keep permissions, secrets and dependencies from becoming an incident.",
+        modules=("app/security", "app/api/auth_mfa.py"),
+        dependencies=("agent.intelligence",),
+        verification_scope=(
+            "A viewer role lacks research.operate, and a refusal is recorded with a code "
+            "rather than silently allowed."
+        ),
+        known_weaknesses=(
+            "There is no scheduled vulnerability scan; bandit, pip-audit and the secret scan run only in CI.",
+            "No runtime detection of prompt injection or tool-output tampering, because no LLM is wired in.",
+        ),
+        probe_names=("security.viewer_cannot_operate", "security.refusal_has_code"),
+    ),
+    Team(
+        team_id="infrastructure.reliability",
+        department="Infrastructure and Reliability",
+        level="L2",
+        supervisor=None,
+        purpose="Run background work, scheduling and health checks without losing tasks.",
+        modules=("app/workers/runtime.py", "app/workers/handlers.py", "app/research/scheduler.py"),
+        dependencies=("data.intelligence",),
+        verification_scope=(
+            "The worker registry exposes handlers and the research scheduler declares jobs "
+            "for every Deriv symbol it serves."
+        ),
+        known_weaknesses=(
+            "There is no automatic restart of a failed handler; recovery is a retry of the "
+            "same job by the scheduler.",
+        ),
+        probe_names=("ops.handlers_registered", "ops.scheduler_has_jobs"),
+    ),
+    Team(
+        team_id="ux.buddy",
+        department="User Experience and Buddy",
+        level="L2",
+        supervisor=None,
+        purpose="Answer the owner, route the request to the right capability and state limits.",
+        modules=("app/super_agent/buddy.py", "app/super_agent/catalog.py"),
+        agents=("buddy",),
+        dependencies=("agent.intelligence",),
+        verification_scope=(
+            "A market question and a general question are classified differently, and every "
+            "route states its limitations."
+        ),
+        known_weaknesses=(
+            "Buddy is rule-based: it classifies and routes but does not call a language model, "
+            "so it cannot answer a question outside the rules it knows.",
+            "No Kiswahili-specific intent handling beyond the shared keyword patterns.",
+        ),
+        probe_names=("buddy.routes_differ", "buddy.states_limits"),
+    ),
+    Team(
+        team_id="monitoring.reporting",
+        department="Monitoring, Inspection and Reporting",
+        level="L2",
+        supervisor=None,
+        purpose="Record what happened and report it without inventing activity.",
+        modules=("app/security/audit.py", "app/observability/latency.py", "app/api/system.py"),
+        dependencies=(),
+        verification_scope=(
+            "Audit records are written for an agent decision, and the health route is mounted."
+        ),
+        known_weaknesses=("There is no scheduled report delivery; reports are produced on request.",),
+        probe_names=("monitoring.health_route", "monitoring.audit_written"),
+    ),
+)
+
+#: Departments named in the directive with no implementation in this repository.
+ABSENT_DEPARTMENTS: dict[str, str] = {
+    "Learning and Evolution": (
+        "No learning loop exists. Research validates strategies but nothing collects demo "
+        "outcomes, scores them or proposes a change."
+    ),
+    "Engineering and System Development": (
+        "Engineering happens in the repository and CI, not as a runtime team with a supervisor and workers."
+    ),
+    "LLM Router": (
+        "No LLM provider is configured anywhere in the codebase. Buddy is deterministic, so "
+        "there is nothing to route between."
+    ),
+    "Self-improvement and self-healing": (
+        "No component inspects failures and proposes or applies a change. Recovery is a "
+        "scheduler retry, which is the only automatic action."
+    ),
+}

@@ -1,0 +1,130 @@
+"""The HMACA endpoints: a registry anyone may read, delegation only for an operator."""
+
+import unittest
+
+import support  # noqa: F401  (must be imported before app modules)
+from fastapi.testclient import TestClient
+
+from app.database import SessionLocal
+from app.main import app
+from app.models import AgentTaskRun, Role, User, UserRole
+from app.security import assign_role
+
+PASSWORD = "password1234"
+
+
+def auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+class HmacaApiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        support.fresh_database()
+        cls.client = TestClient(app)
+
+    def tearDown(self) -> None:
+        support.fresh_database()
+
+    def register(self, email: str, role: str | None = None) -> str:
+        """Register, then keep only ``role``. Every new account starts as a trader."""
+
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+        self.assertEqual(response.status_code, 201, response.text)
+        token = str(response.json()["access_token"])
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == email).one()
+            if role is None:
+                return token
+            for granted in db.query(UserRole).filter(UserRole.user_id == user.id).all():
+                db.delete(granted)
+            db.flush()
+            assign_role(db, user.id, role)
+            db.commit()
+            names = {
+                row.name
+                for row in db.query(Role)
+                .join(UserRole, UserRole.role_id == Role.id)
+                .filter(UserRole.user_id == user.id)
+            }
+            self.assertEqual(names, {role})
+        return token
+
+    def test_the_registry_requires_authentication(self) -> None:
+        self.assertEqual(self.client.get("/api/hmaca/teams").status_code, 401)
+
+    def test_the_registry_lists_teams_with_their_evidence(self) -> None:
+        token = self.register("hmaca-read@example.com", "viewer")
+        response = self.client.get("/api/hmaca/teams", headers=auth(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertGreaterEqual(len(body["teams"]), 10)
+        self.assertEqual(sum(body["counts"].values()), len(body["teams"]))
+        for team in body["teams"]:
+            self.assertIn(
+                team["status"],
+                {
+                    "PLANNED",
+                    "REGISTERED",
+                    "IMPLEMENTED",
+                    "ACTIVE",
+                    "TESTED",
+                    "VERIFIED",
+                    "DEGRADED",
+                    "BLOCKED",
+                    "DISABLED",
+                    "UNAVAILABLE",
+                },
+            )
+            self.assertTrue(team["probes"], team["team_id"])
+        self.assertIn("only the declared scope", body["note"])
+
+    def test_one_team_can_be_read_and_an_unknown_one_is_404(self) -> None:
+        token = self.register("hmaca-one@example.com", "viewer")
+        found = self.client.get("/api/hmaca/teams/risk.guardian", headers=auth(token))
+        self.assertEqual(found.status_code, 200, found.text)
+        self.assertEqual(found.json()["team_id"], "risk.guardian")
+
+        missing = self.client.get("/api/hmaca/teams/nope", headers=auth(token))
+        self.assertEqual(missing.status_code, 404)
+        self.assertIn("unknown team", missing.json()["detail"])
+
+    def test_a_viewer_cannot_delegate(self) -> None:
+        token = self.register("hmaca-viewer@example.com", "viewer")
+        response = self.client.post(
+            "/api/hmaca/delegate",
+            json={"plan": "market_review", "symbol": "R_100"},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(AgentTaskRun).count(), 0)
+
+    def test_a_trader_can_delegate_a_fixed_plan(self) -> None:
+        token = self.register("hmaca-ops@example.com", "trader")
+        response = self.client.post(
+            "/api/hmaca/delegate",
+            json={"plan": "market_review", "symbol": "R_100"},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["supervisor"], "market_supervisor")
+        self.assertEqual(len(body["tasks"]), 1)
+        self.assertEqual(body["refusals"], [])
+        self.assertFalse(body["executed"])
+        with SessionLocal() as db:
+            self.assertEqual(db.query(AgentTaskRun).count(), 1)
+
+    def test_a_plan_name_outside_the_list_is_rejected(self) -> None:
+        token = self.register("hmaca-bad@example.com", "trader")
+        response = self.client.post(
+            "/api/hmaca/delegate",
+            json={"plan": "sell_everything", "symbol": "R_100"},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+
+
+if __name__ == "__main__":
+    unittest.main()

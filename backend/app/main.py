@@ -21,6 +21,7 @@ from app.api.auth_mfa import router as auth_mfa_router
 from app.api.capital import router as capital_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
+from app.api.hmaca import router as hmaca_router
 from app.api.intelligence import router as intelligence_router
 from app.api.news import router as news_router
 from app.api.provenance import router as provenance_router
@@ -129,6 +130,7 @@ async def measure_request(request: Request, call_next: Callable[[Request], Await
 
 
 app.include_router(system_router)
+app.include_router(hmaca_router)
 app.include_router(quantum_router)
 app.include_router(research_router)
 app.include_router(validation_router)
