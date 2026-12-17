@@ -185,8 +185,8 @@ def measure(
     expectancy = realized / len(closed) if closed else None
     win_rate = wins / len(closed) if closed else None
     consistency = None
-    if expectancy is not None and backtest_expectancy not in (None, 0.0):
-        consistency = expectancy / float(backtest_expectancy)
+    if expectancy is not None and backtest_expectancy is not None and backtest_expectancy != 0.0:
+        consistency = expectancy / backtest_expectancy
 
     reasons: list[str] = []
     if not closed:
