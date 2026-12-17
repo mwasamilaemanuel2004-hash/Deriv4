@@ -73,6 +73,14 @@ ingested like any other source. A generated series would be a simulation of our
 own assumptions, not a test of the instrument, and must never be labelled a
 backtest.
 
+## Where this is visible in the product
+
+`GET /api/research/data-sources` returns this table as data: `divisions` maps each
+division to the ids that may back a decision, and `sources` carries the licence,
+status and coverage of every entry. The UI can therefore show "no decision-grade
+data" for indices, commodities, metals and the synthetics from the same source of
+truth the ingestion path enforces.
+
 ## What a strategy may claim, per division
 
 | Division | May claim |

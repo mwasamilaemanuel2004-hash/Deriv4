@@ -72,6 +72,17 @@ and no genuine instrument-specific history has been captured. They must be
 backtested on ticks captured through the existing WebSocket adapter, or not at
 all. This is the reason the `deriv` division has no decision-grade source.
 
+## Reading the registry over the API
+
+`GET /api/research/data-sources` (permission `research.read`) returns every entry
+plus, for each division, the ids that may back a decision. A division with an
+empty list has no decision-grade history — that is how the `deriv` synthetics and
+the restricted-only divisions appear. `GET /api/research/data-sources/{id}`
+returns one entry or `404` with the reason.
+
+The response carries no connection state. A source listed here is a licence and a
+file layout, not a live feed, and the note in the payload says so.
+
 ## Re-verifying a source
 
 ```python
