@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.agent_team import estimate_win_probability, review_trade
 from app.api.admin import router as admin_router
 from app.api.agents_policy import router as agents_policy_router
+from app.api.agents_runtime import router as agents_runtime_router
 from app.api.alerts import router as alerts_router
 from app.api.appearance import router as appearance_router
 from app.api.auth_mfa import router as auth_mfa_router
@@ -141,6 +142,7 @@ app.include_router(news_router)
 app.include_router(alerts_router)
 app.include_router(appearance_router)
 app.include_router(agents_policy_router)
+app.include_router(agents_runtime_router)
 app.include_router(admin_router)
 app.include_router(auth_mfa_router)
 app.include_router(capital_router)

@@ -49,6 +49,7 @@ LEGACY_TABLES = {"users", "trading_accounts", "trades", "agent_runs", "agent_set
 SUPER_AGENT_TABLES = {"super_agent_entitlements", "super_agent_objectives"}
 EVENT_TABLES = {"market_events", "alert_deliveries"}
 MFA_TABLES = {"mfa_recovery_codes"}
+AGENT_RUNTIME_TABLES = {"agent_task_runs"}
 
 
 class MigrationTests(unittest.TestCase):
@@ -98,6 +99,7 @@ class MigrationTests(unittest.TestCase):
             | SUPER_AGENT_TABLES
             | EVENT_TABLES
             | MFA_TABLES
+            | AGENT_RUNTIME_TABLES
         ):
             self.assertIn(table, migrated)
 
@@ -112,6 +114,13 @@ class MigrationTests(unittest.TestCase):
         columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
         self.assertIn("last_used_step", columns)
         self.assertIn("locked_until", columns)
+
+    def test_agent_task_runs_are_reversible(self) -> None:
+        support.alembic("downgrade", "0016")
+        self.assertNotIn("agent_task_runs", support.database_tables())
+
+        support.alembic("upgrade", "head")
+        self.assertIn("agent_task_runs", support.database_tables())
 
     def test_market_events_are_reversible(self) -> None:
         support.alembic("downgrade", "0010")

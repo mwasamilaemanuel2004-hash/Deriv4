@@ -1215,3 +1215,30 @@ class AppearancePreference(Base):
     reduced_motion: Mapped[bool] = mapped_column(Boolean, default=False)
     colors: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class AgentTaskRun(Base):
+    """One bounded agent task, with every step outcome that happened.
+
+    A task is a record of proposals and verdicts, not of trades: nothing here can
+    carry an execution. The row is written before the first step runs, so a crash
+    mid-task still leaves evidence that the task started.
+    """
+
+    __tablename__ = "agent_task_runs"
+    __table_args__ = (Index("ix_agent_task_runs_agent_started", "agent_id", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    agent_id: Mapped[str] = mapped_column(String(64), index=True)
+    objective: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    step_count: Mapped[int] = mapped_column(Integer, default=0)
+    steps: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
