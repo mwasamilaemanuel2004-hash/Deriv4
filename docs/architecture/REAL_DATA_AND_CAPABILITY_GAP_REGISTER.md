@@ -28,7 +28,7 @@ Coverage (`app/backtesting/coverage.py`, `GET /api/backtesting/coverage`):
 
 | Division | Data status | Recorded backtests |
 |---|---|---|
-| forex | decision-grade source present | **0** |
+| forex | **TESTED** (EURUSD, GBPUSD, USDJPY D1) | **12** |
 | stocks | decision-grade source present | **0** |
 | crypto | decision-grade source present | **0** |
 | metals | DATA_REQUIRED | 0 |
@@ -36,11 +36,19 @@ Coverage (`app/backtesting/coverage.py`, `GET /api/backtesting/coverage`):
 | commodities | DATA_REQUIRED | 0 |
 | deriv | DATA_REQUIRED | 0 |
 
-Totals: `TESTED 0`, `DATA_AVAILABLE_UNTESTED 3`, `DATA_REQUIRED 4`.
+Totals: `TESTED 1`, `DATA_AVAILABLE_UNTESTED 2`, `DATA_REQUIRED 4`.
 
-So the honest state of Stage 2 is: **the acquisition and licence layer exists and
-is tested; the ingestion of forex, metals, S&P 500 and Nasdaq history has not been
-performed in this deployment, and metals and indices have no decision-grade
+Forex is `TESTED` because three pairs were ingested from `hf_yllvar_fx` and twelve
+cells were evaluated and stored; see
+[REAL_DATA_CAMPAIGN_EVIDENCE.md](REAL_DATA_CAMPAIGN_EVIDENCE.md) for the dataset
+hashes, record IDs and reproduction results. That document also states what the
+campaign does not prove: 11 of the 12 strategies underperformed buy-and-hold, and
+nothing is approved.
+
+So the honest state is: **the acquisition and licence layer exists and is tested,
+and forex has now been carried end to end through ingestion, validation, campaign
+and reproduction. Stocks and crypto have a decision-grade source registered but no
+ingested dataset, and metals, indices, commodities and Deriv have no decision-grade
 source at all.** The directive's instruction not to treat a research licence as a
 decision licence is already implemented: `usable_sources(division, DECISION)`
 returns nothing for metals and indices, and the coverage matrix says
@@ -48,8 +56,10 @@ DATA_REQUIRED rather than borrowing another market's series.
 
 Remaining work, in order:
 
-1. Ingest the `hf_yllvar_fx` pairs and record a backtest, which moves forex from
-   `DATA_AVAILABLE_UNTESTED` to `TESTED` for those instruments.
+1. ~~Ingest the `hf_yllvar_fx` pairs and record a backtest.~~ Done for three pairs
+   at D1. Still open: the remaining 27 pairs, and the H4/M1 files, which need a
+   time-series store because the relational store refuses a version above 5,000
+   bars.
 2. Find a metals dataset whose licence permits decision use. The gold and silver
    question is a licence question before it is an engineering one.
 3. Find an S&P 500 / Nasdaq source with a decision-use licence, or accept that

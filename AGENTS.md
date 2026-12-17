@@ -148,12 +148,36 @@ cd backend
 cd frontend
 npm run lint && npm run build && npm test
 
+# real data: ingest a licence-checked parquet, then run the campaign over it
+cd backend
+PYTHONPATH=. ../.venv/bin/python scripts/ingest_parquet.py /tmp/fx/EURUSD_D1.parquet \
+  --source hf_yllvar_fx --symbol EURUSD --division forex --timeframe D1 \
+  --interval 86400 --holidays --tail-bars 5000
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --plan-only
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --seed 0
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --reproduce 1
+
 # worker (one pass, validation jobs only)
 cd backend && ../.venv/bin/python scripts/worker.py --once --seed-validation
 
 # stack
 docker compose build && docker compose up -d
 ```
+
+## Real data
+
+- Forex is `TESTED`: EURUSD, GBPUSD and USDJPY at D1 came from `hf_yllvar_fx`
+  (CC-BY-4.0) and produced 12 stored backtest records. Evidence, hashes and
+  reproduction results are in `docs/architecture/REAL_DATA_CAMPAIGN_EVIDENCE.md`.
+- The relational research store refuses a dataset version above 5,000 bars
+  (`MAX_STORED_BARS`). Longer history needs a time-series store; do not raise the
+  cap to make a file fit.
+- `scripts/ingest_parquet.py --tail-bars N` writes a derived file and records the
+  derivation in the version's lineage. The raw file is never modified, and no
+  candle is ever filled to close a gap.
+- Weltrade: no public trading API is documented. The only supported route is an
+  MT5 terminal on a Windows-capable host with an authorised account; see
+  `docs/integrations/WELTRADE_API_INVESTIGATION.md`.
 
 ## Conventions and invariants
 

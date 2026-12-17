@@ -256,5 +256,53 @@ class RealDataShapeTests(unittest.TestCase):
         self.assertEqual(proof.sample_size, 600)
 
 
+class IngestionPayloadTests(unittest.TestCase):
+    """A datetime provider stamp must survive the JSON payload column.
+
+    The HF forex files carry timezone-aware datetimes in their time column, so the
+    first real ingestion hit ``Object of type datetime is not JSON serializable``.
+    The value is kept for audit as ISO-8601 rather than dropped.
+    """
+
+    def setUp(self) -> None:
+        from app.data import datasets
+
+        self.datasets = datasets
+
+    def test_a_datetime_provider_stamp_is_serialised_not_dropped(self) -> None:
+        stamp = datetime(2024, 1, 1, tzinfo=UTC)
+        self.assertEqual(self.datasets._jsonable(stamp), "2024-01-01T00:00:00+00:00")
+        self.assertEqual(self.datasets._jsonable(date(2024, 1, 1)), "2024-01-01")
+
+    def test_a_numeric_stamp_is_untouched(self) -> None:
+        self.assertEqual(self.datasets._jsonable(1_700_000_000.0), 1_700_000_000.0)
+
+    def test_the_payload_holds_iso_strings_for_datetime_stamps(self) -> None:
+        from app.research.series import Candle, CandleSeries
+
+        candles = tuple(
+            Candle(
+                start=1_700_000_000.0 + index * 86_400,
+                open=1.1,
+                high=1.2,
+                low=1.0,
+                close=1.15,
+                volume=10.0,
+                provider_timestamp=datetime(2024, 1, 1, tzinfo=UTC) + timedelta(days=index),
+            )
+            for index in range(40)
+        )
+        series = CandleSeries(
+            symbol="EURUSD",
+            division="forex",
+            source="hf_yllvar_fx",
+            timeframe="D1",
+            interval_seconds=86_400.0,
+            candles=candles,
+        )
+        payload = self.datasets._payload(series.as_price_series(), series)
+        self.assertEqual(payload["provider_timestamps"][0], "2024-01-01T00:00:00+00:00")
+
+
 if __name__ == "__main__":
     unittest.main()

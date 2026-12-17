@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
 from typing import cast
 
@@ -202,6 +202,20 @@ def _check_candles_match(series: PriceSeries, candles: CandleSeries) -> None:
             raise DatasetRejected(f"candle {index} closes at {candle.close}, series has {price}")
 
 
+def _jsonable(value: object) -> object:
+    """A provider timestamp may be a datetime; the payload column is JSON.
+
+    The value is kept for audit rather than dropped, so it is rendered as ISO-8601
+    instead of being lost to a serialisation error.
+    """
+
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
 def _payload(series: PriceSeries, candles: CandleSeries | None) -> dict[str, object]:
     payload: dict[str, object] = {
         "symbol": series.symbol,
@@ -216,7 +230,7 @@ def _payload(series: PriceSeries, candles: CandleSeries | None) -> dict[str, obj
                 "timeframe": candles.timeframe,
                 "interval_seconds": candles.interval_seconds,
                 "candles": [candle.as_row() for candle in candles.candles],
-                "provider_timestamps": [candle.provider_timestamp for candle in candles.candles],
+                "provider_timestamps": [_jsonable(candle.provider_timestamp) for candle in candles.candles],
             }
         )
     return payload
