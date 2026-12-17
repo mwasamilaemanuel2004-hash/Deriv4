@@ -39,6 +39,7 @@ from app.migrations import run_migrations
 from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
 from app.observability.latency import RECORDER, Stage
 from app.schemas import (
+    AccessOut,
     AccountConnect,
     AccountOut,
     AgentReport,
@@ -71,6 +72,8 @@ from app.security import (
     hash_password,
     mfa,
     record_audit,
+    user_permissions,
+    user_role_names,
     verify_password,
 )
 from app.security.redaction import redact
@@ -280,6 +283,16 @@ def login(body: Credentials, request: Request, db: DbSession) -> LoginOut:
 @app.get("/api/auth/me", response_model=UserOut)
 def me(user: CurrentUser) -> User:
     return user
+
+
+@app.get("/api/auth/access", response_model=AccessOut)
+def access(user: CurrentUser, db: DbSession) -> AccessOut:
+    """What this account may do. The interface hides a workspace it cannot use."""
+
+    return AccessOut(
+        roles=sorted(user_role_names(db, user.id)),
+        permissions=sorted(user_permissions(db, user.id)),
+    )
 
 
 @app.post("/api/account", response_model=AccountOut)

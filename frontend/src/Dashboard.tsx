@@ -14,6 +14,8 @@ import { ExecutionPanel } from "./ExecutionPanel";
 import { SuperAgentPanel } from "./SuperAgentPanel";
 import { SystemPanel } from "./SystemPanel";
 import { AppearancePanel } from "./AppearancePanel";
+import { AdminPanel } from "./AdminPanel";
+import { SecurityPanel } from "./SecurityPanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
 
@@ -284,6 +286,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
         <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
+        <a className="nav-item" href="#security"><Activity size={17} /> Security</a>
         <a className="nav-item" href="#appearance"><Activity size={17} /> Appearance</a>
         <div className="sidebar-bottom">
           <div className="sidebar-safety"><ShieldCheckIcon /><span>Account tokens are encrypted at rest.</span></div>
@@ -420,6 +423,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ExecutionPanel />
         <CapitalPanel />
         <SystemPanel />
+        <div id="security"><SecurityPanel /></div>
+        <AdminWorkspace />
         <div id="appearance"><AppearancePanel /></div>
         <footer className="page-footer"><span>DERIV4 · BUILD WITH RISK AWARENESS</span><span>Trading carries risk. Past performance does not predict future results.</span></footer>
       </main>
@@ -429,4 +434,26 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
 
 function ShieldCheckIcon() {
   return <Shield size={15} />;
+}
+
+/**
+ * Administration is rendered only for an account that holds ``admin.users``.
+ * The server enforces the permission; this only keeps the workspace out of the
+ * way of everyone else.
+ */
+function AdminWorkspace() {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    api<{ permissions: string[] }>("/auth/access")
+      .then((access) => setAllowed(access.permissions.includes("admin.users")))
+      .catch(() => setAllowed(false));
+  }, []);
+
+  if (!allowed) return null;
+  return (
+    <div id="admin">
+      <AdminPanel />
+    </div>
+  );
 }

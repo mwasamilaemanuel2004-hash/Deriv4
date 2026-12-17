@@ -25,6 +25,11 @@ class TokenOut(BaseModel):
     user: UserOut
 
 
+class AccessOut(BaseModel):
+    roles: list[str]
+    permissions: list[str]
+
+
 class LoginOut(BaseModel):
     """A sign-in either completes, or stops at a second factor.
 
