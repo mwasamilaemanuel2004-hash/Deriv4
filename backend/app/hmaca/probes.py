@@ -821,6 +821,49 @@ def capabilities_refuse_live_scope() -> ProbeResult:
         )
 
 
+def platforms_weltrade_asserts_nothing() -> ProbeResult:
+    from app.platforms import weltrade
+
+    found = weltrade.discovery()
+    problems: list[str] = []
+    if found.symbols_known or found.specs_asserted:
+        problems.append("Weltrade claims symbols or specifications with no connection")
+    for category in found.categories:
+        if category.specs_asserted:
+            problems.append(f"{category.category_id} asserts specifications")
+        if category.state.value != "CONFIGURATION_REQUIRED":
+            problems.append(f"{category.category_id} is {category.state.value}")
+    if len(found.syntx_families) != 7:
+        problems.append(f"{len(found.syntx_families)} SyntX families, expected 7")
+    if weltrade.deriv_synthetic_strategy_reuse_allowed():
+        problems.append("Deriv synthetic strategies are allowed to be reused on SyntX")
+    return _result(
+        "bot.operations",
+        "Weltrade is selectable and asserts no symbol or contract value without a connection, "
+        "and SyntX is never treated as Deriv synthetic indices",
+        not problems,
+        "; ".join(problems) if problems else "zero symbols, zero specifications, 7 families",
+    )
+
+
+def platforms_crypto_semantics_hold() -> ProbeResult:
+    from app.platforms import crypto
+
+    problems = list(crypto.problems())
+    if not crypto.spot_volume_is_not_futures_volume():
+        problems.append("an instrument does not say what its volume means")
+    for spec in crypto.CRYPTO_INSTRUMENTS:
+        if spec.kind.value == "perpetual" and spec.funding_interval_hours is None:
+            problems.append(f"{spec.venue}:{spec.symbol} is a perpetual with no funding")
+    return _result(
+        "data.intelligence",
+        "every crypto instrument states its kind, quote currency, volume semantics and data "
+        "state, and no instrument contradicts its own kind",
+        not problems,
+        "; ".join(problems) if problems else f"{len(crypto.CRYPTO_INSTRUMENTS)} instruments checked",
+    )
+
+
 PROBES = {
     "brain.veto_blocks_trade": brain_veto_blocks_trade,
     "brain.execution_needs_trade": brain_execution_needs_trade,
@@ -863,4 +906,6 @@ PROBES = {
     "ops.recovery_allowlist_is_closed": ops_recovery_allowlist_is_closed,
     "capabilities.need_an_approval": capabilities_need_an_approval_to_be_active,
     "capabilities.refuse_live_scope": capabilities_refuse_live_scope,
+    "platforms.weltrade_asserts_nothing": platforms_weltrade_asserts_nothing,
+    "platforms.crypto_semantics_hold": platforms_crypto_semantics_hold,
 }

@@ -58,6 +58,22 @@ Remaining work, in order:
    separate cost models — the division contract already has the fields
    (`app/markets/contracts.py`), but no dataset fills them yet.
 
+## Crypto instruments and the Weltrade platform
+
+`docs/architecture/CRYPTO_INSTRUMENTS.md` and `docs/integrations/WELTRADE.md`.
+
+| Item | State |
+|---|---|
+| Crypto instrument taxonomy (spot / perpetual / dated future / option) | IMPLEMENTED, 10 instruments |
+| Crypto spot data | decision-grade source registered, 0 evaluations |
+| Crypto derivatives data (funding, OI, liquidations, options chain) | DATA_REQUIRED |
+| Crypto contract specifications (fees, contract size, maintenance margin) | UNVERIFIED — no exchange account |
+| Weltrade platform selection | selectable, CONFIGURATION_REQUIRED |
+| Weltrade account types and SyntX families | declared |
+| Weltrade symbols and contract specifications | UNVERIFIED — no terminal, no account |
+| Weltrade data and backtesting | not possible |
+| Execution on any platform | disabled (`execution_permitted=false` everywhere) |
+
 ## Stage 3 — universal market backtesting
 
 **IMPLEMENTED, UNUSED.** The engine, the acceptance ladder, walk-forward,

@@ -26,6 +26,7 @@ from app.api.governance import router as governance_router
 from app.api.hmaca import router as hmaca_router
 from app.api.intelligence import router as intelligence_router
 from app.api.news import router as news_router
+from app.api.platforms import router as platforms_router
 from app.api.provenance import router as provenance_router
 from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
@@ -153,6 +154,7 @@ app.include_router(admin_router)
 app.include_router(auth_mfa_router)
 app.include_router(capital_router)
 app.include_router(schedule_router)
+app.include_router(platforms_router)
 app.include_router(provenance_router)
 
 DbSession = Annotated[Session, Depends(get_db)]

@@ -49,6 +49,15 @@ modes).
   `assess` writes nothing, `apply` runs only the three allowlisted queue repairs
   and audits each one; `FORBIDDEN` names the money-moving actions it refuses).
   `backend/scripts/worker.py` is the CLI.
+- `backend/app/platforms/` — platform selection and instrument identity:
+  `contracts.py` (`InstrumentKind`, `InstrumentSpec` whose unset fields are
+  unknown rather than typical, `validate_spec` semantics), `crypto.py` (spot,
+  perpetual, dated future and option as four instruments, derivatives
+  DATA_REQUIRED), `weltrade.py` (selectable, zero symbols asserted, SyntX kept
+  distinct from Deriv synthetics) and `selection.py` (platform state read from
+  the integration registry; eligibility from datasets and backtest records;
+  `execution_permitted` always False). Exposed at `/api/platforms`. See
+  `docs/integrations/WELTRADE.md` and `docs/architecture/CRYPTO_INSTRUMENTS.md`.
 - `backend/app/capabilities/` — the skill registry and its activation gate:
   `contracts.py` (the fourteen operational states, scopes, the `Skill` contract),
   `registry.py` (fourteen skills, each naming a module and a test) and

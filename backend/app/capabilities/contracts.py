@@ -37,6 +37,13 @@ class OperationalState(StrEnum):
     BLOCKED = "BLOCKED"
     UNAVAILABLE = "UNAVAILABLE"
     REJECTED = "REJECTED"
+    #: Added for platforms and instruments: a platform with no verified
+    #: connection, an instrument with no asserted contract specification.
+    CONFIGURATION_REQUIRED = "CONFIGURATION_REQUIRED"
+    DATA_VALIDATED = "DATA_VALIDATED"
+    DISCONNECTED = "DISCONNECTED"
+    CONNECTED = "CONNECTED"
+    UNVERIFIED = "UNVERIFIED"
 
 
 class Scope(StrEnum):

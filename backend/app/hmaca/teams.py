@@ -127,22 +127,40 @@ TEAMS: tuple[Team, ...] = (
         level="L2",
         supervisor=None,
         purpose="Supervise bot configuration, execution policy and reconciliation.",
-        modules=("app/super_agent/bots.py", "app/execution", "app/orchestration/mother_brain.py"),
+        modules=(
+            "app/super_agent/bots.py",
+            "app/execution",
+            "app/orchestration/mother_brain.py",
+            "app/platforms/selection.py",
+            "app/platforms/weltrade.py",
+            "app/platforms/crypto.py",
+        ),
         agents=("execution_supervisor",),
         dependencies=("risk.guardian", "trading.intelligence"),
         input_contracts=("a bot configuration and an intent that passed Hard Risk",),
         output_contracts=("an execution decision, and a reconciliation record once a fill exists",),
         job_kinds=(),
-        test_modules=("tests/test_execution_gateway.py", "tests/test_execution_modes.py"),
+        test_modules=(
+            "tests/test_execution_gateway.py",
+            "tests/test_execution_modes.py",
+            "tests/test_platforms.py",
+        ),
         improvement_history=UNRECORDED,
         verification_scope=(
-            "Execution policy refuses live routing while live is disabled and refuses a disabled gateway."
+            "Execution policy refuses live routing while live is disabled and refuses a disabled "
+            "gateway; Weltrade is selectable while asserting no symbol or contract value, and "
+            "every crypto instrument states its kind, volume semantics and data state."
         ),
         known_weaknesses=(
             "No bot has produced a broker-confirmed demo fill in this environment, so "
             "reconciliation has never run against real confirmations.",
         ),
-        probe_names=("execution.live_disabled", "execution.gateway_disabled"),
+        probe_names=(
+            "execution.live_disabled",
+            "execution.gateway_disabled",
+            "platforms.weltrade_asserts_nothing",
+            "platforms.crypto_semantics_hold",
+        ),
     ),
     Team(
         team_id="agent.intelligence",
