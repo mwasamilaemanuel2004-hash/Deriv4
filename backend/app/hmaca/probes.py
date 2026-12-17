@@ -662,9 +662,7 @@ def backtesting_provenance_catches_change() -> ProbeResult:
     series = _probe_series(tuple(100.0 + index * 0.5 for index in range(40)))
     stamped = provenance.stamp(series).as_dict()
     same = provenance.verify(stamped, series)
-    changed = provenance.verify(
-        stamped, _probe_series(tuple(100.0 + index * 0.6 for index in range(40)))
-    )
+    changed = provenance.verify(stamped, _probe_series(tuple(100.0 + index * 0.6 for index in range(40))))
     absent = provenance.verify(None, series)
     passed = same.status == "MATCH" and changed.status == "MISMATCH" and absent.status == "UNAVAILABLE"
     return _result(
@@ -715,12 +713,8 @@ def backtesting_demo_evidence_is_measured() -> ProbeResult:
 def backtesting_portfolio_sees_one_bet() -> ProbeResult:
     same = [100.0 + index for index in range(30)]
     other = [100.0 + (index % 3) for index in range(30)]
-    concentrated = portfolio.analyse(
-        portfolio.legs_from_equity({"A": same, "B": list(same)})
-    )
-    diversified = portfolio.analyse(
-        portfolio.legs_from_equity({"A": same, "B": other})
-    )
+    concentrated = portfolio.analyse(portfolio.legs_from_equity({"A": same, "B": list(same)}))
+    diversified = portfolio.analyse(portfolio.legs_from_equity({"A": same, "B": other}))
     passed = concentrated.verdict == "CONCENTRATED" and diversified.verdict == "DIVERSIFIED"
     return _result(
         "backtesting.department",

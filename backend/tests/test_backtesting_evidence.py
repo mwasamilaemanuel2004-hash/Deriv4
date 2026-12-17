@@ -98,7 +98,9 @@ class ProvenanceTests(unittest.TestCase):
 class BenchmarkTests(unittest.TestCase):
     def test_a_flat_series_returns_minus_the_costs(self) -> None:
         flat = series(tuple([100.0] * 60))
-        measured = benchmark.buy_and_hold(flat, costs=CostModel(fee_bps=0.0, spread_bps=1.0, slippage_bps=0.5))
+        measured = benchmark.buy_and_hold(
+            flat, costs=CostModel(fee_bps=0.0, spread_bps=1.0, slippage_bps=0.5)
+        )
         self.assertAlmostEqual(measured.net_return_pct, -0.015, places=6)
         self.assertEqual(measured.max_drawdown_pct, 0.0)
         self.assertEqual(measured.bars, 60)
@@ -154,16 +156,12 @@ class PortfolioTests(unittest.TestCase):
     def test_legs_of_different_length_are_refused(self) -> None:
         with self.assertRaises(portfolio.PortfolioError):
             portfolio.analyse(
-                portfolio.legs_from_equity(
-                    {"A": [100.0, 101.0, 102.0], "B": [100.0, 101.0, 102.0, 103.0]}
-                )
+                portfolio.legs_from_equity({"A": [100.0, 101.0, 102.0], "B": [100.0, 101.0, 102.0, 103.0]})
             )
 
     def test_a_flat_leg_has_no_variance(self) -> None:
         report = portfolio.analyse(
-            portfolio.legs_from_equity(
-                {"A": [100.0, 100.0, 100.0, 100.0], "B": [100.0, 101.0, 102.0, 103.0]}
-            )
+            portfolio.legs_from_equity({"A": [100.0, 100.0, 100.0, 100.0], "B": [100.0, 101.0, 102.0, 103.0]})
         )
         self.assertEqual(report.verdict, "INSUFFICIENT")
         self.assertTrue(any("no pair had variance" in reason for reason in report.reasons))
@@ -450,9 +448,7 @@ class EvidenceApiTests(unittest.TestCase):
                     )
                 )
             db.commit()
-        response = self.client.get(
-            f"/api/backtesting/records/{record_id}/demo-evidence", headers=auth(token)
-        )
+        response = self.client.get(f"/api/backtesting/records/{record_id}/demo-evidence", headers=auth(token))
         self.assertEqual(response.status_code, 200, response.text)
         payload = response.json()
         self.assertEqual(payload["trades"], 11)

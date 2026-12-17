@@ -111,9 +111,7 @@ def _series_for_symbol(
             continue
         if row["latest_version"] is None:
             continue
-        version = datasets.latest_version(
-            session, str(row["division"]), symbol, timeframe
-        )
+        version = datasets.latest_version(session, str(row["division"]), symbol, timeframe)
         if version is None:
             continue
         return str(row["division"]), datasets.version_series(version)
@@ -262,9 +260,7 @@ def demo_evidence(record_id: int, _: ResearchReader, session: DbSession) -> dict
 
 
 @router.post("/portfolio", response_model=dict[str, object])
-def portfolio_analysis(
-    body: PortfolioIn, _: ResearchOperator, session: DbSession
-) -> dict[str, object]:
+def portfolio_analysis(body: PortfolioIn, _: ResearchOperator, session: DbSession) -> dict[str, object]:
     try:
         spec = build_spec(body.strategy_key)
     except StrategyError as exc:

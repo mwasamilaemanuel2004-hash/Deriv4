@@ -719,11 +719,7 @@ class BacktestCampaignHandler:
 
     async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
         raw_divisions = payload.get("divisions")
-        divisions = (
-            [str(value) for value in raw_divisions]
-            if isinstance(raw_divisions, list)
-            else None
-        )
+        divisions = [str(value) for value in raw_divisions] if isinstance(raw_divisions, list) else None
         raw_strategies = payload.get("strategies")
         strategies = None
         if isinstance(raw_strategies, list):
