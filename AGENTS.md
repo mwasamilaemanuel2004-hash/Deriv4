@@ -410,6 +410,36 @@ docker compose build && docker compose up -d
   includes only `src`; `vitest.config.ts` and `eslint.config.js` cover
   `scripts/**` explicitly.
 
+## Historical data: registry, licence gate, parquet reader
+
+- `app/data/sources.py` is the registry of external datasets. Each entry records
+  what the provider published on `verified_at` (file count, last modified,
+  licence), not what a recommendation claimed. `require_usable(id, purpose)`
+  raises `SourceNotPermitted` when the licence forbids the use, and every read
+  path calls it first.
+- Three purposes: `RESEARCH` (study only), `DECISION` (may inform a paper or live
+  order), `REDISTRIBUTION`. A `RESEARCH`-only dataset cannot back a decision, and
+  a model trained on one inherits that restriction.
+- Today only `hf_yllvar_fx`, `hf_twelvedata_fwm` and `hf_crypto_3ltrashpanda` are
+  decision-grade. Syncster, DDZI43, Sepaul, the unlicensed GitHub repos and the
+  Deriv synthetics are not; `docs/data/DATA_LICENSING_PROVENANCE.md` says why.
+- `app/data/parquet_source.py` streams row groups and refuses a naive timestamp,
+  a bar that breaks its own range, a missing column and an all-zero volume column
+  labelled as traded. Volume carries a `VolumeKind`: FX files are `tick_count`,
+  never traded volume.
+- Gap classification needs a calendar: a weekend or a declared holiday explains a
+  gap, a hole inside a session does not. Pass `holidays=fixed_holidays(...)` or
+  `session_gap_seconds` deliberately; the loose "shorter than three days is fine"
+  rule was wrong and was removed.
+- `scripts/validate_real_dataset.py` runs the existing protocol over a real file
+  and prints the quality report plus each strategy's verdict. It needs
+  `DATABASE_URL`, `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` in the environment
+  because importing the engine loads settings.
+- `evaluate()` takes `bars_per_year`. Intraday work must pass it (H4 FX = 1512)
+  or every Sharpe and Sortino is annualised as if the bars were daily.
+- pyarrow is a pinned requirement; it is imported inside the reader so the rest of
+  the app does not pay for it at import time.
+
 ## Authentication, second factor and administration
 
 - `app/security/totp.py` is the RFC 6238 implementation (stdlib only) and is

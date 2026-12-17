@@ -463,3 +463,44 @@ deterministic rather than timed. They prove:
 The second factor is tested the same way: `tests/test_mfa.py` drives the challenge
 route with codes from the real TOTP implementation, and asserts that a replayed code,
 a challenge token used as a session, and a wrong code five times are all refused.
+
+## What the data-source and parquet tests prove
+
+`backend/tests/test_data_sources.py` (14 tests, 20 subtests) and
+`backend/tests/test_parquet_source.py` (16 tests) prove the gate that stops an
+unlicensed dataset reaching a decision, and the reader that refuses the defects a
+real provider file carries.
+
+Registry and licence:
+
+- every entry declares a URL, a licence, a licence URL, a check date and a status;
+- a `LICENSE_RESTRICTED` source raises `SourceNotPermitted` for `DECISION` and its
+  message names the licence, while `RESEARCH` is allowed;
+- the `deriv` synthetics are refused with "no verified history" rather than an
+  empty result;
+- `usable_sources(FOREX, DECISION)` returns only the CC-BY-4.0 set, so a
+  "not for trading" mirror cannot appear in a decision path;
+- `verify_live()` compares recorded provider metadata with a fetched payload and
+  reports a changed file count as a change, tested with an injected fetch so no
+  network is needed.
+
+Parquet reader, with fixtures written by pyarrow:
+
+- a clean file loads and reports its shape, source and first timestamp;
+- duplicate timestamps and out-of-order rows are dropped, counted and fail the
+  gate;
+- a hole inside a session is a defect, a weekend is not, and a declared holiday
+  turns a weekday gap into a closure — the three cases that separate a data hole
+  from a market closure;
+- an all-zero volume column labelled `traded` is downgraded to `unavailable` with
+  an issue, while the same column labelled `tick_count` keeps its label;
+- a naive timestamp is refused unless a timezone is declared;
+- a missing column names what the file does contain;
+- a bar whose high is below its close is refused by the candle invariants;
+- `max_bars` refuses rather than truncates;
+- a licence that forbids the purpose stops the read before any row is parsed.
+
+The end-to-end case loads a 600-bar file through the reader and evaluates it with
+`bars_per_year=6048`, which also proves the annualisation is threaded into the
+in-sample, out-of-sample, walk-forward, stress and sensitivity stages rather than
+only into the headline metrics.

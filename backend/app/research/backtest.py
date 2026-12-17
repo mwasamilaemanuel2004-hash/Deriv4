@@ -217,6 +217,7 @@ class ProofReport:
     sensitivity: dict[str, dict[str, float | int | None]]
     status: ProofStatus
     reasons: tuple[str, ...] = field(default_factory=tuple)
+    bars_per_year: float = 252.0
 
     @property
     def fingerprint(self) -> str:
@@ -252,6 +253,7 @@ class ProofReport:
             "stress": self.stress,
             "sensitivity": self.sensitivity,
             "reasons": list(self.reasons),
+            "bars_per_year": self.bars_per_year,
             "note": (
                 "Status is derived from every check below. A single profitable backtest "
                 "can reach 'tested', never 'validated'. Monte Carlo resamples the "
@@ -268,6 +270,7 @@ def evaluate(
     policy: ValidationPolicy | None = None,
     starting_equity: float = 10_000.0,
     seed: int = 0,
+    bars_per_year: float = 252.0,
 ) -> ProofReport:
     rules = policy or ValidationPolicy()
     cost_model = costs or CostModel()
@@ -288,12 +291,27 @@ def evaluate(
             sensitivity={},
             status="insufficient_data",
             reasons=(str(error),),
+            bars_per_year=bars_per_year,
         )
 
-    in_sample = run_backtest(train, spec, costs=cost_model, starting_equity=starting_equity, seed=seed)
-    out_sample = run_backtest(test, spec, costs=cost_model, starting_equity=starting_equity, seed=seed)
+    in_sample = run_backtest(
+        train,
+        spec,
+        costs=cost_model,
+        starting_equity=starting_equity,
+        bars_per_year=bars_per_year,
+        seed=seed,
+    )
+    out_sample = run_backtest(
+        test,
+        spec,
+        costs=cost_model,
+        starting_equity=starting_equity,
+        bars_per_year=bars_per_year,
+        seed=seed,
+    )
 
-    windows = _walk_forward(test, spec, cost_model, rules, starting_equity, seed)
+    windows = _walk_forward(test, spec, cost_model, rules, starting_equity, seed, bars_per_year)
     positive_windows = sum(1 for window in windows if window.net_profit > 0)
     positive_fraction = positive_windows / len(windows) if windows else 0.0
 
@@ -309,11 +327,12 @@ def evaluate(
             spec,
             costs=cost_model.scaled(factor),
             starting_equity=starting_equity,
+            bars_per_year=bars_per_year,
             seed=seed,
         ).metrics
         for factor in (1.0, rules.cost_stress_multiplier)
     }
-    sensitivity = _sensitivity(test, spec, cost_model, starting_equity, seed)
+    sensitivity = _sensitivity(test, spec, cost_model, starting_equity, seed, bars_per_year)
 
     reasons: list[str] = []
     oos_trades = int(out_sample.metrics["total_trades"] or 0)
@@ -361,6 +380,7 @@ def evaluate(
         sensitivity=sensitivity,
         status=status,
         reasons=tuple(reasons),
+        bars_per_year=bars_per_year,
     )
 
 
@@ -371,6 +391,7 @@ def _walk_forward(
     policy: ValidationPolicy,
     starting_equity: float,
     seed: int,
+    bars_per_year: float = 252.0,
 ) -> tuple[WindowResult, ...]:
     size = len(series) // policy.walk_forward_windows
     if size < 8:
@@ -380,7 +401,14 @@ def _walk_forward(
         start = index * size
         stop = len(series) if index == policy.walk_forward_windows - 1 else start + size
         window = series.slice(start, stop)
-        result = run_backtest(window, spec, costs=costs, starting_equity=starting_equity, seed=seed)
+        result = run_backtest(
+            window,
+            spec,
+            costs=costs,
+            starting_equity=starting_equity,
+            bars_per_year=bars_per_year,
+            seed=seed,
+        )
         windows.append(
             WindowResult(
                 index=index,
@@ -442,6 +470,7 @@ def _sensitivity(
     costs: CostModel,
     starting_equity: float,
     seed: int,
+    bars_per_year: float = 252.0,
 ) -> dict[str, dict[str, float | int | None]]:
     results: dict[str, dict[str, float | int | None]] = {}
     for name, value in spec.resolved().items():
@@ -461,7 +490,12 @@ def _sensitivity(
                     allow_short=spec.allow_short,
                 )
                 result = run_backtest(
-                    series, variant_spec, costs=costs, starting_equity=starting_equity, seed=seed
+                    series,
+                    variant_spec,
+                    costs=costs,
+                    starting_equity=starting_equity,
+                    bars_per_year=bars_per_year,
+                    seed=seed,
                 )
             except ValueError:
                 continue
