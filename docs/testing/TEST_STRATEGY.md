@@ -34,6 +34,12 @@
 | Deriv probe endpoint records real state | `unittest` + `TestClient` | `backend/tests/test_api_system.py::ProbeTruthTests` | yes |
 | Champion demotion permissions and evidence | `unittest` + `TestClient` | `backend/tests/test_api_intelligence.py::ChampionGovernanceApiTests` | yes |
 | Database migration | `unittest` + Alembic CLI | `backend/tests/test_migrations.py` | yes |
+| TOTP vectors (RFC 6238, SHA-1/256/512) | `unittest` | `backend/tests/test_totp.py` | yes |
+| Second factor: enrolment, challenge, replay refusal, lockout, recovery codes, disable, admin reset | `unittest` + `TestClient` | `backend/tests/test_mfa.py` | yes |
+| Administrator: user listing, role updates, self-demotion guard, MFA reset | `unittest` + `TestClient` | `backend/tests/test_admin.py` | yes |
+| Agent runtime bounds, refusals, cancellation, retries, no order created | `unittest` | `backend/tests/test_agent_runtime.py` | yes |
+| Agent runtime routes and permissions | `unittest` + `TestClient` | `backend/tests/test_api_agent_runtime.py` | yes |
+| Agent runtime and security workspaces | Vitest + Testing Library | `frontend/src/AgentsPanel.test.tsx`, `SecurityPanel.test.tsx`, `AdminPanel.test.tsx` | yes |
 | Existing behaviour regression | `unittest` | `backend/tests/test_agent_team.py` (unchanged) | yes |
 | Frontend unit | Vitest + jsdom | `frontend/src/api.test.ts` | yes |
 | Frontend component | Vitest + Testing Library | `frontend/src/SystemPanel.test.tsx`, `ResearchPanel.test.tsx` | yes |
@@ -437,3 +443,23 @@ Two invariants deserve their own note because they are easy to break later:
 * `test_paper_order_records_a_reordered_tick` drives the real gateway twice with
   a decreasing provider sequence and asserts the second order records
   `out_of_order`.
+
+## What the agent runtime tests prove
+
+`backend/tests/test_agent_runtime.py` (19 tests) and
+`backend/tests/test_api_agent_runtime.py` (11 tests) drive the real runtime against a
+real database, with the clock and the executor injected so a timeout and a retry are
+deterministic rather than timed. They prove:
+
+- a step outside the grant is refused and the task stops there;
+- a refusal is never retried, because the executor is never called;
+- an authorized step becomes a proposal and no `orders` row exists afterwards;
+- a step past the deadline, a cancelled task, an unexpected exception and exhausted
+  retries each end the task with their own status;
+- the task row is written before the first step and carries every outcome;
+- reading needs `agents.read`, running needs `agents.write`, and a refusal comes back
+  as `201` with its code rather than a `4xx`.
+
+The second factor is tested the same way: `tests/test_mfa.py` drives the challenge
+route with codes from the real TOTP implementation, and asserts that a replayed code,
+a challenge token used as a session, and a wrong code five times are all refused.

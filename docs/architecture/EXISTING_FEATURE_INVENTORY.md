@@ -53,7 +53,7 @@ changed it. "Preserved" means behaviour is unchanged for existing users.
 | Application rate limiting | TESTED |
 | Security response headers | TESTED |
 | Token envelope + key rotation | TESTED |
-| MFA-ready credential table and policy | IMPLEMENTED, TESTED (not enrolled) |
+| TOTP second factor: enrolment, challenge sign-in, recovery codes, lockout, administrator reset | IMPLEMENTED, TESTED, ENFORCED for confirmed accounts |
 | Alembic migrations with legacy adoption | TESTED |
 | Seven division contracts | TESTED |
 | Risk Guardian (veto authority) | TESTED |

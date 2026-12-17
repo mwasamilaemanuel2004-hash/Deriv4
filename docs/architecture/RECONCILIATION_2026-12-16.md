@@ -87,7 +87,7 @@ externally". The owner supplies one webhook URL and one test incident closes it.
 | --- | --- |
 | Committed-secret scanning exists | Yes: the `secrets` job runs `gitleaks/gitleaks-action@v2` with full history. Green on `49878976040`. |
 | The shipped bundle is scanned | Not before this increment. Added: `frontend/scripts/check-bundle-secrets.mjs`, run as `npm run check:bundle` after `npm run build`, with five tests that plant a JWT, a database URL, a key block and a secret's own name. |
-| Security is therefore complete | No. There is no MFA verification (`VERIFICATION_IMPLEMENTED = False`), no dependency allowlist, and no rotation drill. |
+| Security is therefore complete | No. MFA verification is now enforced at sign-in (it was not on 2026-12-16), but there is no step-up on sensitive routes, no dependency allowlist and no rotation drill. |
 
 The distinction matters: a scanner existing is not a control being exercised. The
 new bundle scan fails closed on a planted value; that is the evidence, not the

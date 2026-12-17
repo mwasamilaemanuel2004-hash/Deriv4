@@ -50,7 +50,7 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-032 | No token usage ledger or billing | HIGH | 9 | NOT_IMPLEMENTED |
 | MW-033 | No multi-account capital allocation | MEDIUM | 9 | NOT_IMPLEMENTED |
 | MW-034 | No agent-to-agent coordination | MEDIUM | 9 | NOT_IMPLEMENTED |
-| MW-035 | MFA is schema and policy only | HIGH | 10 | NOT_IMPLEMENTED |
+| MW-035 | MFA is schema and policy only | HIGH | 10 | PARTIAL (sign-in enforced; no step-up) |
 | MW-036 | No API key issuance path | MEDIUM | 10 | NOT_IMPLEMENTED |
 | MW-037 | Audit events are not immutable or signed | MEDIUM | 10 | NOT_IMPLEMENTED |
 | MW-038 | No storage encryption and no backups | HIGH | 10 | NOT_IMPLEMENTED |
@@ -556,14 +556,24 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 
 ### MW-035 — MFA is schema and policy only
 
-- **Component:** `backend/app/models.py` (`mfa_credentials`)
-- **Evidence:** table exists; no enrolment, verification or recovery path.
+- **Component:** `backend/app/models.py` (`mfa_credentials`, `mfa_recovery_codes`),
+  `app/security/totp.py`, `app/api/auth_mfa.py`, `app/api/admin.py`
+- **Evidence:** the table and policy existed with no path to use them.
 - **Resolution:** TOTP enrolment with recovery codes, a step-up requirement for
   sensitive actions, and a revocation path.
+- **Done (2026-12-17):** enrolment, confirmation, a login challenge that returns a
+  `typ=mfa` token instead of a session, single-use codes, a fifteen-minute lockout
+  after five failures, recovery codes, self-service disable and an audited
+  administrator reset. `docs/security/SECURITY_ARCHITECTURE.md` records the flow.
+- **Remaining:** step-up on `trade.live`-class actions. Sign-in is protected; a
+  session that was opened without a factor and later gains `trade.live` is not
+  asked again, because no sensitive route re-checks the factor.
 - **Acceptance:** an enrolled user must present a second factor for
   `trade.live`-class actions.
-- **Tests:** enrolment, verification and replay-refusal tests.
-- **Status:** NOT_IMPLEMENTED.
+- **Tests:** `tests/test_totp.py` (published vectors), `tests/test_mfa.py`
+  (enrolment, challenge, replay refusal, lockout, recovery codes, disable, admin
+  reset), `tests/test_admin.py`.
+- **Status:** PARTIAL.
 
 ### MW-036 — No API key issuance path
 
