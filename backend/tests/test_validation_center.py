@@ -384,6 +384,7 @@ class HandlerTests(unittest.TestCase):
             self.registry.kinds(),
             (
                 "alerts.sweep",
+                "backtest.campaign",
                 "data.backfill",
                 "data.validate",
                 "intelligence.champion",

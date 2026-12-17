@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.alerts import sweep as alert_sweep
+from app.backtesting import campaign as backtest_campaign
 from app.data import datasets
 from app.enums import MarketDivision, ResearchTaskStatus
 from app.execution import modes as execution_modes
@@ -43,7 +44,7 @@ from app.models import (
 from app.news import store as news_store
 from app.quantum.optimization import Graph, benchmark_maxcut
 from app.quantum.providers import quantum_registry
-from app.research import strategies
+from app.research import strategies as strategies_module
 from app.research.datafeed import DataUnavailable, SeriesRequest, source_for
 from app.research.scheduler import LabJob, run_lab_cycle
 from app.security.audit import record_audit
@@ -234,7 +235,7 @@ class ReplayHandler:
                     )
                 },
             )
-        spec = strategies.build_spec(strategy_key)
+        spec = strategies_module.build_spec(strategy_key)
         session_replay = ReplaySession(series, spec, config=ReplayConfig(), dataset_hash=row.content_hash)
         report = session_replay.run()
         second = ReplaySession(series, spec, config=ReplayConfig(), dataset_hash=row.content_hash).run()
@@ -475,7 +476,7 @@ class ChampionHandler:
         series = datasets.version_series(row)
         if len(series) > MAX_EVALUATION_BARS:
             series = series.slice(len(series) - MAX_EVALUATION_BARS)
-        spec = strategies.build_spec(strategy_key)
+        spec = strategies_module.build_spec(strategy_key)
         evaluation = evaluate_candidate(
             series, spec, dataset_hash=row.content_hash, dataset_version=row.version
         )
@@ -522,7 +523,7 @@ class DriftHandler:
         if row is None:
             return HandlerResult(status="skipped", detail={"reason": "no dataset version"})
         series = datasets.version_series(row)
-        spec = strategies.build_spec(strategy_key or champion.strategy_key)
+        spec = strategies_module.build_spec(strategy_key or champion.strategy_key)
         result = evaluate_drift(series, spec, baseline=champion.out_of_sample_return)
         observation = observe_drift(
             session,
@@ -707,6 +708,41 @@ class NewsRetentionHandler:
         )
 
 
+class BacktestCampaignHandler:
+    """Run the backtests an ingested dataset makes possible.
+
+    The plan is computed first, so a division with no dataset is reported as
+    skipped rather than producing an empty result that looks like a pass.
+    """
+
+    kind = "backtest.campaign"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        raw_divisions = payload.get("divisions")
+        divisions = (
+            [str(value) for value in raw_divisions]
+            if isinstance(raw_divisions, list)
+            else None
+        )
+        raw_strategies = payload.get("strategies")
+        strategies = None
+        if isinstance(raw_strategies, list):
+            strategies = [strategies_module.build_spec(str(value)) for value in raw_strategies]
+        plan = backtest_campaign.plan(session, strategies=strategies, divisions=divisions)
+        if not plan.cells:
+            skipped_detail: dict[str, object] = {
+                "status": "skipped",
+                "reason": "no dataset with enough bars is stored, so no cell can be run",
+                "skipped": [item.as_dict() for item in plan.skipped],
+            }
+            _complete_task(session, job.name, "skipped", skipped_detail)
+            return HandlerResult(status="skipped", detail=skipped_detail)
+        result = backtest_campaign.run(session, plan, limit=_int(payload.get("limit", 0), 0) or None)
+        detail = result.as_dict()
+        _complete_task(session, job.name, "done", detail)
+        return HandlerResult(status="succeeded", detail=detail)
+
+
 def default_handlers() -> list[JobHandler]:
     return [
         ResearchLabHandler(),
@@ -724,6 +760,7 @@ def default_handlers() -> list[JobHandler]:
         OpsHealthHandler(),
         AlertSweepHandler(),
         NewsRetentionHandler(),
+        BacktestCampaignHandler(),
     ]
 
 

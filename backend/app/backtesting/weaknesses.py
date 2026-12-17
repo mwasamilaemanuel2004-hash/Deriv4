@@ -28,6 +28,7 @@ class WeaknessPolicy:
     min_positive_window_fraction: float = 0.6
     min_demo_consistency: float = 0.3
     max_regime_windows: int = 2
+    benchmark_tolerance_pct: float = 1.0
 
 
 def detect(
@@ -203,6 +204,36 @@ def detect(
                     recommendation="select on a rule fixed before the search, or hold out a period the search never saw",
                 )
             )
+
+    measured = report.get("benchmark")
+    if isinstance(measured, dict):
+        verdict = measured.get("verdict")
+        excess = number(measured.get("excess_return_pct"))
+        if verdict == "UNDERPERFORMED" and excess is not None:
+            findings.append(
+                Weakness(
+                    code="underperforms_benchmark",
+                    title="Buying and holding would have beaten this strategy",
+                    severity="HIGH",
+                    evidence={
+                        "strategy_return_pct": measured.get("strategy_return_pct"),
+                        "benchmark_return_pct": measured.get("benchmark_return_pct"),
+                        "excess_return_pct": excess,
+                        "tolerance_pct": rules.benchmark_tolerance_pct,
+                    },
+                    recommendation="compare the equity curves bar by bar; if the edge is only in a sub-period, say which",
+                )
+            )
+    else:
+        findings.append(
+            Weakness(
+                code="benchmark_unavailable",
+                title="No benchmark was measured for this record",
+                severity="INFO",
+                evidence={"expected_block": "benchmark"},
+                recommendation="run the campaign, which stores buy-and-hold beside every result",
+            )
+        )
 
     if regimes:
         summaries = [item for item in regimes.get("summaries", []) if isinstance(item, dict)]

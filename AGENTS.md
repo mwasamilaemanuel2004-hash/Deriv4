@@ -27,8 +27,14 @@ modes).
   ladder, always `execution_permitted=false`), `multiple_testing` (deflated
   Sharpe, PBO via CSCV), `regimes` (window-level regime split), `weaknesses`
   (measured findings), `improvements` (champion vs candidate, regressions
-  rejected), `coverage` (which instrument is tested, per division) and
-  `department` (18 logical roles with honest capabilities). `app/api/backtesting.py`
+  rejected), `coverage` (which instrument is tested, per division),
+  `department` (18 logical roles with honest capabilities), and the evidence
+  layer that answers what used to be asked of the caller: `provenance` (engine
+  version + series fingerprint, checked by `GET /records/{id}/reproduce`),
+  `benchmark` (buy-and-hold stored beside every result), `demo` (FIFO-matched
+  fills instead of typed demo numbers), `portfolio` (correlation and combined
+  drawdown across symbols) and `campaign` (plan + run every cell an ingested
+  dataset supports; job kind `backtest.campaign`). `app/api/backtesting.py`
   exposes it (`research.read` / `research.operate`); team `backtesting.department`
   in HMACA. See `docs/architecture/BACKTESTING_DEPARTMENT.md`.
 - `backend/app/markets/behaviour.py` — MBPI profiles (regime, volatility,

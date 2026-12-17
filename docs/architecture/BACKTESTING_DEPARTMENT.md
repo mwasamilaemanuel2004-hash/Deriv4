@@ -298,9 +298,16 @@ roles, the coverage matrix, and the API's permissions and 404s.
 | POST | `/api/backtesting/records/{id}/gate` | `research.operate` | decide the rung and list weaknesses |
 | GET | `/api/backtesting/records/{id}/weaknesses` | `research.read` | findings for a stored record |
 | POST | `/api/backtesting/compare` | `research.operate` | champion vs candidate verdict |
+| GET | `/api/backtesting/plan` | `research.read` | which cells a campaign could run, and which it skips and why |
+| POST | `/api/backtesting/campaign` | `research.operate` | run the runnable cells and store a record per cell |
+| GET | `/api/backtesting/records/{id}/reproduce` | `research.read` | re-stamp the series and compare with the record |
+| GET | `/api/backtesting/records/{id}/demo-evidence` | `research.read` | demo result measured from stored fills |
+| POST | `/api/backtesting/portfolio` | `research.operate` | correlation and combined drawdown across symbols |
 
 The gate endpoint accepts the out-of-sample flag, the multiple-testing report and
-demo evidence. It deliberately does **not** accept `risk_clear` or
+demo evidence. With `"use_recorded_demo": true` it ignores caller-supplied demo
+numbers and measures them from the fills stored for that strategy key, reporting
+`demo_source: "recorded"` in the response. It deliberately does **not** accept `risk_clear` or
 `owner_approved`: a request body cannot assert either, so this endpoint can never
 report `PAPER_ELIGIBLE` or `OWNER_APPROVAL_REQUIRED`. Those two rungs are reached
 where the risk authority and the owner act, and a test sends both flags and
@@ -314,31 +321,70 @@ curl -s localhost:8000/api/backtesting/coverage -H "Authorization: Bearer $TOKEN
 curl -s -X POST localhost:8000/api/backtesting/records/12/gate \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"oos_independent": true}' | jq '.decision.status, .decision.missing'
+
+# Gate on measured demo fills instead of typed numbers
+curl -s -X POST localhost:8000/api/backtesting/records/12/gate \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"use_recorded_demo": true}' | jq '.demo_source, .evidence.demo.trades'
+
+# Run everything the ingested data allows, and store each result
+curl -s -X POST localhost:8000/api/backtesting/campaign \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"limit": 20}' | jq '.counts'
+
+# Is the stored number still the number this build produces?
+curl -s localhost:8000/api/backtesting/records/12/reproduce \
+  -H "Authorization: Bearer $TOKEN" | jq '.status, .reasons'
 ```
 
-## 12. Limitations, and what Phase 2 must build
+## 12. What the department now measures for itself
+
+The first version of this department answered four questions by asking the caller.
+Each is now computed from stored rows, and the module that does it is named so a
+reviewer can read the arithmetic:
+
+| Question | Before | Now |
+|---|---|---|
+| Can this record be reproduced? | not answerable | `provenance.py` stamps `engine_version` and a series fingerprint; migration 0019 stores it; `GET /reproduce` re-stamps and compares |
+| Did it beat doing nothing? | not measured | `benchmark.py` measures buy-and-hold over the same bars and stores the verdict beside the result |
+| What did the demo actually earn? | typed by the caller | `demo.py` FIFO-matches stored fills and computes expectancy and consistency |
+| Do two strategies carry the same risk? | not measured | `portfolio.py` correlates bar returns and reports combined drawdown |
+| Who runs the tests? | nobody | `campaign.py` plans and runs every cell an ingested dataset supports |
+
+Three rules hold across all of them:
+
+1. **A measurement is never back-filled.** A record written before migration 0019
+   has no provenance, and `verify` says `UNAVAILABLE` rather than assuming a match.
+2. **An unmeasured result is not a pass.** A record without a benchmark block
+   produces an `INFO` finding (`benchmark_unavailable`), not silence, so a reader
+   can tell "beats holding" from "never compared".
+3. **A plan is arithmetic, not optimism.** `campaign.plan` derives the minimum bar
+   count from the engine's own `ValidationPolicy`: the holdout must be cut into
+   walk-forward windows, and each piece must clear `MIN_BARS`. A dataset below that
+   floor is skipped with the number in the reason instead of failing later.
+
+## 13. Limitations, and what Phase 2 must build
 
 Stated here so the next phase does not have to rediscover them:
 
-1. **Nothing schedules a backtest.** The department reads records; it does not
-   create them. Running a campaign across divisions and instruments needs a job
-   that calls `evaluate()` per cell and stores the result.
-2. **The engine version is not stamped on a record.** Parameters, seed and the full
-   report are stored, so a result is reproducible from the record — but a change to
-   `backtest.py` is invisible. A record should carry the engine version and the
-   dataset hash.
-3. **Demo evidence is supplied by the caller.** There is no loop that takes demo
-   fills and computes `consistency_vs_backtest`. Until there is, `DEMO_RUNNING` is
-   only as good as the payload.
-4. **Portfolio and correlation testing is absent.** It needs a multi-instrument
-   backtest and an exposure model before any "portfolio" claim can be made.
-5. **Benchmark comparison is absent.** A buy-and-hold series per instrument would
-   close it cheaply, and should be done before any strategy is described as good.
-6. **Bot testing is a registry lookup.** A bot points at a strategy version; no
+1. **Nothing schedules a campaign.** `backtest.campaign` is a job kind an operator
+   or the queue can dispatch; it is not on a timer, and it runs only cells backed by
+   an ingested dataset.
+2. **The benchmark is one reference.** Buy-and-hold over the same bars ignores
+   dividends, funding and financing, and there is no index or sector benchmark.
+3. **Portfolio analysis is a measurement, not an engine.** Correlation and combined
+   drawdown are computed; shared margin, joint position limits and simultaneous
+   exposure are not modelled, and no record holds a multi-instrument result.
+4. **Demo evidence covers closed trades only.** An open position is reported as
+   quantity, not valued, and a sell larger than the book is closed only against
+   what was actually bought.
+5. **Bot testing is a registry lookup.** A bot points at a strategy version; no
    replay of signals, restarts or duplicate-signal handling exists.
-7. **Coverage cannot enumerate prose.** Three divisions have a decision-grade
+6. **Coverage cannot enumerate prose.** Three divisions have a decision-grade
    source but no enumerated instruments, so their cells appear only after a dataset
    is ingested.
+7. **A campaign stores records, not a verdict.** Each record is gated on request;
+   nothing promotes a version automatically, and nothing here can place an order.
 
 None of these are hidden in the code: each appears in the roster's `limitations`,
 in the team's `known_weaknesses`, or in the coverage `reasons` a caller reads.

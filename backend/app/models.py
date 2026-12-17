@@ -607,6 +607,9 @@ class BacktestRecord(Base):
     data_range_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    #: Engine version and series fingerprint behind ``metrics``. NULL on records
+    #: written before stamping, which reads as "cannot be checked".
+    provenance: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

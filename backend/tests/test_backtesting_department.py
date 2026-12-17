@@ -330,7 +330,8 @@ class RosterTests(unittest.TestCase):
         self.assertEqual(len(roster.roles), 18)
         counts = roster.counts
         self.assertEqual(counts["IMPLEMENTED"] + counts["PARTIAL"] + counts["ABSENT"], 18)
-        self.assertEqual(counts["ABSENT"], 2)
+        self.assertEqual(counts["ABSENT"], 0)
+        self.assertEqual(counts["PARTIAL"], 5)
 
     def test_an_absent_role_names_no_implementation(self) -> None:
         absent = [item for item in department.ROLES if item.capability == "ABSENT"]
@@ -430,7 +431,8 @@ class BacktestingApiTests(unittest.TestCase):
         response = self.client.get("/api/backtesting/department", headers=auth(token))
         self.assertEqual(response.status_code, 200, response.text)
         body = response.json()
-        self.assertEqual(body["counts"]["ABSENT"], 2)
+        self.assertEqual(body["counts"]["ABSENT"], 0)
+        self.assertEqual(body["counts"]["IMPLEMENTED"], 13)
         self.assertEqual(body["ladder"][0], "RESEARCH_ONLY")
         self.assertEqual(body["ladder"][-1], "OWNER_APPROVAL_REQUIRED")
 

@@ -7,6 +7,7 @@ cost stress and parameter sensitivity) and derives a status from the evidence.
 profitable backtest can only ever reach ``tested``.
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from random import Random
@@ -512,7 +513,15 @@ def persist_report(
     *,
     created_by: int | None = None,
     timeframe: str = "1h",
+    provenance: dict[str, object] | None = None,
+    extras: Mapping[str, object] | None = None,
 ) -> BacktestRecord:
+    """Store a report as a record.
+
+    ``provenance`` and ``extras`` are supplied by the caller: this module does not
+    know which engine version stamped the report or which additional measurements
+    (a benchmark, for example) belong beside it.
+    """
     key = f"{report.division}:{report.spec.key}"
     strategy = session.scalar(select(StrategyDefinition).where(StrategyDefinition.key == key))
     if strategy is None:
@@ -541,12 +550,16 @@ def persist_report(
         )
         session.add(version)
         session.flush()
+    metrics = report.as_dict()
+    if extras:
+        metrics.update({key: value for key, value in extras.items() if key not in metrics})
     record = BacktestRecord(
         strategy_version_id=version.id,
         symbol=report.symbol,
         timeframe=timeframe,
         status=report.status,
-        metrics=report.as_dict(),
+        metrics=metrics,
+        provenance=provenance,
         finished_at=datetime.now(UTC),
     )
     session.add(record)

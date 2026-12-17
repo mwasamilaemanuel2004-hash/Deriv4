@@ -140,12 +140,14 @@ ROLES: tuple[RoleSpec, ...] = (
     RoleSpec(
         role_id="portfolio_and_correlation",
         title="Portfolio and Correlation Testing Agent",
-        capability="ABSENT",
-        implementation="(none)",
+        capability="PARTIAL",
+        implementation="app/backtesting/portfolio.py (POST /api/backtesting/portfolio)",
         question="Does this strategy add to the book, or duplicate it?",
         limitations=(
-            "No portfolio-level backtest, correlation matrix or shared-exposure test "
-            "exists. Every record is single-instrument."
+            "Measures bar-return correlation across independent runs and combines them "
+            "equal-weighted, so co-movement and combined drawdown are answerable. Shared "
+            "margin, joint position limits and simultaneous exposure are not modelled, "
+            "and no record holds a multi-instrument result."
         ),
     ),
     RoleSpec(
@@ -162,20 +164,25 @@ ROLES: tuple[RoleSpec, ...] = (
     RoleSpec(
         role_id="benchmark_comparison",
         title="Benchmark Comparison Agent",
-        capability="ABSENT",
-        implementation="(none)",
+        capability="IMPLEMENTED",
+        implementation="app/backtesting/benchmark.py (stored as the record's benchmark block)",
         question="Does this beat doing nothing, or holding the market?",
-        limitations="No buy-and-hold or index benchmark is computed for any division.",
+        limitations=(
+            "The benchmark is buy-and-hold over the same bars with one round trip of "
+            "costs. Dividends, funding and financing are ignored, and there is no index "
+            "or sector benchmark."
+        ),
     ),
     RoleSpec(
         role_id="reproducibility",
         title="Backtest Reproducibility Agent",
-        capability="PARTIAL",
-        implementation="app/research/strategies.py::StrategySpec.fingerprint",
+        capability="IMPLEMENTED",
+        implementation="app/backtesting/provenance.py (GET /api/backtesting/records/{id}/reproduce)",
         question="Can this result be reproduced exactly?",
         limitations=(
-            "Parameters, seed and the full report are stored. The engine version and "
-            "the dataset hash are not stamped on the record, so a code change is invisible."
+            "Records written since migration 0019 carry the engine version, a series "
+            "fingerprint and the seed, and are re-checked on demand. Older records carry "
+            "none and report UNAVAILABLE; nothing is back-filled."
         ),
     ),
     RoleSpec(

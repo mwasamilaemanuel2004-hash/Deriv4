@@ -13,7 +13,17 @@ import random
 from decimal import Decimal
 from pathlib import Path
 
-from app.backtesting import coverage, gates, improvements, multiple_testing, regimes
+from app.backtesting import (
+    benchmark,
+    coverage,
+    demo,
+    gates,
+    improvements,
+    multiple_testing,
+    portfolio,
+    provenance,
+    regimes,
+)
 from app.backtesting.contracts import GateEvidence
 from app.enums import DecisionCommand, MarketDivision, RiskVerdict
 from app.hmaca.contracts import ProbeResult
@@ -639,6 +649,88 @@ def backtesting_regression_rejected() -> ProbeResult:
     )
 
 
+def _probe_series(prices: tuple[float, ...], *, symbol: str = "PROBE") -> PriceSeries:
+    return PriceSeries(
+        symbol=symbol,
+        division="forex",
+        source="synthetic series (probe, not market data)",
+        prices=prices,
+    )
+
+
+def backtesting_provenance_catches_change() -> ProbeResult:
+    series = _probe_series(tuple(100.0 + index * 0.5 for index in range(40)))
+    stamped = provenance.stamp(series).as_dict()
+    same = provenance.verify(stamped, series)
+    changed = provenance.verify(
+        stamped, _probe_series(tuple(100.0 + index * 0.6 for index in range(40)))
+    )
+    absent = provenance.verify(None, series)
+    passed = same.status == "MATCH" and changed.status == "MISMATCH" and absent.status == "UNAVAILABLE"
+    return _result(
+        "backtesting.department",
+        "a record is reproducible only against the exact series it was made from",
+        passed,
+        f"same={same.status}, changed={changed.status}, unstamped={absent.status}",
+    )
+
+
+def backtesting_benchmark_is_a_reference() -> ProbeResult:
+    flat = _probe_series(tuple([100.0] * 40))
+    measured = benchmark.buy_and_hold(flat)
+    verdict = benchmark.compare(measured.net_return_pct - 5.0, measured)
+    passed = measured.net_return_pct < 0.0 and verdict.verdict == "UNDERPERFORMED"
+    return _result(
+        "backtesting.department",
+        "buying and holding is measured, and a strategy below it is called underperformance",
+        passed,
+        f"flat-series benchmark {measured.net_return_pct:.4f}%, verdict={verdict.verdict}",
+    )
+
+
+def backtesting_demo_evidence_is_measured() -> ProbeResult:
+    fills = (
+        demo.Fill(symbol="PROBE", side="buy", quantity=2.0, price=100.0, fee=0.5),
+        demo.Fill(symbol="PROBE", side="buy", quantity=1.0, price=110.0, fee=0.5),
+        demo.Fill(symbol="PROBE", side="sell", quantity=2.0, price=120.0, fee=0.5),
+        demo.Fill(symbol="PROBE", side="sell", quantity=5.0, price=130.0, fee=0.5),
+    )
+    evidence = demo.measure(fills, backtest_expectancy=20.0)
+    passed = (
+        evidence.trades == 2
+        and evidence.realized_pnl == 60.0
+        and evidence.open_quantity == {}
+        and evidence.status == "INSUFFICIENT"
+    )
+    return _result(
+        "backtesting.department",
+        "demo evidence is matched from fills, and a sell larger than the book is "
+        "closed only against what was actually bought",
+        passed,
+        f"trades={evidence.trades}, realised={evidence.realized_pnl} for 3 bought "
+        f"units, open={evidence.open_quantity}, status={evidence.status}",
+    )
+
+
+def backtesting_portfolio_sees_one_bet() -> ProbeResult:
+    same = [100.0 + index for index in range(30)]
+    other = [100.0 + (index % 3) for index in range(30)]
+    concentrated = portfolio.analyse(
+        portfolio.legs_from_equity({"A": same, "B": list(same)})
+    )
+    diversified = portfolio.analyse(
+        portfolio.legs_from_equity({"A": same, "B": other})
+    )
+    passed = concentrated.verdict == "CONCENTRATED" and diversified.verdict == "DIVERSIFIED"
+    return _result(
+        "backtesting.department",
+        "two legs that move together are called one bet",
+        passed,
+        f"identical={concentrated.verdict} ({concentrated.average_correlation:.3f}), "
+        f"different={diversified.verdict} ({diversified.average_correlation:.3f})",
+    )
+
+
 PROBES = {
     "brain.veto_blocks_trade": brain_veto_blocks_trade,
     "brain.execution_needs_trade": brain_execution_needs_trade,
@@ -673,4 +765,8 @@ PROBES = {
     "backtesting.data_required_is_not_tested": backtesting_data_required_is_not_tested,
     "backtesting.regime_split_runs": backtesting_regime_split_runs,
     "backtesting.regression_rejected": backtesting_regression_rejected,
+    "backtesting.provenance_catches_change": backtesting_provenance_catches_change,
+    "backtesting.benchmark_is_a_reference": backtesting_benchmark_is_a_reference,
+    "backtesting.demo_evidence_is_measured": backtesting_demo_evidence_is_measured,
+    "backtesting.portfolio_sees_one_bet": backtesting_portfolio_sees_one_bet,
 }

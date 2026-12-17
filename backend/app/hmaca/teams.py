@@ -244,6 +244,11 @@ TEAMS: tuple[Team, ...] = (
             "app.backtesting.improvements",
             "app.backtesting.coverage",
             "app.backtesting.department",
+            "app.backtesting.provenance",
+            "app.backtesting.benchmark",
+            "app.backtesting.portfolio",
+            "app.backtesting.demo",
+            "app.backtesting.campaign",
         ),
         agents=("backtest_analyst",),
         dependencies=("research.quant", "data.intelligence", "risk.guardian"),
@@ -252,15 +257,19 @@ TEAMS: tuple[Team, ...] = (
             "still reports execution_permitted=false; the same Sharpe is worth less when it was "
             "chosen from more trials; PBO separates noise from a persistent edge; a division "
             "without a decision-grade source is DATA_REQUIRED; a candidate that earns less on "
-            "the holdout is rejected."
+            "the holdout is rejected; a record is reproducible only against the series it was "
+            "made from; buy-and-hold is measured and a strategy below it is called "
+            "underperformance; demo evidence is matched from fills; two legs that move together "
+            "are called one bet."
         ),
         known_weaknesses=(
-            "Eleven of the eighteen named roles are implemented, five are partial and two are "
-            "absent: portfolio/correlation testing and benchmark comparison.",
-            "Nothing schedules a backtest: the department reads records, it does not create them.",
+            "Thirteen of the eighteen named roles are implemented and five are partial; none is "
+            "absent. Portfolio testing measures co-movement and combined drawdown but does not "
+            "model shared margin, joint limits or simultaneous exposure.",
+            "The campaign job runs only cells backed by an ingested dataset, and it is not on a "
+            "schedule: an operator or a job dispatch starts it.",
             "Coverage cannot enumerate instruments for divisions whose providers state coverage "
             "in prose, so those cells appear only once a dataset is ingested and a record stored.",
-            "No record stamps the engine version, so a code change is invisible to reproducibility.",
         ),
         probe_names=(
             "backtesting.gates_cannot_skip",
@@ -270,6 +279,10 @@ TEAMS: tuple[Team, ...] = (
             "backtesting.data_required_is_not_tested",
             "backtesting.regime_split_runs",
             "backtesting.regression_rejected",
+            "backtesting.provenance_catches_change",
+            "backtesting.benchmark_is_a_reference",
+            "backtesting.demo_evidence_is_measured",
+            "backtesting.portfolio_sees_one_bet",
         ),
     ),
 )
