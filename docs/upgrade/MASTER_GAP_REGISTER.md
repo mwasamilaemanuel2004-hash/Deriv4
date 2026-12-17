@@ -50,7 +50,7 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
 | MW-032 | No token usage ledger or billing | HIGH | 9 | NOT_IMPLEMENTED |
 | MW-033 | No multi-account capital allocation | MEDIUM | 9 | NOT_IMPLEMENTED |
 | MW-034 | No agent-to-agent coordination | MEDIUM | 9 | NOT_IMPLEMENTED |
-| MW-035 | MFA is schema and policy only | HIGH | 10 | PARTIAL (sign-in enforced; no step-up) |
+| MW-035 | MFA is schema and policy only | HIGH | 10 | FIXED for sign-in and sensitive actions |
 | MW-036 | No API key issuance path | MEDIUM | 10 | NOT_IMPLEMENTED |
 | MW-037 | Audit events are not immutable or signed | MEDIUM | 10 | NOT_IMPLEMENTED |
 | MW-038 | No storage encryption and no backups | HIGH | 10 | NOT_IMPLEMENTED |
@@ -219,7 +219,7 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
   falling back to memory with an explicit `degraded` note.
 - **Acceptance:** two API processes share one budget; the fallback is visible.
 - **Tests:** limiter contract test run against both backends.
-- **Status:** PARTIAL.
+- **Status:** FIXED.
 
 ### MW-009 — No health history or metrics endpoint
 
@@ -565,9 +565,15 @@ Severity: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `EXTERNAL_DEPENDENCY`,
   `typ=mfa` token instead of a session, single-use codes, a fifteen-minute lockout
   after five failures, recovery codes, self-service disable and an audited
   administrator reset. `docs/security/SECURITY_ARCHITECTURE.md` records the flow.
-- **Remaining:** step-up on `trade.live`-class actions. Sign-in is protected; a
-  session that was opened without a factor and later gains `trade.live` is not
-  asked again, because no sensitive route re-checks the factor.
+- **Done (2026-12-17, step-up):** `app/security/step_up.py` requires a second
+  factor proven within 300 seconds for a live order submission
+  (`POST /api/execution/orders` with `mode: "live"`) and a role change
+  (`PUT /api/admin/users/{id}/roles`). A stale proof is a `403
+  step_up_required`, the denial is audited, and `POST /api/auth/mfa/step-up`
+  refreshes the window without ending the session.
+- **Remaining:** the same check on broker credential storage and the emergency
+  stop, and enrolment is still voluntary, so an account without a factor has
+  nothing to step up with.
 - **Acceptance:** an enrolled user must present a second factor for
   `trade.live`-class actions.
 - **Tests:** `tests/test_totp.py` (published vectors), `tests/test_mfa.py`

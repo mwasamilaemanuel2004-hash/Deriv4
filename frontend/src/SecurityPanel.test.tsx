@@ -8,6 +8,7 @@ const enroll = vi.fn();
 const confirm = vi.fn();
 const rotate = vi.fn();
 const disable = vi.fn();
+const stepUp = vi.fn();
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -19,6 +20,7 @@ vi.mock("./api", async () => {
       if (path === "/auth/mfa/confirm") return confirm(JSON.parse(String(init?.body)));
       if (path === "/auth/mfa/recovery-codes") return rotate(JSON.parse(String(init?.body)));
       if (path === "/auth/mfa/disable") return disable(JSON.parse(String(init?.body)));
+      if (path === "/auth/mfa/step-up") return stepUp(JSON.parse(String(init?.body)));
       return Promise.reject(new Error(`unexpected path ${path}`));
     },
   };
@@ -32,6 +34,8 @@ const passwordOnly = {
   pending_enrolment: false,
   recovery_codes_remaining: 0,
   locked_until: null,
+  step_up_required: false,
+  step_up_expires_at: null,
 };
 
 const enabled = {
@@ -41,6 +45,12 @@ const enabled = {
   recovery_codes_remaining: 10,
 };
 
+const staleProof = {
+  ...enabled,
+  step_up_required: true,
+  step_up_expires_at: "2026-01-01T11:00:00Z",
+};
+
 describe("SecurityPanel", () => {
   beforeEach(() => {
     status.mockReset();
@@ -48,6 +58,7 @@ describe("SecurityPanel", () => {
     confirm.mockReset();
     rotate.mockReset();
     disable.mockReset();
+    stepUp.mockReset();
   });
 
   it("shows a loading line before the state arrives", () => {
@@ -131,5 +142,40 @@ describe("SecurityPanel", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Issue new recovery codes/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("already used");
+  });
+
+  it("says sensitive actions are blocked when the proof is stale", async () => {
+    status.mockResolvedValue(staleProof);
+    render(<SecurityPanel />);
+
+    expect(await screen.findByTestId("step-up-state")).toHaveTextContent(/blocked/i);
+    expect(screen.getByTestId("step-up-form")).toBeInTheDocument();
+  });
+
+  it("does not ask for a proof when the window is open", async () => {
+    status.mockResolvedValue({ ...enabled, step_up_expires_at: "2026-01-01T12:05:00Z" });
+    render(<SecurityPanel />);
+
+    expect(await screen.findByTestId("step-up-state")).toHaveTextContent(/open until/i);
+    expect(screen.queryByTestId("step-up-form")).not.toBeInTheDocument();
+  });
+
+  it("sends a code to unlock sensitive actions and reloads", async () => {
+    status.mockResolvedValueOnce(staleProof).mockResolvedValue(enabled);
+    stepUp.mockResolvedValue({
+      verified_at: "2026-01-01T12:00:00Z",
+      expires_at: "2026-01-01T12:05:00Z",
+      method: "totp",
+      note: "",
+    });
+    render(<SecurityPanel />);
+
+    const input = await screen.findByLabelText(/Code to unlock sensitive actions/i);
+    fireEvent.change(input, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Prove the factor again/i }));
+
+    await waitFor(() => expect(stepUp).toHaveBeenCalledWith({ code: "123456" }));
+    expect(await screen.findByText(/Sensitive actions are open until/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("step-up-form")).not.toBeInTheDocument());
   });
 });

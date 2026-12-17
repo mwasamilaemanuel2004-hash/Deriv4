@@ -428,6 +428,18 @@ docker compose build && docker compose up -d
 - Disabling a factor needs the password and a code. An administrator with
   `admin.users` can reset a lost factor; that path is audited as `admin.mfa.reset`
   and drops the account back to password-only sign-in.
+- Step-up: `app/security/step_up.py` refuses an action when a confirmed factor
+  has not been proven within `STEP_UP_WINDOW_SECONDS` (300). It is called from
+  `POST /api/execution/orders` for `mode: "live"` and from
+  `PUT /api/admin/users/{id}/roles`. The refusal is `403 step_up_required`,
+  audited as `auth.step_up.denied`; `POST /api/auth/mfa/step-up` refreshes the
+  window without ending the session. An account with no confirmed factor is not
+  blocked — there is nothing to prove with — so never treat step-up as a
+  substitute for `LIVE_TRADING_ENABLED`. Add the same call to any new route that
+  can move money, credentials or permissions.
+- `mfa_credentials.last_verified_at` is written by `confirm`, `verify` and
+  therefore by both the challenge route and the step-up route. A test that wants
+  a stale proof sets the column directly; do not sleep.
 - `app/api/admin.py` is gated by `require_permission("admin.users")`. The
   interface hides the workspace when `/api/auth/access` does not list the
   permission; the server is the enforcement point either way.

@@ -21,7 +21,7 @@ from app.database import get_db
 from app.enums import AuditOutcome
 from app.models import User
 from app.schemas import UserOut
-from app.security import mfa
+from app.security import mfa, step_up
 from app.security.audit import record_audit
 from app.security.passwords import verify_password
 from app.security.tokens import (
@@ -81,6 +81,15 @@ class MfaStatusOut(BaseModel):
     pending_enrolment: bool
     recovery_codes_remaining: int
     locked_until: datetime | None
+    step_up_required: bool = False
+    step_up_expires_at: datetime | None = None
+
+
+class StepUpOut(BaseModel):
+    verified_at: datetime
+    expires_at: datetime
+    method: str
+    note: str = "This proof covers sensitive actions until it expires."
 
 
 def _fail(exc: mfa.MfaError) -> HTTPException:
@@ -100,6 +109,7 @@ def _run(call: object) -> object:
 @router.get("/status", response_model=MfaStatusOut)
 def status_route(user: CurrentUser, db: Db) -> MfaStatusOut:
     result = mfa.get_mfa_status(db, user.id)
+    proof = step_up.state(db, user.id)
     return MfaStatusOut(
         enrolled=result.enrolled,
         verified=result.verified,
@@ -108,6 +118,8 @@ def status_route(user: CurrentUser, db: Db) -> MfaStatusOut:
         pending_enrolment=result.pending_enrolment,
         recovery_codes_remaining=result.recovery_codes_remaining,
         locked_until=result.locked_until,
+        step_up_required=proof.required and not proof.satisfied,
+        step_up_expires_at=proof.expires_at,
     )
 
 
@@ -191,6 +203,42 @@ def challenge_route(body: ChallengeIn, db: Db, request: Request) -> ChallengeOut
     return ChallengeOut(
         access_token=create_access_token(user.id),
         user=UserOut.model_validate(user),
+        method=result.method,
+    )
+
+
+@router.post("/step-up", response_model=StepUpOut)
+def step_up_route(body: CodeIn, user: CurrentUser, db: Db, request: Request) -> StepUpOut:
+    """Prove the second factor again without ending the session."""
+
+    try:
+        result = mfa.verify(db, user.id, body.code)
+    except mfa.MfaError as exc:
+        record_audit(
+            action="auth.step_up",
+            actor_user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            outcome=AuditOutcome.DENIED,
+            detail={"code": exc.code},
+            request=request,
+        )
+        raise _fail(exc) from exc
+
+    proof = step_up.state(db, user.id)
+    if proof.verified_at is None or proof.expires_at is None:  # pragma: no cover - defensive
+        raise HTTPException(status_code=500, detail="The verification was not recorded.")
+    record_audit(
+        action="auth.step_up",
+        actor_user_id=user.id,
+        resource_type="user",
+        resource_id=user.id,
+        detail={"method": result.method},
+        request=request,
+    )
+    return StepUpOut(
+        verified_at=proof.verified_at,
+        expires_at=proof.expires_at,
         method=result.method,
     )
 

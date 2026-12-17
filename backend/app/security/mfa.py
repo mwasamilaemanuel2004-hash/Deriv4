@@ -227,6 +227,7 @@ def confirm(db: Session, user_id: int, code: str, *, now: datetime | None = None
 
     credential.confirmed_at = moment
     credential.last_used_step = step
+    credential.last_verified_at = moment
     credential.failed_attempts = 0
     credential.locked_until = None
     codes = _issue_recovery_codes(db, user_id, moment)
@@ -285,12 +286,14 @@ def verify(db: Session, user_id: int, code: str, *, now: datetime | None = None)
             _register_failure(db, credential, moment)
             raise MfaCodeRejected("That code was already used. Wait for the next one.")
         credential.last_used_step = step
+        credential.last_verified_at = moment
         credential.failed_attempts = 0
         credential.locked_until = None
         db.commit()
         return Verification(method="totp", step=step)
 
     if _consume_recovery_code(db, user_id, code, moment):
+        credential.last_verified_at = moment
         credential.failed_attempts = 0
         credential.locked_until = None
         db.commit()

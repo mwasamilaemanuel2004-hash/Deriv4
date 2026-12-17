@@ -126,6 +126,35 @@ Status: IMPLEMENTED, TESTED and ENFORCED for any account that confirms a factor.
   (`POST /api/admin/users/{id}/mfa/reset`). The reset is audited as
   `admin.mfa.reset`, and the account falls back to password-only sign-in.
 
+### Step-up: a proof that expires
+
+A sign-in proves who is at the keyboard once. Two actions deserve a fresher proof,
+because a session left open overnight should not be able to perform them:
+
+| Action | Where it is checked |
+| --- | --- |
+| Submitting an order with `mode: "live"` | `POST /api/execution/orders` |
+| Changing who holds a role | `PUT /api/admin/users/{id}/roles` |
+
+`app/security/step_up.py` answers one question — has this account proven its second
+factor within `STEP_UP_WINDOW_SECONDS` (300)? — and raises the same refusal
+everywhere:
+
+```json
+{"code": "step_up_required", "message": "...", "action": "live order submission", "window_seconds": 300}
+```
+
+The refusal is a `403` with that code, and the denial is audited as
+`auth.step_up.denied`. `POST /api/auth/mfa/step-up` accepts a current code and
+refreshes the window without ending the session, so the operator is not signed out.
+`GET /api/auth/mfa/status` reports `step_up_required` and `step_up_expires_at`, and
+the Security workspace shows both with a field to prove the factor again.
+
+The rule has one deliberate hole: an account with **no confirmed factor** is not
+blocked, because there is nothing to prove with. Live execution stays blocked for
+another reason (`LIVE_TRADING_ENABLED=false`), so the hole does not open a path to a
+live order; it only means step-up adds nothing for an account that has not enrolled.
+
 Known limits, stated so nobody over-reads the protection:
 
 - There is no SMS or push channel; TOTP and recovery codes are the only methods.
@@ -134,6 +163,8 @@ Known limits, stated so nobody over-reads the protection:
 - Nothing forces an account to enrol. A deployment is only MFA-protected for the
   accounts that confirmed a factor; `GET /api/auth/mfa/status` reports the truth
   per account.
+- Step-up covers live order submission and role changes. Storing broker credentials
+  and the emergency stop are not behind it yet.
 
 ## Dependency and code scanning
 

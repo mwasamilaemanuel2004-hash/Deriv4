@@ -122,6 +122,19 @@ class MigrationTests(unittest.TestCase):
         support.alembic("upgrade", "head")
         self.assertIn("agent_task_runs", support.database_tables())
 
+    def test_step_up_timestamp_is_reversible(self) -> None:
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertIn("last_verified_at", columns)
+
+        support.alembic("downgrade", "0017")
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertNotIn("last_verified_at", columns)
+        self.assertIn("last_used_step", columns)
+
+        support.alembic("upgrade", "head")
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertIn("last_verified_at", columns)
+
     def test_market_events_are_reversible(self) -> None:
         support.alembic("downgrade", "0010")
         self.assertNotIn("market_events", support.database_tables())

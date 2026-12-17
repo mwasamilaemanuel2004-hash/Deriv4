@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Role, User, UserRole
-from app.security import mfa
+from app.security import mfa, step_up
 from app.security.audit import record_audit
 from app.security.rbac import (
     PERMISSION_DESCRIPTIONS,
@@ -106,6 +106,8 @@ def set_roles(user_id: int, body: RolesIn, admin: AdminUser, db: Db, request: Re
     unknown = sorted(set(requested) - known)
     if unknown:
         raise HTTPException(status_code=422, detail=f"Unknown role: {', '.join(unknown)}.")
+
+    step_up.require(db, admin, action="changing roles")
 
     if target.id == admin.id and "admin" not in known:
         raise HTTPException(

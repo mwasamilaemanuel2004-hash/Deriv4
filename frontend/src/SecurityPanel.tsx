@@ -9,11 +9,20 @@ interface MfaStatus {
   pending_enrolment: boolean;
   recovery_codes_remaining: number;
   locked_until: string | null;
+  step_up_required: boolean;
+  step_up_expires_at: string | null;
 }
 
 interface Enrolment {
   secret: string;
   provisioning_uri: string;
+  note: string;
+}
+
+interface StepUp {
+  verified_at: string;
+  expires_at: string;
+  method: string;
   note: string;
 }
 
@@ -40,6 +49,7 @@ export function SecurityPanel() {
   const [confirmCode, setConfirmCode] = useState("");
   const [codes, setCodes] = useState<string[] | null>(null);
 
+  const [stepUpCode, setStepUpCode] = useState("");
   const [rotateCode, setRotateCode] = useState("");
   const [password, setPassword] = useState("");
   const [disableCode, setDisableCode] = useState("");
@@ -108,6 +118,17 @@ export function SecurityPanel() {
       await load();
     });
 
+  const proveAgain = () =>
+    run(async () => {
+      const result = await api<StepUp>("/auth/mfa/step-up", {
+        method: "POST",
+        body: JSON.stringify({ code: stepUpCode }),
+      });
+      setStepUpCode("");
+      setNotice(`Second factor proven. Sensitive actions are open until ${when(result.expires_at)}.`);
+      await load();
+    });
+
   const disable = () =>
     run(async () => {
       await api<MfaStatus>("/auth/mfa/disable", {
@@ -163,6 +184,18 @@ export function SecurityPanel() {
             <dd>{status.verification_available ? "available" : "unavailable in this build"}</dd>
             <dt>Recovery codes left</dt>
             <dd>{status.recovery_codes_remaining}</dd>
+            {status.verified && (
+              <>
+                <dt>Sensitive actions</dt>
+                <dd data-testid="step-up-state">
+                  {status.step_up_required
+                    ? "blocked until you prove the factor again"
+                    : status.step_up_expires_at
+                      ? `open until ${when(status.step_up_expires_at)}`
+                      : "no proof recorded"}
+                </dd>
+              </>
+            )}
             {status.locked_until && (
               <>
                 <dt>Locked until</dt>
@@ -233,6 +266,33 @@ export function SecurityPanel() {
               </ul>
               <button className="button" onClick={() => setCodes(null)}>
                 I have stored them
+              </button>
+            </div>
+          )}
+
+          {status.verified && status.step_up_required && (
+            <div className="stack" data-testid="step-up-form">
+              <p className="muted">
+                A live order or a role change needs a code proven in the last five minutes. Your
+                session stays open.
+              </p>
+              <label>
+                Code to unlock sensitive actions
+                <input
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={CODE_LENGTH}
+                  value={stepUpCode}
+                  onChange={(event) => setStepUpCode(event.target.value.replace(/\D/g, ""))}
+                  placeholder="123456"
+                />
+              </label>
+              <button
+                className="button primary"
+                onClick={proveAgain}
+                disabled={busy || stepUpCode.length !== CODE_LENGTH}
+              >
+                Prove the factor again
               </button>
             </div>
           )}

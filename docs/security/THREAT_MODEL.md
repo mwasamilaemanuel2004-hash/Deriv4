@@ -59,6 +59,21 @@ history, agent configuration, audit trail.
   is the lost-phone recovery path and the reason `admin.users` is a sensitive
   permission. A code read off the screen before it expires still works once.
 
+### T3b. A stolen session performs a live action
+
+- Vectors: an access token lifted from a browser, or a session left open on a
+  shared machine, used to submit a live order or change roles.
+- Mitigations: both actions require a second factor proven within 300 seconds
+  (`app/security/step_up.py`), so the token alone is not enough after the window
+  closes. The refusal is `403 step_up_required` and is audited as
+  `auth.step_up.denied`; the operator re-proves the factor through
+  `POST /api/auth/mfa/step-up` without ending the session.
+- Residual: an account with no confirmed factor has nothing to step up with, so
+  the control does nothing for it. Live execution is still blocked by
+  `LIVE_TRADING_ENABLED=false`, and a stolen token can still read data and submit
+  paper orders. Storing broker credentials and the emergency stop are not behind
+  step-up yet.
+
 ### T4. Privilege escalation through the API
 
 - Mitigations: `require_permission` on every system endpoint; roles seeded
@@ -67,7 +82,8 @@ history, agent configuration, audit trail.
   drop their own admin role, and is audited as `admin.roles.update`.
 - Residual: an administrator can grant `admin` to another account, and there is
   no second approver. Role changes are the highest-impact action in the system
-  and are protected by a single permission.
+  and are protected by a single permission plus, for an enrolled administrator, a
+  second factor proven in the last five minutes.
 
 ### T4a. An agent exceeds its mandate
 

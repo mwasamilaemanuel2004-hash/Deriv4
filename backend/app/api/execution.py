@@ -26,6 +26,7 @@ from app.execution.orders import OrderValidationError
 from app.governance.incidents import emergency_stop_active
 from app.models import Execution, Order, OrderEvent, PortfolioSnapshot, TradingAccount, User
 from app.orchestration.risk_guardian import RiskContext
+from app.security import step_up
 from app.security.rbac import require_permission
 
 router = APIRouter(prefix="/api/execution", tags=["execution"])
@@ -262,6 +263,9 @@ def submit_order(
     db: DbSession,
     gateway: Annotated[ExecutionGateway, Depends(get_gateway)],
 ) -> dict[str, object]:
+    if body.mode is ExecutionMode.LIVE:
+        step_up.require(db, user, action="live order submission")
+
     if body.account_id is not None:
         account = db.get(TradingAccount, body.account_id)
         if account is None or account.user_id != user.id:
