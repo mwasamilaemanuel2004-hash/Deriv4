@@ -15,6 +15,7 @@ import { SuperAgentPanel } from "./SuperAgentPanel";
 import { SystemPanel } from "./SystemPanel";
 import { AppearancePanel } from "./AppearancePanel";
 import { AdminPanel } from "./AdminPanel";
+import { AgentsPanel } from "./AgentsPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
@@ -286,6 +287,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
         <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
+        <a className="nav-item" href="#agents"><Activity size={17} /> Agent runtime</a>
         <a className="nav-item" href="#security"><Activity size={17} /> Security</a>
         <a className="nav-item" href="#appearance"><Activity size={17} /> Appearance</a>
         <div className="sidebar-bottom">
@@ -423,6 +425,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ExecutionPanel />
         <CapitalPanel />
         <SystemPanel />
+        <div id="agents"><AgentsPanel /></div>
         <div id="security"><SecurityPanel /></div>
         <AdminWorkspace />
         <div id="appearance"><AppearancePanel /></div>
