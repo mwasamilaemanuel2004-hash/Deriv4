@@ -25,6 +25,21 @@ class TokenOut(BaseModel):
     user: UserOut
 
 
+class LoginOut(BaseModel):
+    """A sign-in either completes, or stops at a second factor.
+
+    ``access_token`` is null when ``mfa_required`` is true: the only thing the
+    caller receives is a short-lived challenge token that opens one route.
+    """
+
+    access_token: str | None = None
+    token_type: str = "bearer"
+    user: UserOut | None = None
+    mfa_required: bool = False
+    challenge_token: str | None = None
+    expires_in: int | None = None
+
+
 class AccountConnect(BaseModel):
     token: str = Field(min_length=10, max_length=512)
     account_type: Literal["demo", "live"]

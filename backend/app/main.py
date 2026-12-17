@@ -12,9 +12,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agent_team import estimate_win_probability, review_trade
+from app.api.admin import router as admin_router
 from app.api.agents_policy import router as agents_policy_router
 from app.api.alerts import router as alerts_router
 from app.api.appearance import router as appearance_router
+from app.api.auth_mfa import router as auth_mfa_router
 from app.api.capital import router as capital_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
@@ -45,6 +47,7 @@ from app.schemas import (
     AgentSettingsOut,
     AgentSettingsUpdate,
     Credentials,
+    LoginOut,
     MarketOut,
     TokenOut,
     TradeAnalysisOut,
@@ -55,15 +58,18 @@ from app.schemas import (
 )
 from app.security import (
     DEFAULT_ROLE,
+    MFA_CHALLENGE_MINUTES,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
     assign_role,
     create_access_token,
+    create_mfa_challenge_token,
     decrypt_token,
     encrypt_token,
     ensure_default_roles,
     get_current_user,
     hash_password,
+    mfa,
     record_audit,
     verify_password,
 )
@@ -132,6 +138,8 @@ app.include_router(news_router)
 app.include_router(alerts_router)
 app.include_router(appearance_router)
 app.include_router(agents_policy_router)
+app.include_router(admin_router)
+app.include_router(auth_mfa_router)
 app.include_router(capital_router)
 app.include_router(schedule_router)
 app.include_router(provenance_router)
@@ -213,8 +221,8 @@ def register(body: Credentials, request: Request, db: DbSession) -> TokenOut:
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
 
 
-@app.post("/api/auth/login", response_model=TokenOut)
-def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
+@app.post("/api/auth/login", response_model=LoginOut)
+def login(body: Credentials, request: Request, db: DbSession) -> LoginOut:
     email = str(body.email).lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
@@ -225,6 +233,37 @@ def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
             request=request,
         )
         raise HTTPException(status_code=401, detail="Incorrect email or password.")
+
+    if mfa.is_required(db, user.id):
+        if not mfa.VERIFICATION_IMPLEMENTED:
+            # Fail closed: an account with a confirmed factor never falls back to
+            # a password-only session because a build lost the verifier.
+            record_audit(
+                action="auth.login",
+                actor_user_id=user.id,
+                resource_type="user",
+                resource_id=user.id,
+                outcome=AuditOutcome.DENIED,
+                detail={"reason": "mfa_unavailable"},
+                request=request,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="This account requires a second factor that this build cannot verify.",
+            )
+        record_audit(
+            action="auth.mfa.challenge.issued",
+            actor_user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            request=request,
+        )
+        return LoginOut(
+            mfa_required=True,
+            challenge_token=create_mfa_challenge_token(user.id),
+            expires_in=MFA_CHALLENGE_MINUTES * 60,
+        )
+
     record_audit(
         action="auth.login",
         actor_user_id=user.id,
@@ -232,7 +271,10 @@ def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
         resource_id=user.id,
         request=request,
     )
-    return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
+    return LoginOut(
+        access_token=create_access_token(user.id),
+        user=UserOut.model_validate(user),
+    )
 
 
 @app.get("/api/auth/me", response_model=UserOut)

@@ -4,6 +4,7 @@ The public names re-exported here are stable: earlier releases imported them
 from ``app.security`` directly, and that import path still works.
 """
 
+from app.security import mfa
 from app.security.audit import record_audit
 from app.security.crypto import decrypt_token, encrypt_token, needs_rotation, rotate_token
 from app.security.headers import SecurityHeadersMiddleware
@@ -21,11 +22,19 @@ from app.security.rbac import (
     user_permissions,
     user_role_names,
 )
-from app.security.tokens import bearer_scheme, create_access_token, get_current_user
+from app.security.tokens import (
+    MFA_CHALLENGE_MINUTES,
+    bearer_scheme,
+    create_access_token,
+    create_mfa_challenge_token,
+    decode_mfa_challenge_token,
+    get_current_user,
+)
 
 __all__ = [
     "DEFAULT_ROLE",
     "FixedWindowLimiter",
+    "MFA_CHALLENGE_MINUTES",
     "MfaStatus",
     "PERMISSION_DESCRIPTIONS",
     "ROLE_PERMISSIONS",
@@ -34,6 +43,8 @@ __all__ = [
     "assign_role",
     "bearer_scheme",
     "create_access_token",
+    "create_mfa_challenge_token",
+    "decode_mfa_challenge_token",
     "decrypt_token",
     "encrypt_token",
     "ensure_default_roles",
@@ -41,6 +52,7 @@ __all__ = [
     "get_mfa_status",
     "has_permission",
     "hash_password",
+    "mfa",
     "needs_rotation",
     "record_audit",
     "require_permission",

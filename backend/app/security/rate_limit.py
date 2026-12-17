@@ -14,7 +14,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.responses import Response
 
-AUTH_PATHS = {"/api/auth/login", "/api/auth/register"}
+AUTH_PATHS = {"/api/auth/login", "/api/auth/register", "/api/auth/mfa/challenge"}
 EXEMPT_PATHS = {"/api/healthz"}
 
 

@@ -167,7 +167,12 @@ class ApiKey(Base):
 
 
 class MfaCredential(Base):
-    """MFA enrolment record. Verification is not implemented in Phase 1."""
+    """One TOTP enrolment per user.
+
+    ``confirmed_at`` is the activation point: before it the secret is a pending
+    enrolment and cannot be used to sign in. ``last_used_step`` is the replay
+    guard — a code whose time step is at or below it has already been accepted.
+    """
 
     __tablename__ = "mfa_credentials"
 
@@ -176,6 +181,26 @@ class MfaCredential(Base):
     method: Mapped[str] = mapped_column(String(16), default="totp")
     secret_encrypted: Mapped[str] = mapped_column(String(1024))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MfaRecoveryCode(Base):
+    """A single-use recovery code. Only the hash is stored, never the code."""
+
+    __tablename__ = "mfa_recovery_codes"
+    __table_args__ = (
+        Index("ix_mfa_recovery_codes_user_batch", "user_id", "batch"),
+        Index("ix_mfa_recovery_codes_user_used", "user_id", "used_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    batch: Mapped[str] = mapped_column(String(36))
+    code_hash: Mapped[str] = mapped_column(String(255))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
