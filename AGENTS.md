@@ -113,7 +113,7 @@ modes).
 cd backend
 ../.venv/bin/python -m unittest discover -s tests -v
 ../.venv/bin/ruff check app tests && ../.venv/bin/ruff format --check app tests
-../.venv/bin/mypy app
+../.venv/bin/mypy app   # CI pins mypy>=1.11,<2; check with that range, not a 2.x install
 ../.venv/bin/bandit -r app -ll -q
 ../.venv/bin/pip-audit -r requirements.txt
 ../.venv/bin/python scripts/benchmark.py
