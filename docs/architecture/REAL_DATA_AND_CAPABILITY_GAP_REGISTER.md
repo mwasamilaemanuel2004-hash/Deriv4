@@ -60,7 +60,12 @@ Remaining work, in order:
    at D1. Still open: the remaining 27 pairs, and the H4/M1 files, which need a
    time-series store because the relational store refuses a version above 5,000
    bars.
-2. Find a metals dataset whose licence permits decision use. The gold and silver
+2. Crypto: Binance and Bybit answer 451 / a country block from this deployment, so
+   they are unusable here for any purpose. OKX public candles, funding and open
+   interest are reachable without an account, but nothing is ingested and the
+   engine has no funding cost term — see
+   [CRYPTO_PUBLIC_DATA.md](../integrations/CRYPTO_PUBLIC_DATA.md).
+4. Find a metals dataset whose licence permits decision use. The gold and silver
    question is a licence question before it is an engineering one.
 3. Find an S&P 500 / Nasdaq source with a decision-use licence, or accept that
    indices stay DATA_REQUIRED and say so in every report.
