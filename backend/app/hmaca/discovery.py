@@ -10,6 +10,7 @@ Structural defects are reported as findings so the same call that scores the
 teams also produces the work list.
 """
 
+import time
 from datetime import UTC, datetime
 
 from app.hmaca.contracts import (
@@ -108,7 +109,9 @@ def inspect() -> RegistryReport:
     reports: list[TeamReport] = []
 
     for team in TEAMS:
+        probe_started = time.perf_counter()
         probes = _run_probes(team.team_id, team.probe_names)
+        elapsed_ms = (time.perf_counter() - probe_started) * 1000
         blocked = _supervisor_blocked(team.supervisor)
         status, reason = _status(probes, blocked)
         team_findings: list[Finding] = []
@@ -141,6 +144,7 @@ def inspect() -> RegistryReport:
                 probes=probes,
                 findings=tuple(team_findings),
                 reason=reason,
+                elapsed_ms=elapsed_ms,
             )
         )
 

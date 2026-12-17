@@ -42,6 +42,15 @@ class Team:
     modules: tuple[str, ...]
     agents: tuple[str, ...] = ()
     dependencies: tuple[str, ...] = ()
+    input_contracts: tuple[str, ...] = ()
+    output_contracts: tuple[str, ...] = ()
+    #: Job kinds this team owns in the worker registry. Verified against the live
+    #: registry, so a kind that is renamed shows up as a failed probe.
+    job_kinds: tuple[str, ...] = ()
+    #: Test modules that exercise this team. Verified to exist on disk.
+    test_modules: tuple[str, ...] = ()
+    #: Maintained by hand. Nothing probes it, so it is reported as declared.
+    improvement_history: tuple[str, ...] = ()
     verification_scope: str = ""
     known_weaknesses: tuple[str, ...] = ()
     probe_names: tuple[str, ...] = ()
@@ -56,6 +65,11 @@ class Team:
             "modules": list(self.modules),
             "agents": list(self.agents),
             "dependencies": list(self.dependencies),
+            "input_contracts": list(self.input_contracts),
+            "output_contracts": list(self.output_contracts),
+            "job_kinds": list(self.job_kinds),
+            "test_modules": list(self.test_modules),
+            "improvement_history": list(self.improvement_history),
             "verification_scope": self.verification_scope,
             "known_weaknesses": list(self.known_weaknesses),
         }
@@ -106,6 +120,9 @@ class TeamReport:
     probes: tuple[ProbeResult, ...] = ()
     findings: tuple[Finding, ...] = field(default_factory=tuple)
     reason: str = ""
+    #: Wall time the team's probes took in this call. Reported by the capability
+    #: view; it measures the probes, not the team's own work.
+    elapsed_ms: float = 0.0
 
     @property
     def passed_probes(self) -> int:

@@ -79,9 +79,9 @@ an assignment. `POST /api/hmaca/delegate` requires `agents.write`.
 | `agent.intelligence` | — | 5 | assistant cannot propose, expert needs a supervisor, tool grants, chain checks |
 | `quality.assurance` | — | 2 | test suite and CI wiring exist |
 | `cyber.defence` | — | 2 | viewer cannot operate, refusals carry a code |
-| `infrastructure.reliability` | — | 2 | handlers and scheduler jobs registered |
+| `infrastructure.reliability` | — | 3 | handlers and scheduler jobs registered; recovery can only run its three queue repairs |
 | `ux.buddy` | — | 2 | routes differ, every route states its limits |
-| `monitoring.reporting` | — | 2 | health route mounted, verdicts audited |
+| `monitoring.reporting` | — | 3 | health route mounted, verdicts audited, capability fields live |
 
 `VERIFIED` means the probes passed, and nothing more. Each team carries the scope
 it was verified against and the weaknesses that remain.
@@ -96,13 +96,57 @@ findings in every report, so their absence is visible rather than inferred:
 - **Engineering and System Development** — engineering happens in the repository
   and CI, not as a runtime team.
 - **LLM Router** — no language model is configured anywhere; Buddy is rule-based.
-- **Self-improvement and self-healing** — no component inspects a failure and
-  proposes a change; a scheduler retry is the only automatic action.
+- **Self-improvement** — no component inspects a failure, proposes a change,
+  tests it in isolation and compares it with the current behaviour. Queue
+  recovery is automatic; improvement is not.
+
+## The capability view
+
+`GET /api/hmaca/teams` answers *is this team working*. `GET
+/api/hmaca/capabilities` answers *what do we know about it, and how do we know
+it*: the seventeen fields of the directive, each labelled `measured` or
+`declared`.
+
+```bash
+curl -s localhost:8000/api/hmaca/capabilities -H "Authorization: Bearer $TOKEN" | jq '.counts'
+curl -s localhost:8000/api/hmaca/capabilities/risk.guardian -H "Authorization: Bearer $TOKEN" \
+  | jq '.fields.supervisor, .fields.task_lifecycle'
+```
+
+Nine fields are read from the live system in the request — the agent policies,
+the worker registry, the test directory, the probe results and their timings.
+Eight are written by hand in `teams.py`, and the response says so on each one. A
+declared field is a claim; the label is what stops a reader mistaking it for
+evidence.
+
+`monitoring.capability_fields_are_live` is the probe that keeps the measured half
+honest: rename a job kind or delete a test module and the probe fails instead of
+leaving a stale string behind.
+
+## Supervised recovery
+
+`app/workers/recovery.py` is the governed form of the repairs `run_once` already
+performs on every tick:
+
+* `POST /api/hmaca/recovery/assess` (`system.read`) diagnoses and writes nothing:
+  queue depth, due jobs, heartbeat, stale runs, expired leases, history past
+  retention.
+* `POST /api/hmaca/recovery/apply` (`system.operate`) runs only the three actions
+  in `recovery.ALLOWED` and audits each one. `place_order`, `close_position`,
+  `change_risk_limit`, `enable_live_trading` and four more are named in
+  `recovery.FORBIDDEN` and refused with `409` before anything runs.
+
+The estimate and the repair use the same predicates, so the numbers can be
+compared; a test asserts they agree. Recovery does not restart a failed handler,
+reconnect a data client or activate a fallback. Those remain operator actions and
+are listed as weaknesses on `infrastructure.reliability`.
 
 ## Adding a team
 
 1. Add the module. A team without code is a finding, not a declaration.
-2. Add a `Team` to `TEAMS` naming the modules, agents and verification scope.
+2. Add a `Team` to `TEAMS` naming the modules, agents, verification scope, input
+   and output contracts, job kinds and test modules. The job kinds and test
+   modules are checked against the live registry, so a typo fails a probe.
 3. Add at least one probe that runs the code and asserts something a user would
    notice if it broke. A probe that only checks a name exists proves nothing.
 4. Run `GET /api/hmaca/teams` and read the status. A `DEGRADED` team is a defect

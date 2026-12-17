@@ -725,6 +725,53 @@ def backtesting_portfolio_sees_one_bet() -> ProbeResult:
     )
 
 
+def monitoring_capability_fields_are_live() -> ProbeResult:
+    # Imported here: capability reads discovery, which reads this module.
+    from app.hmaca import capability, teams
+    from app.workers.handlers import default_registry
+
+    kinds = set(default_registry().kinds())
+    problems: list[str] = []
+    if len(capability.FIELD_NAMES) != 17:
+        problems.append(f"{len(capability.FIELD_NAMES)} field names, not 17")
+    for team in teams.TEAMS:
+        for field_name in ("input_contracts", "output_contracts", "test_modules", "improvement_history"):
+            if not getattr(team, field_name):
+                problems.append(f"{team.team_id} declares no {field_name}")
+        for kind in team.job_kinds:
+            if kind not in kinds:
+                problems.append(f"{team.team_id} names job kind {kind}, which is not registered")
+        for module in team.test_modules:
+            if not (REPO_ROOT / "backend" / module).exists():
+                problems.append(f"{team.team_id} names {module}, which does not exist")
+    return _result(
+        "monitoring.reporting",
+        "every team declares its contracts, and every job kind and test module it names exists",
+        not problems,
+        "; ".join(problems) if problems else f"{len(teams.TEAMS)} teams checked against the live registry",
+    )
+
+
+def ops_recovery_allowlist_is_closed() -> ProbeResult:
+    from app.workers import recovery
+
+    problems: list[str] = []
+    if set(recovery.ALLOWED) != set(recovery._RUNNERS):
+        problems.append("the allowlist and the runner table disagree")
+    if len(recovery.ALLOWED) != 3:
+        problems.append(f"{len(recovery.ALLOWED)} allowed actions")
+    for name in ("place_order", "close_position", "change_risk_limit", "enable_live_trading"):
+        if name not in recovery.FORBIDDEN:
+            problems.append(f"{name} is not named as forbidden")
+    return _result(
+        "infrastructure.reliability",
+        "recovery can only run the three queue repairs, and the money-moving actions are named "
+        "as forbidden rather than merely absent",
+        not problems,
+        "; ".join(problems) if problems else f"allowlist={sorted(recovery.ALLOWED)}",
+    )
+
+
 PROBES = {
     "brain.veto_blocks_trade": brain_veto_blocks_trade,
     "brain.execution_needs_trade": brain_execution_needs_trade,
@@ -763,4 +810,6 @@ PROBES = {
     "backtesting.benchmark_is_a_reference": backtesting_benchmark_is_a_reference,
     "backtesting.demo_evidence_is_measured": backtesting_demo_evidence_is_measured,
     "backtesting.portfolio_sees_one_bet": backtesting_portfolio_sees_one_bet,
+    "monitoring.capability_fields_are_live": monitoring_capability_fields_are_live,
+    "ops.recovery_allowlist_is_closed": ops_recovery_allowlist_is_closed,
 }

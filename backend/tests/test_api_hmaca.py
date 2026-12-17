@@ -1,4 +1,4 @@
-"""The HMACA endpoints: a registry anyone may read, delegation only for an operator."""
+"""The HMACA endpoints: a registry anyone may read, recovery only for an operator."""
 
 import unittest
 
@@ -124,6 +124,64 @@ class HmacaApiTests(unittest.TestCase):
             headers=auth(token),
         )
         self.assertEqual(response.status_code, 422, response.text)
+
+    def test_the_capability_view_requires_authentication(self) -> None:
+        self.assertEqual(self.client.get("/api/hmaca/capabilities").status_code, 401)
+
+    def test_the_capability_view_labels_every_field_with_its_source(self) -> None:
+        token = self.register("hmaca-cap@example.com", "viewer")
+        response = self.client.get("/api/hmaca/capabilities", headers=auth(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["counts"]["fields_per_team"], 17)
+        self.assertEqual(body["counts"]["teams_with_no_missing_field"], len(body["teams"]))
+        for team in body["teams"]:
+            self.assertEqual(team["missing"], [], team["team_id"])
+            for name, field in team["fields"].items():
+                self.assertIn(field["source"], {"measured", "declared", "not_tracked"}, name)
+
+    def test_one_capability_record_can_be_read_and_an_unknown_one_is_404(self) -> None:
+        token = self.register("hmaca-cap2@example.com", "viewer")
+        found = self.client.get("/api/hmaca/capabilities/risk.guardian", headers=auth(token))
+        self.assertEqual(found.status_code, 200, found.text)
+        self.assertEqual(found.json()["team_id"], "risk.guardian")
+        missing = self.client.get("/api/hmaca/capabilities/nope.team", headers=auth(token))
+        self.assertEqual(missing.status_code, 404)
+
+    def test_recovery_assessment_is_readable_and_says_it_writes_nothing(self) -> None:
+        token = self.register("hmaca-rec@example.com", "viewer")
+        response = self.client.post("/api/hmaca/recovery/assess", headers=auth(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertIn("writes nothing", body["note"])
+        self.assertIn("pending", body)
+
+    def test_a_viewer_cannot_apply_recovery(self) -> None:
+        token = self.register("hmaca-rec2@example.com", "viewer")
+        response = self.client.post("/api/hmaca/recovery/apply", json={}, headers=auth(token))
+        self.assertEqual(response.status_code, 403, response.text)
+
+    def test_an_admin_can_apply_recovery_and_gets_the_scope_back(self) -> None:
+        token = self.register("hmaca-rec3@example.com", "admin")
+        response = self.client.post(
+            "/api/hmaca/recovery/apply",
+            json={"actions": ["reclaim_stale_runs"]},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual([step["action"] for step in body["actions"]], ["reclaim_stale_runs"])
+        self.assertIn("place_order", body["forbidden"])
+
+    def test_an_action_outside_the_allowlist_is_a_conflict_not_a_crash(self) -> None:
+        token = self.register("hmaca-rec4@example.com", "admin")
+        response = self.client.post(
+            "/api/hmaca/recovery/apply",
+            json={"actions": ["place_order"]},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 409, response.text)
+        self.assertIn("place_order", response.json()["detail"])
 
 
 if __name__ == "__main__":

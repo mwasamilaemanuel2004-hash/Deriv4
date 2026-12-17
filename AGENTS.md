@@ -45,7 +45,16 @@ modes).
 - `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
 - `backend/app/api/research.py` — validation API (`research.read` / `research.operate`).
 - `backend/app/workers/` — `runtime.py` (queue, claims, retries, dead letter,
-  heartbeat) and `handlers.py` (job kinds). `backend/scripts/worker.py` is the CLI.
+  heartbeat), `handlers.py` (job kinds) and `recovery.py` (supervised repairs:
+  `assess` writes nothing, `apply` runs only the three allowlisted queue repairs
+  and audits each one; `FORBIDDEN` names the money-moving actions it refuses).
+  `backend/scripts/worker.py` is the CLI.
+- `backend/app/hmaca/` — the hierarchy registry: `teams.py` (one team per
+  department with code, plus `ABSENT_DEPARTMENTS`), `probes.py` (executable
+  claims), `discovery.py` (status from probes), `capability.py` (the seventeen
+  directive fields per team, each labelled measured or declared). Exposed at
+  `/api/hmaca/{teams,capabilities,recovery/*,delegate}`. See
+  `docs/architecture/HMACA.md` and `docs/architecture/HMACA_AUDIT.md`.
 - `backend/app/data/datasets.py` — ingestion, quality report, content hash,
   version lineage, freshness gate.
 - `backend/app/validation/` — `replay.py`, `risk_scenarios.py`, `security_checks.py`.
