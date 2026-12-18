@@ -175,6 +175,9 @@ docker compose build && docker compose up -d
 - `scripts/ingest_parquet.py --tail-bars N` writes a derived file and records the
   derivation in the version's lineage. The raw file is never modified, and no
   candle is ever filled to close a gap.
+- `CostModel.funding_bps=None` means funding is *not modelled*, not zero, and every
+  report prints `costs.funding_modelled`. Never set funding on spot equity, cash
+  forex or cash indices: it would invent a cost that does not exist.
 - Weltrade: no public trading API is documented. The only supported route is an
   MT5 terminal on a Windows-capable host with an authorised account; see
   `docs/integrations/WELTRADE_API_INVESTIGATION.md`.

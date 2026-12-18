@@ -63,14 +63,16 @@ An OKX history adapter needs:
 1. pagination over `history-candles` (`after`/`before` cursors, 100 rows per call,
    so 5,000 hourly bars is ~50 calls), with rate-limit backoff;
 2. the `confirm` flag honoured — an unsettled final bar is dropped, not stored;
-3. funding applied as a cost in the perpetual backtest. The engine's `CostModel`
-   has spread, slippage and fee, but no funding term, so a perpetual backtest run
-   today would be optimistic by exactly the funding it never charged;
+3. ~~funding applied as a cost in the perpetual backtest.~~ Done in Addendum 13:
+   `CostModel(funding_bps=..., funding_interval_hours=8)` charges funding per bar
+   and every report states whether it was modelled. What remains is feeding a real
+   funding series in rather than a constant rate;
 4. a licence review before anything above research use.
 
-Item 3 is the reason not to rush: ingesting candles alone would produce a
-perpetual backtest that looks better than reality by the cost that matters most for
-perpetuals. Half of that pipeline would be worse than none of it.
+Item 3 is now built, but it only removes one obstacle. Ingesting candles alone
+would still produce a perpetual backtest that looks better than reality by the
+funding it never charged, because a constant assumed rate is not the observed
+funding series. Half of that pipeline would be worse than none of it.
 
 ## Consequences for status
 

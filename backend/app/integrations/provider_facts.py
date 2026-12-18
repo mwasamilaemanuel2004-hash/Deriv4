@@ -323,11 +323,16 @@ PROVIDER_FACTS: tuple[ProviderFacts, ...] = (
         access_source=_BINANCE_ELIGIBILITY,
         access_note=(
             "api.binance.com answered with code 0 and 'Service unavailable from a restricted "
-            "location' from a US egress IP on 2026-12-15. Access from Tanzania was not tested."
+            "location' from a US egress IP on 2026-12-15. Access from Tanzania was not tested. "
+            "fapi.binance.com answered HTTP 451 with the same message on 2026-12-17 for "
+            "funding-rate and open-interest requests, so the restriction covers the futures "
+            "hosts as well as spot."
         ),
         limitations=(
             "Restricted for the probe origin, not necessarily for the owner's jurisdiction.",
             "Fee schedule and instrument filters were therefore not verified.",
+            "A 451 is a legal restriction, not a missing credential: retrying or issuing a key "
+            "will not change it.",
         ),
     ),
     ProviderFacts(

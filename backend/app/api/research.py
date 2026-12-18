@@ -38,6 +38,8 @@ class CostModelIn(BaseModel):
     fee_bps: float = Field(default=0.0, ge=0, le=500)
     spread_bps: float = Field(default=1.0, ge=0, le=500)
     slippage_bps: float = Field(default=0.5, ge=0, le=500)
+    funding_bps: float | None = Field(default=None, ge=-500, le=500)
+    funding_interval_hours: float = Field(default=8.0, gt=0, le=24)
 
 
 class StrategyIn(BaseModel):
@@ -172,6 +174,8 @@ async def run_backtest(
         fee_bps=payload.costs.fee_bps,
         spread_bps=payload.costs.spread_bps,
         slippage_bps=payload.costs.slippage_bps,
+        funding_bps=payload.costs.funding_bps,
+        funding_interval_hours=payload.costs.funding_interval_hours,
     )
     report = backtest.evaluate(series, spec, costs=costs, starting_equity=payload.starting_equity)
     record = backtest.persist_report(db, report, created_by=user.id, timeframe=payload.timeframe)

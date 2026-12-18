@@ -27,6 +27,95 @@ def choppy(count: int = 200, start: float = 1000.0) -> list[float]:
     return prices
 
 
+class FundingCostTests(unittest.TestCase):
+    """Funding is a carry cost, and 'not modelled' is not the same as zero."""
+
+    def setUp(self) -> None:
+        self.prices = trending(count=600, drift=0.002, wobble=0.001)
+        self.stamps = tuple(float(index * 86_400) for index in range(len(self.prices)))
+        self.spec = strategies.StrategySpec(
+            key="funding", family="trend", params={"fast": 5, "slow": 20}, allow_short=True
+        )
+
+    def _series(self, stamps: tuple[float, ...]) -> PriceSeries:
+        return PriceSeries(
+            symbol="BTCUSDT",
+            division="crypto",
+            source="test.fixture",
+            prices=tuple(self.prices),
+            timestamps=stamps,
+        )
+
+    def _equity(self, costs: backtest.CostModel, stamps: tuple[float, ...]) -> float:
+        result = backtest.run_backtest(self._series(stamps), self.spec, costs=costs)
+        return result.equity[-1]
+
+    def test_unset_funding_is_reported_as_not_modelled(self) -> None:
+        model = backtest.CostModel()
+        self.assertFalse(model.funding_modelled)
+        self.assertIsNone(model.as_dict()["funding_bps"])
+        self.assertFalse(model.as_dict()["funding_modelled"])
+
+    def test_explicit_zero_funding_is_modelled_not_missing(self) -> None:
+        model = backtest.CostModel(funding_bps=0.0)
+        self.assertTrue(model.funding_modelled)
+        self.assertEqual(model.as_dict()["funding_bps"], 0.0)
+
+    def test_long_pays_positive_funding(self) -> None:
+        plain = self._equity(backtest.CostModel(), self.stamps)
+        charged = self._equity(backtest.CostModel(funding_bps=1.0), self.stamps)
+        self.assertLess(charged, plain)
+
+    def test_short_receives_positive_funding(self) -> None:
+        falling = [2000.0]
+        for index in range(1, 600):
+            falling.append(falling[-1] * (1.0 - (0.002 if index % 3 else 0.001)))
+        stamps = tuple(float(index * 86_400) for index in range(len(falling)))
+        short_series = PriceSeries(
+            symbol="BTCUSDT",
+            division="crypto",
+            source="test.fixture",
+            prices=tuple(falling),
+            timestamps=stamps,
+        )
+        spec = strategies.StrategySpec(
+            key="funding", family="trend", params={"fast": 5, "slow": 20}, allow_short=True
+        )
+        plain = backtest.run_backtest(short_series, spec, costs=backtest.CostModel()).equity[-1]
+        credited = backtest.run_backtest(
+            short_series, spec, costs=backtest.CostModel(funding_bps=1.0)
+        ).equity[-1]
+        self.assertGreater(credited, plain)
+
+    def test_funding_scales_with_time_held(self) -> None:
+        daily = self.stamps
+        eight_hourly = tuple(stamp / 3.0 for stamp in self.stamps)
+        plain = self._equity(backtest.CostModel(), daily)
+        held_a_day = self._equity(backtest.CostModel(funding_bps=1.0), daily)
+        held_eight_hours = self._equity(backtest.CostModel(funding_bps=1.0), eight_hourly)
+        self.assertLess(held_a_day, held_eight_hours)
+        self.assertLess(held_eight_hours, plain)
+
+    def test_no_funding_without_timestamps(self) -> None:
+        plain = self._equity(backtest.CostModel(), ())
+        charged = self._equity(backtest.CostModel(funding_bps=1.0), ())
+        self.assertEqual(plain, charged)
+
+    def test_scaled_preserves_absence_and_scales_presence(self) -> None:
+        self.assertIsNone(backtest.CostModel().scaled(2.0).funding_bps)
+        self.assertEqual(backtest.CostModel(funding_bps=3.0).scaled(2.0).funding_bps, 6.0)
+
+    def test_report_states_whether_funding_was_modelled(self) -> None:
+        series = self._series(self.stamps)
+        report = backtest.evaluate(series, self.spec, costs=backtest.CostModel(funding_bps=1.0))
+        payload = report.as_dict()
+        self.assertTrue(payload["costs"]["funding_modelled"])
+        self.assertEqual(payload["costs"]["funding_bps"], 1.0)
+
+        unmodelled = backtest.evaluate(series, self.spec, costs=backtest.CostModel()).as_dict()
+        self.assertFalse(unmodelled["costs"]["funding_modelled"])
+
+
 class SeriesTests(unittest.TestCase):
     def test_series_requires_enough_bars(self) -> None:
         with self.assertRaises(SeriesError):

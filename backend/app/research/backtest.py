@@ -27,31 +27,53 @@ ProofStatus = Literal["insufficient_data", "rejected", "tested", "validated"]
 
 @dataclass(frozen=True)
 class CostModel:
+    """Round-trip and carry costs.
+
+    ``funding_bps`` is ``None`` when funding is *not modelled*, which is not the
+    same as zero. A perpetual swap charges funding every interval; a backtest that
+    leaves it out is optimistic by exactly that amount, so the distinction is
+    carried in the model and printed in every report rather than defaulted to 0.0.
+    A positive rate is what a long pays per interval; a short receives it.
+    """
+
     fee_bps: float = 0.0
     spread_bps: float = 1.0
     slippage_bps: float = 0.5
+    funding_bps: float | None = None
+    funding_interval_hours: float = 8.0
 
     def __post_init__(self) -> None:
         if min(self.fee_bps, self.spread_bps, self.slippage_bps) < 0:
             raise ValueError("costs cannot be negative")
+        if self.funding_interval_hours <= 0:
+            raise ValueError("funding_interval_hours must be positive")
 
     @property
     def total_bps(self) -> float:
         return self.fee_bps + self.spread_bps + self.slippage_bps
+
+    @property
+    def funding_modelled(self) -> bool:
+        return self.funding_bps is not None
 
     def scaled(self, factor: float) -> "CostModel":
         return CostModel(
             fee_bps=self.fee_bps * factor,
             spread_bps=self.spread_bps * factor,
             slippage_bps=self.slippage_bps * factor,
+            funding_bps=None if self.funding_bps is None else self.funding_bps * factor,
+            funding_interval_hours=self.funding_interval_hours,
         )
 
-    def as_dict(self) -> dict[str, float]:
+    def as_dict(self) -> dict[str, float | bool | None]:
         return {
             "fee_bps": self.fee_bps,
             "spread_bps": self.spread_bps,
             "slippage_bps": self.slippage_bps,
             "total_bps": self.total_bps,
+            "funding_bps": self.funding_bps,
+            "funding_interval_hours": self.funding_interval_hours,
+            "funding_modelled": self.funding_modelled,
         }
 
 
@@ -88,7 +110,10 @@ def run_backtest(
     cost_model = costs or CostModel()
     cost_rate = cost_model.total_bps / 10_000.0
     prices = series.prices
+    stamps = series.timestamps
     positions = positions_for(spec, series)
+    funding_rate = None if cost_model.funding_bps is None else cost_model.funding_bps / 10_000.0
+    funding_interval = cost_model.funding_interval_hours * 3600.0
 
     equity: list[float] = [starting_equity]
     trades: list[Trade] = []
@@ -133,6 +158,10 @@ def run_backtest(
                     )
                 open_entry = (index, prices[index], running)
                 running -= half
+        if funding_rate is not None and position != 0 and stamps:
+            elapsed = stamps[index] - stamps[index - 1]
+            if elapsed > 0:
+                running -= position * funding_rate * (elapsed / funding_interval) * running
         equity.append(running * (1.0 + position * (prices[index] / prices[index - 1] - 1.0)))
         previous_position = position
 
@@ -219,6 +248,7 @@ class ProofReport:
     status: ProofStatus
     reasons: tuple[str, ...] = field(default_factory=tuple)
     bars_per_year: float = 252.0
+    costs: dict[str, float | bool | None] = field(default_factory=dict)
 
     @property
     def fingerprint(self) -> str:
@@ -237,6 +267,7 @@ class ProofReport:
             "source": self.source,
             "sample_size": self.sample_size,
             "status": self.status,
+            "costs": self.costs,
             "in_sample": self.in_sample,
             "out_of_sample": self.out_of_sample,
             "walk_forward": [
@@ -293,6 +324,7 @@ def evaluate(
             status="insufficient_data",
             reasons=(str(error),),
             bars_per_year=bars_per_year,
+            costs=cost_model.as_dict(),
         )
 
     in_sample = run_backtest(
@@ -382,6 +414,7 @@ def evaluate(
         status=status,
         reasons=tuple(reasons),
         bars_per_year=bars_per_year,
+        costs=cost_model.as_dict(),
     )
 
 

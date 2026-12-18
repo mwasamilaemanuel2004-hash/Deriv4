@@ -26,6 +26,26 @@ answer.
 | `app/validation/risk_scenarios.py` | 905 | Risk scenario battery |
 | `app/validation/security_checks.py` | 266 | Security checks |
 
+## Costs
+
+`CostModel` carries spread, slippage and fee per round trip, and — since Addendum 13
+— a **funding** term for perpetual swaps:
+
+```python
+CostModel(fee_bps=2, spread_bps=1, slippage_bps=0.5, funding_bps=1.0, funding_interval_hours=8)
+```
+
+`funding_bps=None` means funding is **not modelled**, which is not the same as
+zero. Every report prints `costs.funding_modelled`, so a perpetual result that
+never charged funding is visible as such instead of silently optimistic. Funding is
+charged per bar in proportion to elapsed time and to position sign: a long pays a
+positive rate, a short receives it. It is not applied when the series has no
+timestamps, because elapsed time would then be unknown rather than zero.
+
+Funding is meaningless for spot equity, cash forex and cash indices, so it stays
+`None` there. Setting it on those instruments would invent a cost that does not
+exist.
+
 `evaluate()` already ran a real battery: in-sample, out-of-sample,
 walk-forward stability, Monte Carlo resampling, cost stress, parameter
 sensitivity. It already refused to call a single profitable backtest `validated`.
