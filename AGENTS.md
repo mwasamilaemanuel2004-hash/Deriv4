@@ -178,6 +178,12 @@ docker compose build && docker compose up -d
 - `CostModel.funding_bps=None` means funding is *not modelled*, not zero, and every
   report prints `costs.funding_modelled`. Never set funding on spot equity, cash
   forex or cash indices: it would invent a cost that does not exist.
+- Stage 4 harness: `app/validation/capability.py`. It fails any component that does
+  not beat the majority-class baseline, and synthetic ground truth yields
+  `harness_only`, never `verified`. Never tune a component to win its own benchmark.
+- Stage 7: `app/learning/` holds splits, features, a deterministic trainer and a
+  promotion gate. A model cannot skip a stage, review itself, or deploy without an
+  approval and a rollback target. No model is trained on market data or deployed.
 - Observed funding lives in `app/research/funding.py`. A `FundingSeries` and a
   constant `funding_bps` cannot both be set; a series needs timestamped bars; an
   incomplete series caps a report below `validated`. Every series in the repo is a

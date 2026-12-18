@@ -17,12 +17,12 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **77**
+Total capabilities: **79**
 
 | Status | Count |
 | --- | --- |
 | `implemented` | 35 |
-| `partial` | 13 |
+| `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
 | `not_implemented` | 16 |
@@ -38,7 +38,7 @@ Total capabilities: **77**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
-| research | 6 |
+| research | 8 |
 | trading | 22 |
 | volatility | 6 |
 
@@ -175,6 +175,8 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | --- | --- | --- | --- | --- | --- |
 | `research.parameter_sweep` | Walk-forward parameter sweep over the moving-average crossover | `implemented` | `app.research.sweep` | `tests/test_research_sweep.py` | OHLCV bars |
 | `research.backtest_engine` | Backtesting, walk-forward, Monte Carlo and sensitivity | `implemented` | `app.research.backtest` | `tests/test_research_backtest.py` | OHLCV bars |
+| `research.capability_evaluation` | Score intelligence components against cases with known answers | `partial` | `app.validation.capability` | `tests/test_learning_and_capability.py` | a real dataset version |
+| `research.model_lifecycle` | Chronological splits, a deterministic trainer and gated model promotion | `partial` | `app.learning.lifecycle` | `tests/test_learning_and_capability.py` | an approved dataset to train on |
 | `research.observed_funding` | Observed per-settlement funding charged inside the backtest | `data_required` | `app.research.funding` | `tests/test_research_backtest.py` | an approved provider funding history |
 | `research.replay_validation` | Replay validation on recorded data | `partial` | `app.validation.replay` | `tests/test_validation_center.py` | a recorded dataset version |
 | `research.paper_trading` | Paper trading | `partial` | `app.execution.modes` | `tests/test_execution_modes.py` | a strategy and provider data |

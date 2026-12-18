@@ -104,13 +104,38 @@ ingested.
 
 ## Stage 4 — system capability testing
 
-**ABSENT.** The department evaluates strategies. It does not evaluate the
-intelligence that produces them: there is no harness that asks whether regime
-classification, market-structure labels, quant outputs, risk decisions, adaptive
-selection, agent reasoning or multi-agent coordination are correct against
-historical evidence. This is the largest gap in the directive and it is not
-started. Building it on the existing engine is the next stage after ingestion,
-because a capability evaluation with no real series would measure nothing.
+**IMPLEMENTED as a harness; nothing is VERIFIED, because no dataset is ingested.**
+
+`app/validation/capability.py` scores an intelligence component against cases whose
+answer is known, and compares it with the majority-class baseline. Three rules make
+it worth having:
+
+1. It fails a component that does not beat the baseline, so a broken predictor
+   cannot pass. Tests assert that a constant predictor, an inverted predictor and a
+   crashing predictor all score `failed`.
+2. A crash is scored as a wrong answer, not skipped.
+3. Synthetic ground truth yields `harness_only`, never `verified` — the harness
+   proves it discriminates, not that the capability works on markets.
+
+Scored today, through the worker job `validation.capability` (recorded as a
+`ValidationRun`, exposed by `POST /api/validation/run`):
+
+| Capability | Component | Cases | Result |
+|---|---|---|---|
+| `regime_detection` | `gaussian_hmm_fit` | 12 synthetic windows | measured, `harness_only` |
+| `regime_detection_baseline` | 20-bar realised volatility | same 12 | measured, `harness_only` |
+| `risk_veto` | `RiskGuardian` | 12 policy cases | measured, `harness_only` |
+
+**A finding worth recording.** On the regime task the fitted HMM does not beat the
+20-bar realised-volatility threshold; at a 0.6%/1.4% separation it scored 0.94
+against the baseline's 1.00. The two-state fit estimates variance over the whole
+window, including the part before the switch, while `current_regime` reports the
+last state. The harness was left as it is and the detector was not tuned to the
+benchmark. A detector change is a separate decision with its own evidence.
+
+Still absent from Stage 4: market-structure labels (no such module exists), agent
+reasoning, multi-agent coordination, and adaptive selection. The coordination
+experiment the previous audit called `NOT MEASURED` is still not measured.
 
 ## Stage 5 — options intelligence
 
@@ -137,13 +162,31 @@ be approved for research but never for execution.
 
 ## Stage 7 — learning and training
 
-**ABSENT** beyond evaluation. `app/backtesting/demo.py` measures demo fills
-against the backtest that predicted them, and `improvements.py` compares a
-candidate with a champion and rejects regressions. Nothing trains a model, and no
-`ModelVersion` row exists. The distinction the directive demands — configured,
-selected, trained, fine-tuned, evaluated, validated, deployed — is not represented
-anywhere, and inventing it before a training run exists would be a label without a
-referent.
+**IMPLEMENTED as governance plus one measurable trainer; no model is deployed.**
+
+| Piece | State | Evidence |
+|---|---|---|
+| Chronological splits with embargo | IMPLEMENTED | `app/learning/splits.py`; refuses out-of-order, overlapping or under-embargoed splits |
+| Leakage guard against the feature window | IMPLEMENTED | `assert_no_leakage`; refuses an embargo shorter than the 20-bar window |
+| Features with no look-ahead | IMPLEMENTED, proven | `app/learning/features.py`; a test mutates every price after a cut and asserts earlier rows are unchanged |
+| Deterministic trainer | IMPLEMENTED | `app/learning/trainer.py`; logistic regression, scaler fitted on training rows only, identical weights on repeat runs |
+| Out-of-sample evaluation | IMPLEMENTED | `trainer.evaluate`; validation rows cannot be passed as training |
+| Lifecycle gate | IMPLEMENTED | `app/learning/lifecycle.py`; see below |
+| Training on market data | DATA_REQUIRED | no dataset is ingested; the only training runs are on labelled synthetic series |
+| Fine-tuning | ABSENT | no foundation model is fine-tuned, and none is claimed |
+| Deployment | DISABLED | no model is deployed; the gate would refuse without an owner approval |
+
+The lifecycle is the part the directive said was "not represented anywhere". It now
+is, and each transition demands its evidence: `configured → selected` needs a
+dataset version, `→ trained` an artifact hash and metrics, `→ evaluated` out-of-sample
+rows explicitly from the test split, `→ validated` an independent reviewer who is not
+the author plus a passing regression gate, `→ deployed` an approval whose scope is
+`deploy` from someone other than the author plus a rollback target. Any stage can be
+rejected with a reason; a deployed model is withdrawn by rollback, not rejection.
+
+The distinction the directive demands — configured, selected, trained, evaluated,
+validated, deployed — is now a state machine rather than a label, and the
+fine-tuned state does not exist because no fine-tuning has happened.
 
 ## Stage 8 — shared skills and controlled activation
 
@@ -193,10 +236,10 @@ would show exists behind a route; none of it is fabricated, and the empty states
 | 1 Inspection | DONE — this document |
 | 2 Real data | PARTIAL — acquisition and licence layer done; ingestion not performed |
 | 3 Universal backtesting | IMPLEMENTED, UNUSED — no real campaign run |
-| 4 System capability testing | ABSENT |
+| 4 System capability testing | IMPLEMENTED harness; no capability VERIFIED (no dataset) |
 | 5 Options | PARTIAL — maths VERIFIED, data DATA_REQUIRED, advanced Greeks absent |
 | 6 Hybrid intelligence | PARTIAL — deterministic layers only; no LLM, no ML |
-| 7 Learning and training | ABSENT |
+| 7 Learning and training | IMPLEMENTED governance + deterministic trainer; nothing deployed |
 | 8 Skills and activation | IMPLEMENTED |
 | 9 Regression and verification | PARTIAL |
 

@@ -396,6 +396,7 @@ class HandlerTests(unittest.TestCase):
                 "ops.report",
                 "research.lab",
                 "research.quantum_scaling",
+                "validation.capability",
                 "validation.replay",
                 "validation.risk",
                 "validation.security",

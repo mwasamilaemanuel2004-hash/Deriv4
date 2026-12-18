@@ -48,7 +48,7 @@ from app.research import strategies as strategies_module
 from app.research.datafeed import DataUnavailable, SeriesRequest, source_for
 from app.research.scheduler import LabJob, run_lab_cycle
 from app.security.audit import record_audit
-from app.validation import risk_scenarios, security_checks
+from app.validation import capability_suite, risk_scenarios, security_checks
 from app.validation.replay import MAX_REPLAY_BARS, ReplayConfig, ReplaySession, verify_no_lookahead
 from app.workers.runtime import HandlerRegistry, HandlerResult, JobHandler, queue_snapshot, worker_health
 
@@ -321,6 +321,39 @@ class SecurityCheckHandler:
                 "status": summary["status"],
                 "failed": summary["failed"],
                 "unverified": summary["unverified"],
+            },
+        )
+
+
+class CapabilitySuiteHandler:
+    kind = "validation.capability"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        scores = capability_suite.run_capability_suite()
+        summary = capability_suite.summarise(scores)
+        run = _validation_run(
+            session,
+            kind="capability",
+            summary=summary,
+            results={"capabilities": summary["results"]},
+            evidence={
+                "ground_truth": "synthetic_labelled",
+                "note": (
+                    "No dataset is ingested, so every score is measured on synthetic "
+                    "ground truth. A harness_only verdict proves the harness "
+                    "discriminates; it does not prove the capability works on markets."
+                ),
+            },
+            triggered_by=job.name,
+        )
+        return HandlerResult(
+            status="succeeded",
+            detail={
+                "validation_run": run.id,
+                "status": summary["status"],
+                "verified": summary["verified"],
+                "harness_only": summary["harness_only"],
+                "failed": summary["failed"],
             },
         )
 
@@ -747,6 +780,7 @@ def default_handlers() -> list[JobHandler]:
         ReplayHandler(),
         RiskScenarioHandler(),
         SecurityCheckHandler(),
+        CapabilitySuiteHandler(),
         QuantumScalingHandler(),
         OperationsReportHandler(),
         DirectorHandler(),

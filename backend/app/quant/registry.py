@@ -720,6 +720,31 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Cost model and no-look-ahead positions are enforced in code.",
     ),
     Capability(
+        "research.capability_evaluation",
+        "research",
+        "Score intelligence components against cases with known answers",
+        Status.PARTIAL,
+        "app.validation.capability",
+        "tests/test_learning_and_capability.py",
+        "a real dataset version",
+        "The harness runs and is shown to fail a broken predictor, so it discriminates. "
+        "Every score in this deployment is measured on synthetic ground truth and is "
+        "reported as harness_only; none is verified on market data.",
+    ),
+    Capability(
+        "research.model_lifecycle",
+        "research",
+        "Chronological splits, a deterministic trainer and gated model promotion",
+        Status.PARTIAL,
+        "app.learning.lifecycle",
+        "tests/test_learning_and_capability.py",
+        "an approved dataset to train on",
+        "Splits refuse to leak, features are proven not to look ahead, training is "
+        "reproducible, and promotion refuses to skip evaluation, self-review, the "
+        "regression gate, approval or a rollback target. No model has been trained on "
+        "market data and none is deployed.",
+    ),
+    Capability(
         "research.observed_funding",
         "research",
         "Observed per-settlement funding charged inside the backtest",
