@@ -46,6 +46,45 @@ Funding is meaningless for spot equity, cash forex and cash indices, so it stays
 `None` there. Setting it on those instruments would invent a cost that does not
 exist.
 
+### Observed funding (Addendum 14)
+
+A constant rate is an assumption. `app/research/funding.py` carries the alternative:
+`FundingSeries` of `FundingObservation` events, each naming its provider, instrument,
+settlement currency, retrieval time, source reference and dataset version, and
+carrying a content hash over instrument, time, rate and currency only.
+
+```python
+CostModel(funding_series=series)   # observed, per settlement
+CostModel(funding_bps=1.0)         # assumed, per elapsed time
+```
+
+Setting both is refused. Charging happens at each event's own `settlement_time`,
+inside the half-open bar interval `(previous_bar, this_bar]`, against the position
+held *through* that interval — so an entry or exit on the settlement bar is charged
+to the position that actually held the risk, and no event is billed twice.
+
+Coverage is a first-class result, not an afterthought:
+
+| Status | Meaning |
+|---|---|
+| `FUNDING_VALIDATED` | every settlement the documented schedule implies is present |
+| `FUNDING_DATA_INCOMPLETE` | events are missing, or the window extends past the data |
+| `FUNDING_DATA_MISSING` | no observations at all |
+| `OBSERVED_FUNDING` / `CONSTANT_RATE_ASSUMPTION` | which input produced the charge |
+
+A report whose coverage is incomplete is capped below `validated` with a reason
+saying so. Cost stress (`scaled`) leaves an observed series untouched and reports
+`funding_scaled_with_costs: false`, because doubling real settlements would be a
+fabricated series rather than a stress test.
+
+`compare_funding()` runs one strategy under both inputs and returns each cash flow,
+net profit, drawdown, the difference, and the dataset version.
+
+**No provider is registered.** OKX terms are unreviewed — see
+`docs/integrations/OKX_FUNDING_SOURCE_REVIEW.md` — so every funding series in this
+repository is a synthetic test fixture, labelled as such, and no perpetual result
+rests on real carry.
+
 `evaluate()` already ran a real battery: in-sample, out-of-sample,
 walk-forward stability, Monte Carlo resampling, cost stress, parameter
 sensitivity. It already refused to call a single profitable backtest `validated`.

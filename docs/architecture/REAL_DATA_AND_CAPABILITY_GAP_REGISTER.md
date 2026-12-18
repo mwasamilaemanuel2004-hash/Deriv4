@@ -62,9 +62,12 @@ Remaining work, in order:
    bars.
 2. Crypto: Binance and Bybit answer 451 / a country block from this deployment, so
    they are unusable here for any purpose. OKX public candles, funding and open
-   interest are reachable without an account, but nothing is ingested and the
-   engine has no funding cost term — see
-   [CRYPTO_PUBLIC_DATA.md](../integrations/CRYPTO_PUBLIC_DATA.md).
+   interest are reachable without an account, but nothing is ingested. The engine
+   now charges funding — observed per settlement or as a labelled constant — so the
+   remaining blocker is a source decision, not code: OKX terms are unreviewed and
+   the source is **not registered** — see
+   [CRYPTO_PUBLIC_DATA.md](../integrations/CRYPTO_PUBLIC_DATA.md) and
+   [OKX_FUNDING_SOURCE_REVIEW.md](../integrations/OKX_FUNDING_SOURCE_REVIEW.md).
 4. Find a metals dataset whose licence permits decision use. The gold and silver
    question is a licence question before it is an engineering one.
 3. Find an S&P 500 / Nasdaq source with a decision-use licence, or accept that
@@ -81,7 +84,7 @@ Remaining work, in order:
 |---|---|
 | Crypto instrument taxonomy (spot / perpetual / dated future / option) | IMPLEMENTED, 10 instruments |
 | Crypto spot data | decision-grade source registered, 0 evaluations |
-| Crypto derivatives data (funding, OI, liquidations, options chain) | DATA_REQUIRED |
+| Crypto derivatives data (funding, OI, liquidations, options chain) | DATA_REQUIRED — the funding *consumer* is implemented and tested on synthetic series; no provider is registered, so no real funding is ingested |
 | Crypto contract specifications (fees, contract size, maintenance margin) | UNVERIFIED — no exchange account |
 | Weltrade platform selection | selectable, CONFIGURATION_REQUIRED |
 | Weltrade account types and SyntX families | declared |

@@ -720,6 +720,19 @@ CAPABILITIES: tuple[Capability, ...] = (
         "Cost model and no-look-ahead positions are enforced in code.",
     ),
     Capability(
+        "research.observed_funding",
+        "research",
+        "Observed per-settlement funding charged inside the backtest",
+        Status.DATA_REQUIRED,
+        "app.research.funding",
+        "tests/test_research_backtest.py",
+        "an approved provider funding history",
+        "The data model, coverage states and cost integration are implemented and "
+        "tested on synthetic series. No provider is registered: OKX terms are "
+        "unreviewed, so no observed funding has been ingested and no perpetual "
+        "result is validated on real carry.",
+    ),
+    Capability(
         "research.replay_validation",
         "research",
         "Replay validation on recorded data",

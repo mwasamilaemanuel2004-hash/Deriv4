@@ -178,6 +178,11 @@ docker compose build && docker compose up -d
 - `CostModel.funding_bps=None` means funding is *not modelled*, not zero, and every
   report prints `costs.funding_modelled`. Never set funding on spot equity, cash
   forex or cash indices: it would invent a cost that does not exist.
+- Observed funding lives in `app/research/funding.py`. A `FundingSeries` and a
+  constant `funding_bps` cannot both be set; a series needs timestamped bars; an
+  incomplete series caps a report below `validated`. Every series in the repo is a
+  SYNTHETIC test fixture — no provider is registered, because OKX terms are
+  unreviewed (`docs/integrations/OKX_FUNDING_SOURCE_REVIEW.md`).
 - Weltrade: no public trading API is documented. The only supported route is an
   MT5 terminal on a Windows-capable host with an authorised account; see
   `docs/integrations/WELTRADE_API_INVESTIGATION.md`.

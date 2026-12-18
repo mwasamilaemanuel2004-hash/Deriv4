@@ -75,7 +75,7 @@ class ReplayReport:
     decision_digest: str
     starting_equity: float
     ending_equity: float
-    costs: dict[str, float | bool | None]
+    costs: dict[str, object]
     produced_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
 
     @property

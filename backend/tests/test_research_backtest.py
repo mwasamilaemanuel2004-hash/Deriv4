@@ -1,10 +1,11 @@
 import unittest
+from dataclasses import replace
 
 import support  # noqa: F401  (must be imported before app modules)
 
 from app.database import SessionLocal
 from app.models import BacktestRecord, StrategyDefinition, StrategyVersion
-from app.research import backtest, strategies
+from app.research import backtest, funding, strategies
 from app.research.series import MIN_BARS, PriceSeries, SeriesError
 
 
@@ -114,6 +115,325 @@ class FundingCostTests(unittest.TestCase):
 
         unmodelled = backtest.evaluate(series, self.spec, costs=backtest.CostModel()).as_dict()
         self.assertFalse(unmodelled["costs"]["funding_modelled"])
+
+
+def observed_series(
+    *,
+    provider: str = "okx",
+    instrument: str = "BTC-USDT-SWAP",
+    currency: str = "USDT",
+    start: float = 1_700_000_000.0,
+    days: int = 600,
+    per_day: int = 3,
+    rate: float = 0.0001,
+    version: str = "synthetic-test-v1",
+) -> funding.FundingSeries:
+    """A SYNTHETIC series for exercising the code. Not historical evidence."""
+
+    interval_hours = 24.0 / per_day
+    step = interval_hours * 3600.0
+    observations = tuple(
+        funding.FundingObservation(
+            provider=provider,
+            instrument_id=instrument,
+            settlement_time=start + index * step,
+            rate=rate,
+            settlement_currency=currency,
+            retrieved_at="2026-12-18T00:00:00+00:00",
+            source_ref="synthetic fixture, not a provider response",
+            dataset_version=version,
+        )
+        for index in range(days * per_day)
+    )
+    return funding.FundingSeries(
+        provider=provider,
+        instrument_id=instrument,
+        settlement_currency=currency,
+        dataset_version=version,
+        observations=observations,
+        nominal_interval_hours=interval_hours,
+        notes=("SYNTHETIC: constructed for tests, not retrieved from a provider",),
+    )
+
+
+class FundingSeriesTests(unittest.TestCase):
+    def test_duplicate_settlements_collapse(self) -> None:
+        series = observed_series(days=2)
+        doubled = funding.FundingSeries(
+            provider=series.provider,
+            instrument_id=series.instrument_id,
+            settlement_currency=series.settlement_currency,
+            dataset_version=series.dataset_version,
+            observations=series.observations + series.observations,
+        )
+        self.assertEqual(doubled.count, 6)
+
+    def test_conflicting_rates_at_one_settlement_are_refused(self) -> None:
+        series = observed_series(days=1)
+        clash = replace(series.observations[0], rate=0.0009)
+        with self.assertRaises(funding.FundingError):
+            funding.FundingSeries(
+                provider=series.provider,
+                instrument_id=series.instrument_id,
+                settlement_currency=series.settlement_currency,
+                dataset_version=series.dataset_version,
+                observations=(series.observations[0], clash),
+            )
+
+    def test_observations_are_ordered_regardless_of_input_order(self) -> None:
+        series = observed_series(days=2)
+        shuffled = funding.FundingSeries(
+            provider=series.provider,
+            instrument_id=series.instrument_id,
+            settlement_currency=series.settlement_currency,
+            dataset_version=series.dataset_version,
+            observations=tuple(reversed(series.observations)),
+        )
+        self.assertEqual(
+            [item.settlement_time for item in shuffled.observations],
+            [item.settlement_time for item in series.observations],
+        )
+        self.assertEqual(shuffled.content_hash(), series.content_hash())
+
+    def test_a_foreign_instrument_cannot_join_a_series(self) -> None:
+        series = observed_series(days=1)
+        other = replace(series.observations[0], instrument_id="ETH-USDT-SWAP")
+        with self.assertRaises(funding.FundingError):
+            funding.FundingSeries(
+                provider=series.provider,
+                instrument_id=series.instrument_id,
+                settlement_currency=series.settlement_currency,
+                dataset_version=series.dataset_version,
+                observations=(other,),
+            )
+
+    def test_a_foreign_settlement_currency_cannot_join_a_series(self) -> None:
+        series = observed_series(days=1)
+        other = replace(series.observations[0], settlement_currency="USDC")
+        with self.assertRaises(funding.FundingError):
+            funding.FundingSeries(
+                provider=series.provider,
+                instrument_id=series.instrument_id,
+                settlement_currency=series.settlement_currency,
+                dataset_version=series.dataset_version,
+                observations=(other,),
+            )
+
+    def test_a_unit_error_rate_is_refused(self) -> None:
+        with self.assertRaises(funding.FundingError):
+            replace(observed_series(days=1).observations[0], rate=15.0)
+
+    def test_coverage_states_are_distinct(self) -> None:
+        empty = funding.FundingSeries(
+            provider="okx",
+            instrument_id="BTC-USDT-SWAP",
+            settlement_currency="USDT",
+            dataset_version="synthetic-empty",
+            observations=(),
+        )
+        self.assertEqual(empty.status(), funding.FundingStatus.FUNDING_DATA_MISSING)
+
+        regular = observed_series(days=4)
+        self.assertEqual(
+            regular.status(regular.first_time, regular.last_time), funding.FundingStatus.FUNDING_VALIDATED
+        )
+
+        gapped = funding.FundingSeries(
+            provider=regular.provider,
+            instrument_id=regular.instrument_id,
+            settlement_currency=regular.settlement_currency,
+            dataset_version=regular.dataset_version,
+            observations=regular.observations[:3] + regular.observations[6:],
+        )
+        self.assertEqual(
+            gapped.status(gapped.first_time, gapped.last_time), funding.FundingStatus.FUNDING_DATA_INCOMPLETE
+        )
+        self.assertGreater(gapped.missing_events(gapped.first_time, gapped.last_time), 0)
+
+    def test_a_window_outside_the_data_is_incomplete(self) -> None:
+        series = observed_series(days=2)
+        self.assertEqual(
+            series.status(series.first_time - 86_400, series.last_time),
+            funding.FundingStatus.FUNDING_DATA_INCOMPLETE,
+        )
+
+    def test_content_hash_tracks_rates_not_retrieval_time(self) -> None:
+        first = observed_series(days=1)
+        same_rates = funding.FundingSeries(
+            provider=first.provider,
+            instrument_id=first.instrument_id,
+            settlement_currency=first.settlement_currency,
+            dataset_version="synthetic-test-v2",
+            observations=tuple(
+                replace(item, retrieved_at="2026-12-19T00:00:00+00:00") for item in first.observations
+            ),
+        )
+        self.assertEqual(same_rates.content_hash(), first.content_hash())
+        changed = funding.FundingSeries(
+            provider=first.provider,
+            instrument_id=first.instrument_id,
+            settlement_currency=first.settlement_currency,
+            dataset_version=first.dataset_version,
+            observations=(replace(first.observations[0], rate=0.0002),) + first.observations[1:],
+        )
+        self.assertNotEqual(changed.content_hash(), first.content_hash())
+
+
+class ObservedFundingBacktestTests(unittest.TestCase):
+    """Observed funding inside the existing engine, on synthetic series."""
+
+    def setUp(self) -> None:
+        self.prices = trending(count=600, drift=0.002, wobble=0.001)
+        self.stamps = tuple(1_700_000_000.0 + index * 86_400.0 for index in range(len(self.prices)))
+        self.spec = strategies.StrategySpec(
+            key="observed", family="trend", params={"fast": 5, "slow": 20}, allow_short=True
+        )
+
+    def _series(self, stamps: tuple[float, ...] | None = None) -> PriceSeries:
+        return PriceSeries(
+            symbol="BTC-USDT-SWAP",
+            division="crypto",
+            source="test.fixture",
+            prices=tuple(self.prices),
+            timestamps=self.stamps if stamps is None else stamps,
+        )
+
+    def test_a_constant_and_a_series_cannot_both_be_set(self) -> None:
+        with self.assertRaises(ValueError):
+            backtest.CostModel(funding_bps=1.0, funding_series=observed_series())
+
+    def test_a_series_without_timestamps_is_refused(self) -> None:
+        with self.assertRaises(funding.FundingError):
+            backtest.run_backtest(
+                self._series(()), self.spec, costs=backtest.CostModel(funding_series=observed_series())
+            )
+
+    def test_long_pays_every_settlement(self) -> None:
+        series = observed_series()
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=series)
+        )
+        self.assertGreater(result.funding_cash_flow, 0.0)
+        self.assertGreater(result.funding_events_seen, 1)
+        self.assertLess(result.equity[-1], backtest.run_backtest(self._series(), self.spec).equity[-1])
+
+    def test_a_negative_rate_credits_a_long(self) -> None:
+        series = observed_series(rate=-0.0002)
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=series)
+        )
+        self.assertLess(result.funding_cash_flow, 0.0)
+
+    def test_flat_bars_are_seen_but_not_charged(self) -> None:
+        series = observed_series()
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=series)
+        )
+        self.assertGreaterEqual(result.funding_events_seen, result.funding_events_flat)
+        self.assertEqual(
+            result.funding_events_seen,
+            result.funding_events_flat + self._charged_events(result),
+        )
+
+    @staticmethod
+    def _charged_events(result: backtest.BacktestResult) -> int:
+        return result.funding_events_seen - result.funding_events_flat
+
+    def test_events_outside_the_window_are_not_charged(self) -> None:
+        late = observed_series(start=1_700_000_000.0 + 600 * 86_400.0)
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=late)
+        )
+        self.assertEqual(result.funding_events_seen, 0)
+        self.assertEqual(result.funding_cash_flow, 0.0)
+
+    def test_events_before_the_window_are_not_charged(self) -> None:
+        early = observed_series(start=1_600_000_000.0)
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=early)
+        )
+        self.assertEqual(result.funding_events_seen, 0)
+
+    def test_multiple_settlements_inside_one_bar_all_apply(self) -> None:
+        dense = observed_series()
+        result = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=dense)
+        )
+        per_bar = 86_400.0 / (8 * 3600.0)
+        self.assertAlmostEqual(result.funding_events_seen / (len(self.prices) - 1), per_bar, delta=0.5)
+
+    def test_observed_and_constant_differ_when_rates_differ(self) -> None:
+        observed = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=observed_series(rate=0.0004))
+        )
+        constant = backtest.run_backtest(
+            self._series(), self.spec, costs=backtest.CostModel(funding_bps=1.0, funding_interval_hours=8.0)
+        )
+        self.assertNotAlmostEqual(observed.funding_cash_flow, constant.funding_cash_flow, places=6)
+        self.assertGreater(observed.funding_cash_flow, constant.funding_cash_flow)
+
+    def test_an_observed_series_is_not_scaled_by_cost_stress(self) -> None:
+        model = backtest.CostModel(funding_series=observed_series()).scaled(2.0)
+        self.assertIsNotNone(model.funding_series)
+        self.assertEqual(model.as_dict()["funding_scaled_with_costs"], False)
+        self.assertEqual(backtest.CostModel(funding_bps=1.0).scaled(2.0).funding_bps, 2.0)
+
+    def test_the_report_names_the_source_and_its_coverage(self) -> None:
+        report = backtest.evaluate(
+            self._series(), self.spec, costs=backtest.CostModel(funding_series=observed_series())
+        )
+        block = report.as_dict()["funding"]
+        self.assertEqual(block["source"], str(funding.FundingStatus.OBSERVED_FUNDING))
+        self.assertEqual(block["provider"], "okx")
+        self.assertEqual(block["instrument_id"], "BTC-USDT-SWAP")
+        self.assertEqual(block["settlement_currency"], "USDT")
+        self.assertEqual(block["dataset_version"], "synthetic-test-v1")
+        self.assertTrue(block["content_hash"])
+        self.assertIn("events_seen", block)
+
+    def test_incomplete_coverage_cannot_reach_validated(self) -> None:
+        gapped = observed_series()
+        holed = funding.FundingSeries(
+            provider=gapped.provider,
+            instrument_id=gapped.instrument_id,
+            settlement_currency=gapped.settlement_currency,
+            dataset_version=gapped.dataset_version,
+            observations=gapped.observations[:1500] + gapped.observations[1600:],
+        )
+        report = backtest.evaluate(self._series(), self.spec, costs=backtest.CostModel(funding_series=holed))
+        self.assertNotEqual(report.status, "validated")
+        self.assertEqual(
+            report.as_dict()["funding"]["status"], str(funding.FundingStatus.FUNDING_DATA_INCOMPLETE)
+        )
+        self.assertTrue(any("funding coverage" in reason for reason in report.reasons))
+
+    def test_a_report_without_funding_says_so(self) -> None:
+        block = backtest.evaluate(self._series(), self.spec).as_dict()["funding"]
+        self.assertIsNone(block["source"])
+        self.assertIn("optimistic", " ".join(block["assumptions"]))
+
+    def test_comparison_reports_both_models_and_their_gap(self) -> None:
+        comparison = backtest.compare_funding(
+            self._series(), self.spec, observed=observed_series(rate=0.0002), constant_bps=1.0
+        )
+        self.assertEqual(comparison["observed"]["status"], str(funding.FundingStatus.FUNDING_VALIDATED))
+        self.assertEqual(
+            comparison["constant"]["status"], str(funding.FundingStatus.CONSTANT_RATE_ASSUMPTION)
+        )
+        self.assertAlmostEqual(
+            comparison["difference"]["cash_flow"],
+            comparison["observed"]["cash_flow"] - comparison["constant"]["cash_flow"],
+        )
+        self.assertEqual(comparison["dataset_version"], "synthetic-test-v1")
+
+    def test_comparison_is_reproducible(self) -> None:
+        first = backtest.compare_funding(
+            self._series(), self.spec, observed=observed_series(), constant_bps=1.0
+        )
+        second = backtest.compare_funding(
+            self._series(), self.spec, observed=observed_series(), constant_bps=1.0
+        )
+        self.assertEqual(first, second)
 
 
 class SeriesTests(unittest.TestCase):

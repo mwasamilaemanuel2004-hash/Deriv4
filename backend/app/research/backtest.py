@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import BacktestRecord, StrategyDefinition, StrategyVersion
+from app.research.funding import FundingError, FundingSeries, FundingStatus
 from app.research.metrics import Trade, compute_metrics
 from app.research.series import PriceSeries
 from app.research.strategies import StrategySpec, positions_for
@@ -34,6 +35,11 @@ class CostModel:
     leaves it out is optimistic by exactly that amount, so the distinction is
     carried in the model and printed in every report rather than defaulted to 0.0.
     A positive rate is what a long pays per interval; a short receives it.
+
+    ``funding_series`` is observed history and takes precedence in the sense that the
+    two cannot both be set: a constant rate is an assumption, a series is evidence,
+    and a result has to say which one produced it. ``funding_bps`` is kept as the
+    documented approximation so a series can be compared against it.
     """
 
     fee_bps: float = 0.0
@@ -41,12 +47,15 @@ class CostModel:
     slippage_bps: float = 0.5
     funding_bps: float | None = None
     funding_interval_hours: float = 8.0
+    funding_series: FundingSeries | None = None
 
     def __post_init__(self) -> None:
         if min(self.fee_bps, self.spread_bps, self.slippage_bps) < 0:
             raise ValueError("costs cannot be negative")
         if self.funding_interval_hours <= 0:
             raise ValueError("funding_interval_hours must be positive")
+        if self.funding_series is not None and self.funding_bps is not None:
+            raise ValueError("set either an observed funding series or a constant rate, not both")
 
     @property
     def total_bps(self) -> float:
@@ -54,19 +63,34 @@ class CostModel:
 
     @property
     def funding_modelled(self) -> bool:
-        return self.funding_bps is not None
+        return self.funding_bps is not None or self.funding_series is not None
+
+    @property
+    def funding_source(self) -> FundingStatus | None:
+        if self.funding_series is not None:
+            return FundingStatus.OBSERVED_FUNDING
+        if self.funding_bps is not None:
+            return FundingStatus.CONSTANT_RATE_ASSUMPTION
+        return None
 
     def scaled(self, factor: float) -> "CostModel":
+        """Scale the modelled costs for stress testing.
+
+        An observed series is not scaled: doubling real settlements would be a
+        fabricated series, not a stress test. The report says so rather than
+        quietly returning something that looks stressed.
+        """
         return CostModel(
             fee_bps=self.fee_bps * factor,
             spread_bps=self.spread_bps * factor,
             slippage_bps=self.slippage_bps * factor,
             funding_bps=None if self.funding_bps is None else self.funding_bps * factor,
             funding_interval_hours=self.funding_interval_hours,
+            funding_series=self.funding_series,
         )
 
-    def as_dict(self) -> dict[str, float | bool | None]:
-        return {
+    def as_dict(self) -> dict[str, object]:
+        payload: dict[str, object] = {
             "fee_bps": self.fee_bps,
             "spread_bps": self.spread_bps,
             "slippage_bps": self.slippage_bps,
@@ -74,7 +98,12 @@ class CostModel:
             "funding_bps": self.funding_bps,
             "funding_interval_hours": self.funding_interval_hours,
             "funding_modelled": self.funding_modelled,
+            "funding_source": None if self.funding_source is None else str(self.funding_source),
+            "funding_scaled_with_costs": self.funding_series is None,
         }
+        if self.funding_series is not None:
+            payload["funding"] = self.funding_series.as_dict()
+        return payload
 
 
 @dataclass(frozen=True)
@@ -89,6 +118,12 @@ class BacktestResult:
     positions: tuple[int, ...]
     trades: tuple[Trade, ...]
     metrics: dict[str, float | int | None]
+    #: Funding actually charged, positive when it cost the account money.
+    funding_cash_flow: float = 0.0
+    #: Settlement events the run saw inside its window, charged or not.
+    funding_events_seen: int = 0
+    #: Events skipped because the position was flat when they settled.
+    funding_events_flat: int = 0
 
     @property
     def net_profit(self) -> float:
@@ -114,6 +149,15 @@ def run_backtest(
     positions = positions_for(spec, series)
     funding_rate = None if cost_model.funding_bps is None else cost_model.funding_bps / 10_000.0
     funding_interval = cost_model.funding_interval_hours * 3600.0
+    funding_series = cost_model.funding_series
+    if funding_series is not None and not stamps:
+        raise FundingError(
+            "an observed funding series needs timestamped bars; without them no settlement "
+            "can be placed inside the holding interval"
+        )
+    funding_cash_flow = 0.0
+    funding_events_seen = 0
+    funding_events_flat = 0
 
     equity: list[float] = [starting_equity]
     trades: list[Trade] = []
@@ -158,10 +202,24 @@ def run_backtest(
                     )
                 open_entry = (index, prices[index], running)
                 running -= half
-        if funding_rate is not None and position != 0 and stamps:
+        # Funding belongs to the position held *through* the bar, which is the one
+        # that was open before this bar's decision executes at its close. Charging the
+        # new position would bill an interval it did not hold.
+        if funding_rate is not None and previous_position != 0 and stamps:
             elapsed = stamps[index] - stamps[index - 1]
             if elapsed > 0:
-                running -= position * funding_rate * (elapsed / funding_interval) * running
+                charged = previous_position * funding_rate * (elapsed / funding_interval) * running
+                running -= charged
+                funding_cash_flow += charged
+        if funding_series is not None and stamps:
+            for event in funding_series.events_between(stamps[index - 1], stamps[index]):
+                funding_events_seen += 1
+                if previous_position == 0:
+                    funding_events_flat += 1
+                    continue
+                charged = previous_position * event.rate * running
+                running -= charged
+                funding_cash_flow += charged
         equity.append(running * (1.0 + position * (prices[index] / prices[index - 1] - 1.0)))
         previous_position = position
 
@@ -197,6 +255,9 @@ def run_backtest(
         positions=positions,
         trades=tuple(trades),
         metrics=metrics.as_dict(),
+        funding_cash_flow=funding_cash_flow,
+        funding_events_seen=funding_events_seen,
+        funding_events_flat=funding_events_flat,
     )
 
 
@@ -248,7 +309,9 @@ class ProofReport:
     status: ProofStatus
     reasons: tuple[str, ...] = field(default_factory=tuple)
     bars_per_year: float = 252.0
-    costs: dict[str, float | bool | None] = field(default_factory=dict)
+    costs: dict[str, object] = field(default_factory=dict)
+    #: What produced the carry charge, and how much of the window it covers.
+    funding: dict[str, object] = field(default_factory=dict)
 
     @property
     def fingerprint(self) -> str:
@@ -268,6 +331,7 @@ class ProofReport:
             "sample_size": self.sample_size,
             "status": self.status,
             "costs": self.costs,
+            "funding": self.funding,
             "in_sample": self.in_sample,
             "out_of_sample": self.out_of_sample,
             "walk_forward": [
@@ -325,6 +389,7 @@ def evaluate(
             reasons=(str(error),),
             bars_per_year=bars_per_year,
             costs=cost_model.as_dict(),
+            funding=_funding_report(cost_model, None, None),
         )
 
     in_sample = run_backtest(
@@ -390,6 +455,12 @@ def evaluate(
     if oos_consistency is None or oos_consistency < rules.min_consistency:
         reasons.append(f"out-of-sample consistency {oos_consistency} < {rules.min_consistency}")
 
+    funding = _funding_report(cost_model, series, out_sample)
+    if funding["status"] in (FundingStatus.FUNDING_DATA_INCOMPLETE, FundingStatus.FUNDING_DATA_MISSING):
+        reasons.append(
+            f"funding coverage is {funding['status']}: this is not a fully validated perpetual backtest"
+        )
+
     if oos_trades < rules.min_trades:
         status: ProofStatus = "insufficient_data"
     elif oos_net <= 0 or (ruin is not None and ruin > 2 * rules.max_ruin_probability):
@@ -415,7 +486,115 @@ def evaluate(
         reasons=tuple(reasons),
         bars_per_year=bars_per_year,
         costs=cost_model.as_dict(),
+        funding=funding,
     )
+
+
+def _funding_report(
+    cost_model: CostModel,
+    series: PriceSeries | None,
+    result: BacktestResult | None,
+) -> dict[str, object]:
+    """Carry evidence for the report, never a guess dressed as one."""
+    block: dict[str, object] = {
+        "source": None if cost_model.funding_source is None else str(cost_model.funding_source),
+        "status": str(FundingStatus.FUNDING_DATA_MISSING),
+        "cash_flow": 0.0 if result is None else result.funding_cash_flow,
+        "events_seen": 0 if result is None else result.funding_events_seen,
+        "events_flat": 0 if result is None else result.funding_events_flat,
+        "cash_flow_scope": "out_of_sample",
+        "assumptions": [],
+    }
+    assumptions = block["assumptions"]
+    assert isinstance(assumptions, list)
+
+    if cost_model.funding_source is None:
+        block["status"] = None
+        assumptions.append(
+            "funding is not modelled, so this result is optimistic for any perpetual "
+            "instrument by exactly the carry it never charged"
+        )
+        return block
+
+    if cost_model.funding_series is None:
+        block["status"] = str(FundingStatus.CONSTANT_RATE_ASSUMPTION)
+        assumptions.append(
+            f"a constant {cost_model.funding_bps} bps per {cost_model.funding_interval_hours:g}h is "
+            "assumed; it is not observed history"
+        )
+        return block
+
+    observed = cost_model.funding_series
+    block.update(observed.as_dict())
+    if series is None or not series.timestamps:
+        block["status"] = str(FundingStatus.FUNDING_DATA_INCOMPLETE)
+        assumptions.append("the window carries no timestamps, so coverage cannot be established")
+        return block
+    start, end = series.timestamps[0], series.timestamps[-1]
+    block["status"] = str(observed.status(start, end))
+    block["missing_events"] = observed.missing_events(start, end)
+    block["window"] = {"start": start, "end": end}
+    if block["status"] != str(FundingStatus.FUNDING_VALIDATED):
+        assumptions.append(
+            f"{block['missing_events']} settlements implied by the documented schedule are "
+            "absent from the window; the charge is therefore a lower bound"
+        )
+    return block
+
+
+def compare_funding(
+    series: PriceSeries,
+    spec: StrategySpec,
+    *,
+    observed: FundingSeries,
+    constant_bps: float,
+    interval_hours: float = 8.0,
+    starting_equity: float = 10_000.0,
+    seed: int = 0,
+) -> dict[str, object]:
+    """Run the same strategy under observed funding and under the constant assumption."""
+    if not series.timestamps:
+        raise FundingError("comparison needs timestamped bars")
+    observed_run = run_backtest(
+        series,
+        spec,
+        costs=CostModel(funding_series=observed),
+        starting_equity=starting_equity,
+        seed=seed,
+    )
+    assumed_run = run_backtest(
+        series,
+        spec,
+        costs=CostModel(funding_bps=constant_bps, funding_interval_hours=interval_hours),
+        starting_equity=starting_equity,
+        seed=seed,
+    )
+
+    def _drawdown(result: BacktestResult) -> float | None:
+        value = result.metrics.get("max_drawdown_pct")
+        return None if value is None else float(value)
+
+    return {
+        "observed": {
+            "cash_flow": observed_run.funding_cash_flow,
+            "net_profit": observed_run.net_profit,
+            "max_drawdown_pct": _drawdown(observed_run),
+            "status": str(observed.status(series.timestamps[0], series.timestamps[-1])),
+        },
+        "constant": {
+            "rate_bps": constant_bps,
+            "interval_hours": interval_hours,
+            "cash_flow": assumed_run.funding_cash_flow,
+            "net_profit": assumed_run.net_profit,
+            "max_drawdown_pct": _drawdown(assumed_run),
+            "status": str(FundingStatus.CONSTANT_RATE_ASSUMPTION),
+        },
+        "difference": {
+            "cash_flow": observed_run.funding_cash_flow - assumed_run.funding_cash_flow,
+            "net_profit": observed_run.net_profit - assumed_run.net_profit,
+        },
+        "dataset_version": observed.dataset_version,
+    }
 
 
 def _walk_forward(
