@@ -36,11 +36,12 @@ VALIDATION_KINDS = {
     "replay": "validation.replay",
     "quantum_scaling": "research.quantum_scaling",
     "report": "ops.report",
+    "capability": "validation.capability",
 }
 
 
 class RunRequest(BaseModel):
-    kind: str = Field(pattern="^(risk_scenarios|security|replay|quantum_scaling|report)$")
+    kind: str = Field(pattern="^(risk_scenarios|security|replay|quantum_scaling|report|capability)$")
     symbol: str | None = Field(default=None, max_length=48)
     strategy: str = Field(default="trend.sma_cross", max_length=64)
     sizes: list[int] | None = None
@@ -74,7 +75,7 @@ def summary(user: SystemReader, db: DbSession) -> dict[str, object]:
     config = _worker_config()
     latest = {
         kind: latest_validation(db, kind)
-        for kind in ("risk_scenarios", "security", "replay", "quantum_scaling", "ops.report")
+        for kind in ("risk_scenarios", "security", "replay", "quantum_scaling", "ops.report", "capability")
     }
     benchmarks = db.scalar(select(func.count()).select_from(QuantumBenchmark)) or 0
     hardware_runs = (
@@ -118,6 +119,8 @@ def summary(user: SystemReader, db: DbSession) -> dict[str, object]:
             for run in last_runs
         ],
         "blockers": [
+            "No dataset is ingested: capability scores are measured on synthetic ground truth and "
+            "can reach harness_only, never verified.",
             "No execution gateway: order-level validation scenarios are blocked.",
             "No quantum hardware: benchmarks run on the statevector simulator only.",
             "No adapters beyond Deriv: six divisions have no data source.",

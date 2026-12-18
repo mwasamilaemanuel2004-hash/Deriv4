@@ -38,6 +38,8 @@ PERMISSION_DESCRIPTIONS: dict[str, str] = {
     "intelligence.operate": "Run director surveys and queue strategy evaluations",
     "governance.read": "Read incidents, execution modes and authorizations",
     "governance.operate": "Acknowledge incidents, change modes and trigger the emergency stop",
+    "super_agent.read": "Read Super Agent modes, objectives and bot reviews",
+    "super_agent.operate": "Create objectives and review bots through Super Agent",
     "admin.users": "Manage users and roles",
 }
 
@@ -55,6 +57,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "research.read",
         "intelligence.read",
         "governance.read",
+        "super_agent.read",
+        "super_agent.operate",
     },
     "viewer": {
         "account.read",
@@ -65,6 +69,7 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "research.read",
         "intelligence.read",
         "governance.read",
+        "super_agent.read",
     },
     "risk_operator": {
         "account.read",
@@ -89,6 +94,8 @@ ROLE_PERMISSIONS: dict[str, set[str]] = {
         "intelligence.read",
         "intelligence.operate",
         "governance.read",
+        "super_agent.read",
+        "super_agent.operate",
     },
 }
 

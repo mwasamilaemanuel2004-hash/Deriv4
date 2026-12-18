@@ -22,6 +22,20 @@ const STATE_LABELS: Record<CapabilityState, string> = {
   unavailable: "Unavailable",
 };
 
+// The descriptor publishes detailed capability keys; the summary keys are only
+// present on the placeholder providers. Resolve the detailed ones so a real
+// adapter is never rendered as a blank cell.
+const ADAPTER_CAPABILITIES = ["connection", "websocket_connection"] as const;
+const MARKET_DATA_CAPABILITIES = ["market_data", "public_market_data", "tick_history"] as const;
+
+function capabilityState(capabilities: Record<string, CapabilityState>, keys: readonly string[]) {
+  for (const key of keys) {
+    const value = capabilities[key];
+    if (value) return value;
+  }
+  return null;
+}
+
 function stateClass(state: string) {
   if (state === "verified" || state === "implemented" || state === "ok") return "ok";
   if (state === "tested") return "info";
@@ -143,8 +157,8 @@ export function SystemPanel() {
                           {STATE_LABELS[division.state] ?? division.state}
                         </span>
                       </td>
-                      <td>{division.providers.length > 0 ? division.providers.join(", ") : "None connected"}</td>
-                      <td>{division.execution_available ? "Available" : "Not available"}</td>
+                      <td>{division.providers.length > 0 ? division.providers.join(", ") : "None declared"}</td>
+                      <td>{division.execution_available ? "adapter present" : "no adapter"}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -159,29 +173,39 @@ export function SystemPanel() {
             <div className="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Provider</th><th>Connection</th><th>Market data</th><th>Probe</th></tr>
+                  <tr><th>Provider</th><th>Adapter</th><th>Market data</th><th>Probe</th></tr>
                 </thead>
                 <tbody>
-                  {integrations.map((integration) => (
-                    <tr key={integration.provider}>
-                      <td><strong>{integration.display_name}</strong><small>{integration.provider}</small></td>
-                      <td>
-                        <span className={`system-badge ${stateClass(integration.capabilities.connection)}`}>
-                          {STATE_LABELS[integration.capabilities.connection] ?? integration.capabilities.connection}
-                        </span>
-                      </td>
-                      <td>
-                        {STATE_LABELS[integration.capabilities.market_data] ?? integration.capabilities.market_data}
-                      </td>
-                      <td>{integration.probe_supported ? "Supported" : "Not available"}</td>
-                    </tr>
-                  ))}
+                  {integrations.map((integration) => {
+                    const adapter = capabilityState(integration.capabilities, ADAPTER_CAPABILITIES);
+                    const marketData = capabilityState(integration.capabilities, MARKET_DATA_CAPABILITIES);
+                    return (
+                      <tr key={integration.provider}>
+                        <td><strong>{integration.display_name}</strong><small>{integration.provider}</small></td>
+                        <td>
+                          {adapter ? (
+                            <span className={`system-badge ${stateClass(adapter)}`}>
+                              {STATE_LABELS[adapter] ?? adapter}
+                            </span>
+                          ) : (
+                            <span className="system-badge neutral">Not declared</span>
+                          )}
+                        </td>
+                        <td>{marketData ? STATE_LABELS[marketData] ?? marketData : "Not declared"}</td>
+                        <td>{integration.probe_supported ? "Supported" : "Not available"}</td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="system-state">No integrations are registered.</div>
           )}
+          <p className="inline-help">
+            Adapter and market-data states come from the provider descriptor. Live connectivity is only
+            known from a probe.
+          </p>
 
           {architecture && architecture.limitations.length > 0 && (
             <>

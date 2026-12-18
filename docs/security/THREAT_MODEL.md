@@ -39,15 +39,63 @@ history, agent configuration, audit trail.
 ### T3. Credential stuffing / brute force on login
 
 - Mitigations: nginx 10 r/m per IP, application 10 r/m auth bucket, Argon2 cost,
-  denied logins audited with source IP.
+  denied logins audited with source IP, and a confirmed second factor turns a
+  stolen password into a challenge the attacker cannot answer. The factor itself
+  locks for fifteen minutes after five wrong codes.
 - Residual: distributed attacks from many IPs are only visible in the audit trail.
+  An account that has not enrolled a factor is still password-only.
+
+### T3a. Second factor bypassed or removed by the attacker
+
+- Vectors: replaying a code, brute-forcing the six digits, using a challenge
+  token as a session, or turning the factor off from a borrowed session.
+- Mitigations: each code is accepted once (`last_used_step`) and five failures
+  lock the factor; the challenge token carries `typ=mfa` and
+  `decode_access_token` refuses it, so it opens exactly one route; disabling
+  needs the password *and* a current code; recovery codes are argon2 hashes,
+  single-use, and regenerating them needs a TOTP code; an administrator reset is
+  audited as `admin.mfa.reset`.
+- Residual: an administrator can remove any factor without the user's code. That
+  is the lost-phone recovery path and the reason `admin.users` is a sensitive
+  permission. A code read off the screen before it expires still works once.
+
+### T3b. A stolen session performs a live action
+
+- Vectors: an access token lifted from a browser, or a session left open on a
+  shared machine, used to submit a live order or change roles.
+- Mitigations: both actions require a second factor proven within 300 seconds
+  (`app/security/step_up.py`), so the token alone is not enough after the window
+  closes. The refusal is `403 step_up_required` and is audited as
+  `auth.step_up.denied`; the operator re-proves the factor through
+  `POST /api/auth/mfa/step-up` without ending the session.
+- Residual: an account with no confirmed factor has nothing to step up with, so
+  the control does nothing for it. Live execution is still blocked by
+  `LIVE_TRADING_ENABLED=false`, and a stolen token can still read data and submit
+  paper orders. Storing broker credentials and the emergency stop are not behind
+  step-up yet.
 
 ### T4. Privilege escalation through the API
 
 - Mitigations: `require_permission` on every system endpoint; roles seeded
-  server-side; users cannot assign their own roles (no endpoint exists yet).
-- Residual: no endpoint exists for role management, so role changes are manual
-  SQL. That is a control gap for Phase 2, not an escalation path today.
+  server-side; role changes go through `PUT /api/admin/users/{id}/roles`, which
+  needs `admin.users`, refuses an unknown role, refuses to let an administrator
+  drop their own admin role, and is audited as `admin.roles.update`.
+- Residual: an administrator can grant `admin` to another account, and there is
+  no second approver. Role changes are the highest-impact action in the system
+  and are protected by a single permission plus, for an enrolled administrator, a
+  second factor proven in the last five minutes.
+
+### T4a. An agent exceeds its mandate
+
+- Vectors: a model emits a step outside its grant, sizes an order, or claims to
+  have executed.
+- Mitigations: every step is a `Proposal` judged by `agent_policy.enforce` before
+  anything happens; a refusal stops the task and is never retried; no policy
+  grants execution and `max_proposal_notional` is zero everywhere; the runtime
+  report carries `executed: false` as a constant.
+- Residual: the steps are supplied by the caller today, so the runtime bounds
+  what an agent may *do* but does not yet constrain what a model may *say*. That
+  is the same boundary the model will enter through.
 
 ### T5. Live-order submission by an unauthorized actor
 

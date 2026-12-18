@@ -22,6 +22,21 @@ modes).
   planning).
 - `backend/app/research` — Phase 4 validation layer: `series`, `metrics`,
   `strategies`, `backtest`, `datafeed`, `scheduler`. No order path.
+- `backend/app/backtesting/` — the strategy validation department layered over
+  `app/research` (it never runs its own engine): `gates` (ordered acceptance
+  ladder, always `execution_permitted=false`), `multiple_testing` (deflated
+  Sharpe, PBO via CSCV), `regimes` (window-level regime split), `weaknesses`
+  (measured findings), `improvements` (champion vs candidate, regressions
+  rejected), `coverage` (which instrument is tested, per division),
+  `department` (18 logical roles with honest capabilities), and the evidence
+  layer that answers what used to be asked of the caller: `provenance` (engine
+  version + series fingerprint, checked by `GET /records/{id}/reproduce`),
+  `benchmark` (buy-and-hold stored beside every result), `demo` (FIFO-matched
+  fills instead of typed demo numbers), `portfolio` (correlation and combined
+  drawdown across symbols) and `campaign` (plan + run every cell an ingested
+  dataset supports; job kind `backtest.campaign`). `app/api/backtesting.py`
+  exposes it (`research.read` / `research.operate`); team `backtesting.department`
+  in HMACA. See `docs/architecture/BACKTESTING_DEPARTMENT.md`.
 - `backend/app/markets/behaviour.py` — MBPI profiles (regime, volatility,
   autocorrelation, motifs, sessions, strategy compatibility).
 - `backend/app/orchestration/risk_metrics.py` — VaR/CVaR/drawdown/concentration
@@ -30,12 +45,68 @@ modes).
 - `backend/app/api/quantum.py` — research API (`quantum.read` / `quantum.operate`).
 - `backend/app/api/research.py` — validation API (`research.read` / `research.operate`).
 - `backend/app/workers/` — `runtime.py` (queue, claims, retries, dead letter,
-  heartbeat) and `handlers.py` (job kinds). `backend/scripts/worker.py` is the CLI.
+  heartbeat), `handlers.py` (job kinds) and `recovery.py` (supervised repairs:
+  `assess` writes nothing, `apply` runs only the three allowlisted queue repairs
+  and audits each one; `FORBIDDEN` names the money-moving actions it refuses).
+  `backend/scripts/worker.py` is the CLI.
+- `backend/app/platforms/` — platform selection and instrument identity:
+  `contracts.py` (`InstrumentKind`, `InstrumentSpec` whose unset fields are
+  unknown rather than typical, `validate_spec` semantics), `crypto.py` (spot,
+  perpetual, dated future and option as four instruments, derivatives
+  DATA_REQUIRED), `weltrade.py` (selectable, zero symbols asserted, SyntX kept
+  distinct from Deriv synthetics) and `selection.py` (platform state read from
+  the integration registry; eligibility from datasets and backtest records;
+  `execution_permitted` always False). Exposed at `/api/platforms`. See
+  `docs/integrations/WELTRADE.md` and `docs/architecture/CRYPTO_INSTRUMENTS.md`.
+- `backend/app/capabilities/` — the skill registry and its activation gate:
+  `contracts.py` (the fourteen operational states, scopes, the `Skill` contract),
+  `registry.py` (fourteen skills, each naming a module and a test) and
+  `activation.py` (per-market state from evidence; `ACTIVE` only from a recorded
+  approval row; refusals for self-approval, incompatible markets, missing
+  evidence, `DATA_REQUIRED` skills and live scope). Exposed at
+  `/api/capabilities`. See `docs/architecture/CAPABILITY_ACTIVATION.md`.
+- `backend/app/hmaca/` — the hierarchy registry: `teams.py` (one team per
+  department with code, plus `ABSENT_DEPARTMENTS`), `probes.py` (executable
+  claims), `discovery.py` (status from probes), `capability.py` (the seventeen
+  directive fields per team, each labelled measured or declared). Exposed at
+  `/api/hmaca/{teams,capabilities,recovery/*,delegate}`. See
+  `docs/architecture/HMACA.md` and `docs/architecture/HMACA_AUDIT.md`.
 - `backend/app/data/datasets.py` — ingestion, quality report, content hash,
   version lineage, freshness gate.
 - `backend/app/validation/` — `replay.py`, `risk_scenarios.py`, `security_checks.py`.
 - `backend/app/security/redaction.py` — shared credential redactor.
 - `backend/app/markets/readiness.py` — division readiness from evidence.
+- `backend/app/markets/quotes.py` — quote timestamp integrity: `assess()` (eight
+  statuses) and `QuoteLedger` (provider time/sequence regressions). Used by
+  `app/execution/evidence.py`; the verdict is stored on every order.
+- `backend/app/news/` — news and event intelligence: `contracts`, `classify`,
+  `impact`, `sources`, `pipeline` (pure) and `store` (the only place an
+  `EventRecord` meets the database). Deterministic; no adapter fetches anything.
+  `app/api/news.py` exposes it. See `docs/intelligence/NEWS_EVENT_INTELLIGENCE.md`.
+- `backend/app/capital/` — `tiers`, `sessions`, `feasibility`, `suitability`,
+  `checklist`: capital planning and the pre-trade rules. Advisory only — the
+  Risk Guardian remains the gate. `app/api/capital.py` exposes it; the dashboard
+  panel is `CapitalPanel.tsx`. See `docs/intelligence/CAPITAL_AND_SESSIONS.md`.
+- `backend/app/provenance/` — one contract for non-price measurements (`contracts`),
+  per-category freshness (`freshness`), refusal-only validation (`quality`),
+  capability matrix (`capabilities`), and the three research refusals
+  (`readiness`). `app/api/provenance.py`; table `data_observations` (0014).
+  Macro/options/order flow are DATA_REQUIRED: no provider is configured.
+  See `docs/data/DATA_PROVENANCE.md`.
+- `backend/app/observability/latency.py` — bounded recorder, nearest-rank
+  percentiles, `GET /api/system/latency` (this process only). Baseline in
+  `docs/operations/LATENCY_BASELINE.md`; benchmark in `scripts/benchmark_latency.py`.
+- `backend/app/schedule/` — weekly rest cycle: `policy` (Friday 18:00 EAT shutdown,
+  Saturday 18:00 restart), `cycle` (phase from the clock, never cached), `plan`
+  (shutdown assessment using the real execution gate). `app/api/schedule.py`.
+  Position horizon lives on `positions.horizon`; `unclassified` is never closed.
+  See `docs/operations/WEEKLY_CYCLE.md`.
+- `backend/app/alerts/` — alert delivery (MW-007): `contracts`, `channels`
+  (local sink, webhook), `policy` (cooldown, retry budget, severity routing),
+  `service` (the `alert_deliveries` writer), `sources` (health, incidents,
+  security, material events) and `sweep` (collect → deliver → escalate).
+  `app/api/alerts.py` exposes it. Jobs `alerts.sweep` and `news.retention`.
+  See `docs/operations/ALERTS.md`.
 - `backend/app/api/validation.py` — validation centre API (`system.read` / `system.operate`).
 - `backend/app/intelligence/` — Phase 5: `director.py` (survey and dispatch,
   gated on recorded provider connectivity), `champion.py` (six evidence gates,
@@ -46,13 +117,17 @@ modes).
 - `backend/app/api/intelligence.py`, `backend/app/api/governance.py` — Phase 5 APIs.
 - `backend/migrations` — Alembic (`0001_baseline`, `0002_platform_foundation`,
   `0003_quantum_research`, `0004_research_indexes`, `0005_validation_records`,
-  `0006_autonomous_operations`, `0007_champion_history`). The current head is
+  `0006_autonomous_operations`, `0007_champion_history`, `0008_execution_gateway`,
+  `0009_execution_sizing_evidence`, `0010_super_agent`, `0011_market_events`,
+  `0012_alert_deliveries`).
+  The current head is
   asserted in `tests/test_migrations.py`, `tests/test_api_system.py` and
   `.github/workflows/ci.yml`; bump all three when adding a migration.
 - `backend/tests` — `unittest`; `support.py` must be imported before `app.*`.
 - `frontend/src` — React + TypeScript. `SystemPanel.tsx` (Phase 1),
   `ResearchPanel.tsx` (Phase 3), `ValidationPanel.tsx` (Phase 4),
-  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5).
+  `OperationsPanel.tsx` (Phase 4C/4D), `IntelligencePanel.tsx` (Phase 5),
+  `ExecutionPanel.tsx` (B5, read-only).
 - `docs/` — architecture, security, integrations, operations, testing, roadmap,
   `quantum/` and `research/`.
 
@@ -63,7 +138,7 @@ modes).
 cd backend
 ../.venv/bin/python -m unittest discover -s tests -v
 ../.venv/bin/ruff check app tests && ../.venv/bin/ruff format --check app tests
-../.venv/bin/mypy app
+../.venv/bin/mypy app   # CI pins mypy>=1.11,<2; check with that range, not a 2.x install
 ../.venv/bin/bandit -r app -ll -q
 ../.venv/bin/pip-audit -r requirements.txt
 ../.venv/bin/python scripts/benchmark.py
@@ -73,12 +148,50 @@ cd backend
 cd frontend
 npm run lint && npm run build && npm test
 
+# real data: ingest a licence-checked parquet, then run the campaign over it
+cd backend
+PYTHONPATH=. ../.venv/bin/python scripts/ingest_parquet.py /tmp/fx/EURUSD_D1.parquet \
+  --source hf_yllvar_fx --symbol EURUSD --division forex --timeframe D1 \
+  --interval 86400 --holidays --tail-bars 5000
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --plan-only
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --seed 0
+PYTHONPATH=. ../.venv/bin/python scripts/run_campaign.py --reproduce 1
+
 # worker (one pass, validation jobs only)
 cd backend && ../.venv/bin/python scripts/worker.py --once --seed-validation
 
 # stack
 docker compose build && docker compose up -d
 ```
+
+## Real data
+
+- Forex is `TESTED`: EURUSD, GBPUSD and USDJPY at D1 came from `hf_yllvar_fx`
+  (CC-BY-4.0) and produced 12 stored backtest records. Evidence, hashes and
+  reproduction results are in `docs/architecture/REAL_DATA_CAMPAIGN_EVIDENCE.md`.
+- The relational research store refuses a dataset version above 5,000 bars
+  (`MAX_STORED_BARS`). Longer history needs a time-series store; do not raise the
+  cap to make a file fit.
+- `scripts/ingest_parquet.py --tail-bars N` writes a derived file and records the
+  derivation in the version's lineage. The raw file is never modified, and no
+  candle is ever filled to close a gap.
+- `CostModel.funding_bps=None` means funding is *not modelled*, not zero, and every
+  report prints `costs.funding_modelled`. Never set funding on spot equity, cash
+  forex or cash indices: it would invent a cost that does not exist.
+- Stage 4 harness: `app/validation/capability.py`. It fails any component that does
+  not beat the majority-class baseline, and synthetic ground truth yields
+  `harness_only`, never `verified`. Never tune a component to win its own benchmark.
+- Stage 7: `app/learning/` holds splits, features, a deterministic trainer and a
+  promotion gate. A model cannot skip a stage, review itself, or deploy without an
+  approval and a rollback target. No model is trained on market data or deployed.
+- Observed funding lives in `app/research/funding.py`. A `FundingSeries` and a
+  constant `funding_bps` cannot both be set; a series needs timestamped bars; an
+  incomplete series caps a report below `validated`. Every series in the repo is a
+  SYNTHETIC test fixture — no provider is registered, because OKX terms are
+  unreviewed (`docs/integrations/OKX_FUNDING_SOURCE_REVIEW.md`).
+- Weltrade: no public trading API is documented. The only supported route is an
+  MT5 terminal on a Windows-capable host with an authorised account; see
+  `docs/integrations/WELTRADE_API_INVESTIGATION.md`.
 
 ## Conventions and invariants
 
@@ -94,7 +207,34 @@ docker compose build && docker compose up -d
   returns 403 for live accounts while false. Agents never submit live orders.
 - Capability labels are honest: only mark `VERIFIED` after exercising the real
   provider. Non-Deriv providers must report `UNAVAILABLE`.
+- Health is derived, never asserted: `/api/system/health` marks each component
+  `required` or optional, and an `unknown` required component degrades the
+  overall status. Do not add a green placeholder.
+- `/api/system/architecture` limitations are computed from the division registry,
+  the venue router and the quantum registry. Never reintroduce a hand-written
+  capability list; `tests/test_api_system.py` asserts the two agree.
+- Risk scenarios RS-12…RS-15 drive the real gateway against the deterministic
+  simulator on a throwaway in-memory database, so a validation job never writes
+  to the caller's data and the evidence says `simulation_only`.
 - Never fabricate balances, trades, P&L or connection status.
+- Quote integrity is enforced in `app/markets/quotes.py`. A strict-mode order
+  needs `quote.status == fresh`; source, instrument, clock skew and feed ordering
+  are checked as well as age. Do not re-introduce an age-only check.
+- Event intelligence can only hold or dampen a decision: `NewsAssessment.hold`
+  turns TRADE into WAIT and `dampener` multiplies strategy confidence by
+  `(1 - dampener)`. Nothing in `app/news` may raise confidence or size, and the
+  research boost is applied after dampening. `PipelineStage.NEWS` must stay
+  between INTELLIGENCE and STRATEGY.
+- A news source is `connected` only when an adapter is authenticated. The
+  registry reports `credentials_missing`/`unavailable`; never flip a state to
+  make the dashboard look complete.
+- Events live in `market_events`, keyed by the fingerprint-derived `event_id`.
+  `store.record_event` is the only writer: a duplicate keeps its identity and is
+  replaced only by an equal or stronger interpretation. Assessment reads rows
+  through `store.recent`, which dates an event by event time, then publication,
+  then retrieval — the same precedence the monitor uses.
+- `.gitleaks.toml` allowlists test fixtures only. Never add an application path
+  or a real secret pattern to it.
 - SQLite is used for tests only; migrations must stay portable to PostgreSQL.
 - `models.py` uses `mapped_column`; the `role_permissions` `Table` needs
   `Column(...)` (a `MappedColumn` breaks SQLAlchemy).
@@ -158,6 +298,148 @@ docker compose build && docker compose up -d
 - The `worker` compose service must keep `LIVE_TRADING_ENABLED=false` and never
   mount broker credentials.
 
+- Coinbase is public market data only (`app/integrations/coinbase.py`). It has no
+  key, no account and no order path; `order_execution` and `private_account` are
+  UNAVAILABLE in its descriptor and must stay that way. Ticks come from
+  `/trades`, never from candle closes. A provider gap is reported, never filled.
+- `datasets.ingest(series, candles=...)` hashes all six OHLCV fields. Do not
+  "simplify" it back to closes: two versions with the same closes and different
+  highs would then collide.
+- Live-provider evidence is generated, not written by hand:
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/coinbase_evidence.py --count 900 --fresh`
+  writes `/tmp/coinbase-evidence.json` and exits non-zero on any failed step.
+  Copy the numbers from that artifact into `docs/integrations/COINBASE.md`.
+- The Coinbase test suite runs against local HTTP and WebSocket servers
+  (`tests/test_coinbase_adapter.py`). Keep it offline; a test that needs the
+  public internet will flake in CI.
+- Deriv is still down (B1). Re-check it with
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/deriv_probe_evidence.py`,
+  which records DNS/TCP/TLS/HTTP and the adapter result in one JSON artifact.
+  Never close B1 on anything but `state: "connected"` plus a stored dataset.
+
+## Quant library and capability registry
+
+- `app/quant/indicators.py` returns full-length, NaN-padded arrays and a
+  `NamedTuple` for every multi-line indicator. The Ichimoku lagging span is
+  deliberately not returned: it is future price.
+- `docs/quant/CAPABILITY_REGISTRY.md` is generated. After changing
+  `app/quant/registry.py` run
+  `cd backend && PYTHONPATH=. ../.venv/bin/python scripts/generate_capability_registry.py`;
+  `tests/test_quant_registry.py` fails when the document is stale.
+- `app/research/sweep.py` searches fast/slow windows with the full proof gate. It
+  reports the distribution, the in-sample rank of the winner and the
+  multiple-testing caveats. It never returns "profitable"; do not present its
+  best candidate as a strategy.
+- A capability is `implemented` only when the entry names a module and a test that
+  asserts numbers. Adding a function without a test is not a capability.
+- Every indicator is in `LookaheadTests`, which recomputes all of them after a
+  violent last bar and asserts that no earlier value moved. Keep a new indicator
+  in that table, or it has no no-lookahead guarantee.
+- ADX follows Wilder's convention: true range starts at the first bar that has a
+  previous close, so `+DI`/`-DI` first appear at bar `window` and `ADX` at
+  `2*window - 1`. `test_adx_starts_at_the_conventional_bar` pins it. A
+  reference implementation that seeds differently will disagree; check the seed
+  before calling the library wrong.
+- `SystemPanel` says "adapter present" for a registered execution adapter, never
+  "Available": an adapter is not a verified order path. Keep that wording.
+- `docs/architecture/PR5_MERGE_READINESS_AUDIT.md` is the merge-readiness record.
+  Do not restate a test count in prose; record it there with its commit.
+
+## Provider intelligence and sizing
+
+- `app/integrations/provider_facts.py` is the only place a published provider
+  fact lives. Every fact needs a `Source` with a URL and a `checked_at` date, and
+  `validate()` runs at import, so a verified fact without a value, a fee written
+  as a percentage, or a verified access state without a source fails the suite
+  immediately. Adding a provider here does **not** add an adapter.
+- An empty instrument list means "not verified". Never render it as
+  "unavailable" and never infer a connection from a specification.
+- Access probes are origin-dependent. A "restricted location" answer from a US
+  egress IP says nothing about the owner's jurisdiction; record the origin
+  alongside the result.
+- `app/markets/sizing.py` sizes from a risk budget, rounds **down** to the
+  provider step and raises `RiskBudgetError` when the minimum order exceeds the
+  budget. Never "fix" that by rounding up. It is reached only through
+  `app/execution/sizing.py`, which the gateway calls after Hard Risk. Do not call
+  it from a strategy or an API handler: that would create a second enforcement
+  point.
+
+## Execution gateway (B4)
+
+- `app/execution/gateway.py` is the only path from an intent to a venue. Do not add
+  a second submission path; extend the gateway.
+- The gateway calls `RiskGuardian` itself and treats the result as final. It never
+  accepts a verdict from the caller. `approved_size` is a notional cap: reduce the
+  quantity and floor it to the venue step, or refuse. A venue minimum is never met
+  by rounding up.
+- `app/execution/lifecycle.py` owns the legal edges. A timeout becomes `unknown`,
+  never `failed`; only reconciliation, which asked the venue, may resolve it.
+  `filled` is unreachable from a state that knows nothing about fills.
+- Capability claims are evidence, not intentions. `simulation_only` for the
+  in-process simulator, `verified_sandbox_submission` for a provider sandbox,
+  `verified_order_submission` for live. A provider without the claim for the
+  requested mode must fail with `no_eligible_venue` and a per-provider reason.
+- `orders.idempotency_key` is unique and a replay must return the stored order.
+  Never "retry" a submission by clearing the key.
+- Fills come from the venue. Never write an `Execution` row from an intent, and
+  never label a fill `venue_reported` unless the venue reported it.
+- `order_events` is append-only. The history is the evidence a state was reached.
+- Gateway tests use `tests/test_execution_gateway.py` patterns: a fresh database,
+  `default_simulated_venue(now=...)`, and an explicit paper authorization. Paper
+  orders need an authorization row; that is by design.
+- `app/execution/evidence.py` reads the kill switch, the champion for the
+  scope and the quote age from the database. The caller's flags can only tighten
+  (`kill_switch` OR, `strategy_approved`/`data_fresh` AND); never let a caller
+  clear one, and never read them from the request body.
+- `sandbox` and `live` fail closed on evidence; `paper` records the same evidence
+  in `orders.evidence` without blocking. Do not "simplify" that into enforcing
+  everywhere (paper is where evidence is gathered) or nowhere (that would let an
+  unproven strategy look proven).
+- Sizing records `sizing_method` and `sizing_detail` on every order. A
+  `notional_cap` record means the risk is unknown; never present it as measured.
+  `sizing_detail["binding"]` names the constraint that decided the quantity
+  (`risk_budget`, `notional_cap` or `requested`) and can differ from `method`.
+- `OrderRequestBody` forbids unknown fields and accepts the mode as `mode` or
+  `execution_mode`. Do not relax that to `extra="ignore"`: a misspelled mode
+  would then trade paper instead of failing.
+- `SystemPanel`'s integration table resolves the detailed capability keys
+  (`websocket_connection`, `public_market_data`, `tick_history`) because only the
+  placeholder descriptors publish `connection`/`market_data`. A component test
+  that mocks the summary keys passes against a payload the API never returns.
+
+## Super Agent modes (Phase 6 preparation)
+
+- `app/super_agent/` is a bundling and gating layer over existing services. Never
+  add a second Mother Brain, risk engine, execution path or database here; add a
+  capability that points at the service that already exists.
+- `catalog.py` probes the real code (`_has(module, *attributes)`). A capability
+  whose probe fails must report `not_implemented`; do not replace a probe with a
+  constant `True` to make a mode look complete.
+- Mode state is the weakest state of its capabilities. `market_x100` reports
+  `degraded` because portfolio intelligence is partial. That is correct; do not
+  "fix" it by marking the capability tested.
+- `super_agent_entitlements` has no column that can hold a financial permission.
+  Keep it that way. Modes are intelligence rights; `trade.write`/`trade.live` stay
+  with roles, the authorization table and the gateway.
+- Token levels: 1 standard, 2 market_x100, 3 super_agent. `super_agent_trader`
+  needs `opt_in_modes`, so a level cannot silently gain execution visibility.
+- Limits are counted from recorded rows (`super_agent_objectives` today,
+  `super_agent.bot_review` audit rows in the last hour), never from memory.
+- An objective is a plan, not a job. `evidence.executor` is `none`; the owner can
+  never approve their own objective (`self_approval`), and approval does not imply
+  execution.
+- `feasibility.py` reports arithmetic and a verdict. Never add a "probability of
+  success" without a measured edge; `risk_of_ruin` stays `None` otherwise.
+- `bots.review_bot` reads; it never writes to the bot. Proposals carry
+  `requires_authorization`.
+- `quantum_claims.py` gates claims: three repetitions, one `spec_hash`, no
+  classical result scoring better, and hardware claims need an `available`
+  backend. A simulator run can never support a hardware claim.
+- `app/security/crypto_inventory.py` is the source of truth for the post-quantum
+  statement. The application is **not** quantum-safe; no entry may claim
+  `pqc_implemented`/`pqc_verified`/`hybrid_mode` without the tests to back it.
+- Request bodies in `api/super_agent.py` use `extra="forbid"`. Do not relax it.
+
 ## Environment
 
 - Project venv: `/workspace/project/Deriv4/.venv` (Python 3.13). `fastapi` is not
@@ -165,3 +447,109 @@ docker compose build && docker compose up -d
 - Tests create a per-process SQLite file in `/tmp`; an exported `DATABASE_URL` is
   overridden by `tests/support.py`.
 - Alembic CLI works from `backend/` and reads `DATABASE_URL` from the environment.
+
+## Appearance
+
+- Styling goes through semantic tokens. `backend/app/appearance/tokens.py` owns the
+  palette and the contrast contract; the stylesheet reads `--color-*` variables and
+  must not introduce new hardcoded hex values.
+- `applyTheme()` also writes the legacy names (`--bg`, `--panel`, `--lime`, `--muted`)
+  because the existing sheet still uses them. That aliasing is the migration path.
+- `minimal` + dark is the default, so an untouched install looks exactly as before.
+- `tests/test_appearance.py` fails the build if any style in either mode has a text
+  contrast ratio below 4.5:1. Do not weaken it to add a pretty palette.
+- Appearance is presentation only. It must never change a number, a status or a
+  trading decision. See `docs/ui/APPEARANCE_SYSTEM.md`.
+
+## Agent policy and bundle hygiene
+
+- `app/orchestration/agent_policy.py` is the only place an agent's mandate is
+  declared. A policy grants tools and datasets; `execution_allowed` is a
+  property that returns `False` and there is no field that changes that.
+- Every shipped policy has `max_proposal_notional == 0`, so an agent cannot size
+  an order: a proposal carrying a notional is refused with `size_not_allowed`.
+  Sizing stays in `app/execution/sizing.py` behind Hard Risk.
+- A policy that holds `Tool.PROPOSE_ORDER` cannot be built with
+  `requires_human_approval=False`; the constructor raises.
+- `enforce()` writes an audit event for every verdict
+  (`agent.proposal.accepted` / `agent.proposal.refused`). Use it, not `check()`,
+  at any boundary where an agent's output enters the pipeline.
+- `app/orchestration/agent_runtime.py` is the only loop that runs an agent. It
+  calls `enforce()` for every step, stops at the first refusal, never retries a
+  refusal, and its reports are constant `executed=False`. New agent work enters
+  through `AgentTask`; do not add a second loop or a path that skips `enforce()`.
+- `POST /api/agents/tasks` returns `201` with `status: refused` when a step is
+  outside the grant. Do not turn that into a 4xx: the refusal code is the signal
+  an operator needs.
+- `frontend/scripts/check-bundle-secrets.mjs` scans `dist/` after the build
+  (`npm run check:bundle`, a CI step). It prints the pattern name and the file,
+  never the matched value. Add a pattern when a new provider is added.
+- The bundle test lives in `frontend/scripts/*.test.mjs` because `tsconfig.json`
+  includes only `src`; `vitest.config.ts` and `eslint.config.js` cover
+  `scripts/**` explicitly.
+
+## Historical data: registry, licence gate, parquet reader
+
+- `app/data/sources.py` is the registry of external datasets. Each entry records
+  what the provider published on `verified_at` (file count, last modified,
+  licence), not what a recommendation claimed. `require_usable(id, purpose)`
+  raises `SourceNotPermitted` when the licence forbids the use, and every read
+  path calls it first.
+- Three purposes: `RESEARCH` (study only), `DECISION` (may inform a paper or live
+  order), `REDISTRIBUTION`. A `RESEARCH`-only dataset cannot back a decision, and
+  a model trained on one inherits that restriction.
+- Today only `hf_yllvar_fx`, `hf_twelvedata_fwm` and `hf_crypto_3ltrashpanda` are
+  decision-grade. Syncster, DDZI43, Sepaul, the unlicensed GitHub repos and the
+  Deriv synthetics are not; `docs/data/DATA_LICENSING_PROVENANCE.md` says why.
+- `app/data/parquet_source.py` streams row groups and refuses a naive timestamp,
+  a bar that breaks its own range, a missing column and an all-zero volume column
+  labelled as traded. Volume carries a `VolumeKind`: FX files are `tick_count`,
+  never traded volume.
+- Gap classification needs a calendar: a weekend or a declared holiday explains a
+  gap, a hole inside a session does not. Pass `holidays=fixed_holidays(...)` or
+  `session_gap_seconds` deliberately; the loose "shorter than three days is fine"
+  rule was wrong and was removed.
+- `scripts/validate_real_dataset.py` runs the existing protocol over a real file
+  and prints the quality report plus each strategy's verdict. It needs
+  `DATABASE_URL`, `JWT_SECRET` and `TOKEN_ENCRYPTION_KEY` in the environment
+  because importing the engine loads settings.
+- `evaluate()` takes `bars_per_year`. Intraday work must pass it (H4 FX = 1512)
+  or every Sharpe and Sortino is annualised as if the bars were daily.
+- pyarrow is a pinned requirement; it is imported inside the reader so the rest of
+  the app does not pay for it at import time.
+
+## Authentication, second factor and administration
+
+- `app/security/totp.py` is the RFC 6238 implementation (stdlib only) and is
+  tested against the published vectors. Do not add a TOTP dependency.
+- A confirmed factor makes `POST /api/auth/login` return a `challenge` token
+  (`typ=mfa`) instead of an access token. `decode_access_token` refuses that
+  token, so it opens only `POST /api/auth/mfa/challenge`. Never accept a
+  challenge token on a normal route.
+- A code is single-use: `mfa_credentials.last_used_step` records the matched step
+  and a second use of the same step is refused. Five failures lock the factor for
+  fifteen minutes. Tests that need a fresh code must use the next time step.
+- Recovery codes are argon2 hashes, shown once, consumed once. Regenerating them
+  requires a current TOTP code (not a recovery code) and commits before the route
+  writes its audit event, because the audit writer uses its own session and an
+  open write transaction would block it.
+- Disabling a factor needs the password and a code. An administrator with
+  `admin.users` can reset a lost factor; that path is audited as `admin.mfa.reset`
+  and drops the account back to password-only sign-in.
+- Step-up: `app/security/step_up.py` refuses an action when a confirmed factor
+  has not been proven within `STEP_UP_WINDOW_SECONDS` (300). It is called from
+  `POST /api/execution/orders` for `mode: "live"` and from
+  `PUT /api/admin/users/{id}/roles`. The refusal is `403 step_up_required`,
+  audited as `auth.step_up.denied`; `POST /api/auth/mfa/step-up` refreshes the
+  window without ending the session. An account with no confirmed factor is not
+  blocked — there is nothing to prove with — so never treat step-up as a
+  substitute for `LIVE_TRADING_ENABLED`. Add the same call to any new route that
+  can move money, credentials or permissions.
+- `mfa_credentials.last_verified_at` is written by `confirm`, `verify` and
+  therefore by both the challenge route and the step-up route. A test that wants
+  a stale proof sets the column directly; do not sleep.
+- `app/api/admin.py` is gated by `require_permission("admin.users")`. The
+  interface hides the workspace when `/api/auth/access` does not list the
+  permission; the server is the enforcement point either way.
+- Registration grants the default `trader` role. A test that wants a pure viewer
+  must delete the existing `user_roles` rows first, because `assign_role` adds.

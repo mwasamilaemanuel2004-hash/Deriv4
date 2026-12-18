@@ -66,6 +66,10 @@ A self-hostable Deriv trading workspace:
 | GET | `/api/agents/runs` | bearer | |
 | POST | `/api/agents/scan` | bearer | Analysis only, never submits |
 | POST | `/api/agents/demo-cycle` | bearer | Demo-only, audited |
+| GET | `/api/agents/policies` | bearer | What each agent may do; none grants execution |
+| POST | `/api/agents/proposals` | bearer | Judge one proposal; never executes |
+| POST | `/api/agents/tasks` | `agents.write` | Run a bounded task; produces proposals only |
+| GET | `/api/agents/tasks` | `agents.read` | Recent agent tasks and their verdicts |
 | POST | `/api/trades/analyze` | bearer | |
 | POST | `/api/trades/demo-auto` | bearer | Demo-only, delegates to the demo cycle |
 | POST | `/api/trades` | bearer | Manual order, stake limits, live gates, audited |
@@ -165,5 +169,7 @@ Low:
 - No broker other than Deriv is integrated.
 - No forex, crypto, stocks, commodities, indices or metals venue is connected.
 - No Mother Brain decision reaches an order gateway.
-- No MFA factor is enrolled or enforced.
+- MFA is enforced for an account that confirmed a factor, and no factor is
+  enrolled by default. Enrolment is voluntary; see
+  `docs/security/SECURITY_ARCHITECTURE.md`.
 - No background worker or scheduler runs automation jobs yet.

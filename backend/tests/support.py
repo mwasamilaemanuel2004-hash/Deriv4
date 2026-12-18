@@ -54,6 +54,17 @@ def alembic(*args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def head_revision() -> str:
+    """The migration revision Alembic considers the head."""
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(Config(str(BACKEND_ROOT / "alembic.ini"))).get_current_head()
+    assert head is not None
+    return head
+
+
 def fresh_database() -> None:
     """Recreate the database from migrations and seed the built-in roles."""
 

@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     ultron_mcp_url: str = "https://automations.51ultron.com/mcp"
     ultron_enabled: bool = False
     ultron_token: str | None = None
+    # Alert webhook. Empty means the channel reports "unconfigured" and no
+    # request is attempted; the local sink always records the alert.
+    alert_webhook_url: str | None = None
+    alert_webhook_timeout_seconds: float = 5.0
 
     model_config = SettingsConfigDict(case_sensitive=False, extra="ignore")
 

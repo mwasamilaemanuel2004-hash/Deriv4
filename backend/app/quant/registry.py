@@ -1,0 +1,888 @@
+"""Capability registry: what exists, what needs data, what does not exist.
+
+The registry is the answer to "is this implemented?" that cannot be given by a
+dashboard label or a class name. An entry is ``implemented`` only when the code
+exists and a test asserts its behaviour; ``data_required`` means the maths is
+available but this deployment holds no lawful input for it; ``research_only``
+means the mathematics is real and the trading claim is not.
+
+Every entry names the module and the test that back it. If either disappears,
+the entry is wrong.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TypedDict
+
+
+class Status(StrEnum):
+    IMPLEMENTED = "implemented"
+    PARTIAL = "partial"
+    DATA_REQUIRED = "data_required"
+    RESEARCH_ONLY = "research_only"
+    NOT_IMPLEMENTED = "not_implemented"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class Capability:
+    key: str
+    group: str
+    title: str
+    status: Status
+    implementation: str
+    evidence: str
+    data_requirement: str = "none"
+    notes: str = ""
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "key": self.key,
+            "group": self.group,
+            "title": self.title,
+            "status": self.status.value,
+            "implementation": self.implementation,
+            "evidence": self.evidence,
+            "data_requirement": self.data_requirement,
+            "notes": self.notes,
+        }
+
+
+_NONE = "none"
+_OHLCV = "OHLCV bars"
+_TRADES = "trade-level prints with aggressor side"
+_BOOK = "level-2 book snapshots"
+_OPTIONS = "option chain with strikes, expiries and quotes"
+_FACTORS = "historical factor returns and universe membership"
+_MACRO = "macroeconomic releases and revisions"
+_DARK = "lawful dark-pool or off-book transaction data"
+
+CAPABILITIES: tuple[Capability, ...] = (
+    # Trading and market structure
+    Capability(
+        "indicators.moving_averages",
+        "trading",
+        "SMA, EMA, WMA, HMA and VWMA",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Warm-up bars are NaN-padded, so alignment cannot hide look-ahead.",
+    ),
+    Capability(
+        "indicators.adaptive_averages",
+        "trading",
+        "DEMA, TEMA and KAMA adaptive moving averages",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Reduced-lag averages and Kaufman's efficiency-ratio average. Warm-up is "
+        "NaN-padded like every other indicator.",
+    ),
+    Capability(
+        "indicators.oscillators",
+        "trading",
+        "RSI, Stochastic oscillator and MACD",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Wilder smoothing for RSI and the directional averages. A zero-range "
+        "stochastic window yields NaN rather than an invented 50.",
+    ),
+    Capability(
+        "indicators.trend_system",
+        "trading",
+        "ADX with +DI/-DI, Aroon, Ichimoku and Donchian channels",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Ichimoku spans are displaced forward so they cannot leak the future, and "
+        "the lagging span is deliberately not returned.",
+    ),
+    Capability(
+        "indicators.volatility_bands",
+        "trading",
+        "Bollinger bands and Keltner channels",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Bollinger uses the population deviation; %B is NaN when the band has no "
+        "width instead of dividing by zero.",
+    ),
+    Capability(
+        "indicators.volume_flow",
+        "trading",
+        "VWAP, anchored VWAP and on-balance volume",
+        Status.IMPLEMENTED,
+        "app.quant.indicators",
+        "tests/test_quant_indicators.py",
+        _OHLCV,
+        "Anchored VWAP restarts at a caller-supplied bar; zero volume yields NaN, not zero.",
+    ),
+    Capability(
+        "strategy.dynamic_ma_crossover",
+        "trading",
+        "Dynamic moving average crossover",
+        Status.PARTIAL,
+        "app.research.strategies (trend family) + app.quant.indicators + app.research.sweep",
+        "tests/test_research_sweep.py",
+        _OHLCV,
+        "Crossover is computed for any SMA pair and the fast/slow grid is searched "
+        "with walk-forward evaluation and multiple-testing caveats "
+        "(app.research.sweep). MA-type variation in the signal and regime "
+        "conditioning are not implemented.",
+    ),
+    Capability(
+        "strategy.momentum",
+        "trading",
+        "Momentum trading",
+        Status.IMPLEMENTED,
+        "app.research.strategies: momentum family",
+        "tests/test_research_backtest.py",
+        _OHLCV,
+    ),
+    Capability(
+        "strategy.trend_following",
+        "trading",
+        "Trend following",
+        Status.IMPLEMENTED,
+        "app.research.strategies: trend family",
+        "tests/test_research_backtest.py",
+        _OHLCV,
+    ),
+    Capability(
+        "strategy.mean_reversion",
+        "trading",
+        "Mean reversion",
+        Status.IMPLEMENTED,
+        "app.research.strategies: mean_reversion family",
+        "tests/test_research_backtest.py",
+        _OHLCV,
+    ),
+    Capability(
+        "strategy.breakout_retest",
+        "trading",
+        "Breakout and breakout-retest",
+        Status.PARTIAL,
+        "app.research.strategies: breakout family",
+        "tests/test_research_backtest.py",
+        _OHLCV,
+        "Channel breakout is implemented; the retest confirmation is not.",
+    ),
+    Capability(
+        "strategy.market_making",
+        "trading",
+        "Market making",
+        Status.RESEARCH_ONLY,
+        "app.quant.microstructure (spread, imbalance, microprice)",
+        "tests/test_quant_microstructure.py",
+        _BOOK,
+        "Quoting logic needs a book feed and an execution path. Neither exists, "
+        "and market making is a high-risk activity that stays in research.",
+    ),
+    Capability(
+        "strategy.pairs_spread",
+        "trading",
+        "Pairs and spread trading",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OHLCV,
+        "Cointegration and spread construction are not implemented.",
+    ),
+    Capability(
+        "strategy.carry",
+        "trading",
+        "Carry trading",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        "funding rates and swap/interest data",
+        "Carry needs funding or swap data per venue and instrument.",
+    ),
+    Capability(
+        "microstructure.spread_depth",
+        "trading",
+        "Bid/ask spread, depth imbalance and microprice",
+        Status.IMPLEMENTED,
+        "app.quant.microstructure",
+        "tests/test_quant_microstructure.py",
+        _BOOK,
+        "Computation verified on synthetic books; no real book feed exists yet.",
+    ),
+    Capability(
+        "microstructure.footprint",
+        "trading",
+        "Footprint, bid/ask volume delta and order flow",
+        Status.DATA_REQUIRED,
+        "app.quant.microstructure: order_flow_imbalance",
+        "tests/test_quant_microstructure.py",
+        _TRADES,
+        "Aggressor imbalance is computed when the caller supplies signed volume. "
+        "Deriv's tick feed does not carry an aggressor side.",
+    ),
+    Capability(
+        "microstructure.volume_profile",
+        "trading",
+        "VWAP, anchored VWAP, volume profile and point of control",
+        Status.IMPLEMENTED,
+        "app.quant.microstructure",
+        "tests/test_quant_microstructure.py",
+        _OHLCV,
+    ),
+    Capability(
+        "microstructure.impact_slippage",
+        "trading",
+        "Market impact, slippage and execution cost",
+        Status.RESEARCH_ONLY,
+        "app.quant.microstructure: slippage_bps, execution_cost_bps",
+        "tests/test_quant_microstructure.py",
+        "real fills to calibrate",
+        "The square-root impact model is an assumption until calibrated on fills.",
+    ),
+    Capability(
+        "microstructure.dark_pool",
+        "trading",
+        "Dark pool transaction analysis",
+        Status.UNAVAILABLE,
+        "none",
+        "none",
+        _DARK,
+        "No lawful, accessible dark-pool source is configured.",
+    ),
+    Capability(
+        "microstructure.liquidity_sweeps",
+        "trading",
+        "Liquidity detection and sweeps",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _BOOK,
+    ),
+    Capability(
+        "options.flow_implied_correlation",
+        "trading",
+        "Option flow and implied correlation index",
+        Status.DATA_REQUIRED,
+        "none",
+        "none",
+        _OPTIONS,
+        "Needs index and single-name option chains with open interest.",
+    ),
+    Capability(
+        "volatility.vix_seasonality",
+        "trading",
+        "VIX level and seasonality",
+        Status.DATA_REQUIRED,
+        "none",
+        "none",
+        "VIX history",
+        "No volatility index history is held; Deriv indices have no VIX.",
+    ),
+    # Volatility
+    Capability(
+        "volatility.historical_realized",
+        "volatility",
+        "Historical and realised volatility",
+        Status.IMPLEMENTED,
+        "app.quant.volatility",
+        "tests/test_quant_volatility.py",
+        _OHLCV,
+    ),
+    Capability(
+        "volatility.ewma",
+        "volatility",
+        "EWMA volatility",
+        Status.IMPLEMENTED,
+        "app.quant.volatility: ewma_volatility",
+        "tests/test_quant_volatility.py",
+        _OHLCV,
+    ),
+    Capability(
+        "volatility.garch11",
+        "volatility",
+        "GARCH(1,1) with forecast and confidence interval",
+        Status.IMPLEMENTED,
+        "app.quant.volatility: garch11_fit",
+        "tests/test_quant_volatility.py",
+        _OHLCV,
+        "Recovers known parameters on simulated series; compared against EWMA.",
+    ),
+    Capability(
+        "volatility.gjr_egarch",
+        "volatility",
+        "GJR-GARCH and EGARCH (leverage asymmetry)",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OHLCV,
+    ),
+    Capability(
+        "volatility.heston",
+        "volatility",
+        "Heston stochastic volatility and calibration",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OPTIONS,
+        "Calibration requires an option surface; none is available.",
+    ),
+    Capability(
+        "volatility.surface",
+        "volatility",
+        "Volatility surface, smile, skew and term structure",
+        Status.DATA_REQUIRED,
+        "app.quant.stochastic: implied_volatility",
+        "tests/test_quant_stochastic.py",
+        _OPTIONS,
+        "Single-option implied volatility works; a surface needs a chain.",
+    ),
+    # Mathematics
+    Capability(
+        "math.gbm",
+        "mathematics",
+        "Geometric Brownian Motion",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: gbm_paths",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+    ),
+    Capability(
+        "math.ornstein_uhlenbeck",
+        "mathematics",
+        "Ornstein-Uhlenbeck mean reversion",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: ou_paths",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Exact transition law, not an Euler approximation.",
+    ),
+    Capability(
+        "math.jump_diffusion",
+        "mathematics",
+        "Poisson jumps and jump diffusion",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: jump_diffusion_paths",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+    ),
+    Capability(
+        "math.black_scholes",
+        "mathematics",
+        "Black-Scholes-Merton price and Greeks",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: black_scholes",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Checked against published values for the standard 100/100/5%/20%/1y case.",
+    ),
+    Capability(
+        "math.binomial_tree",
+        "mathematics",
+        "Binomial option pricing tree",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: binomial_price",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+    ),
+    Capability(
+        "math.finite_difference",
+        "mathematics",
+        "Finite-difference PDE pricing",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: pde_price",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Crank-Nicolson; convergence to Black-Scholes is asserted.",
+    ),
+    Capability(
+        "math.monte_carlo",
+        "mathematics",
+        "Monte Carlo simulation and pricing",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: monte_carlo_european",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Antithetic variates; price asserted against Black-Scholes within its interval.",
+    ),
+    Capability(
+        "math.kalman",
+        "mathematics",
+        "Kalman filter state estimation",
+        Status.IMPLEMENTED,
+        "app.quant.regimes: kalman_local_level",
+        "tests/test_quant_regimes.py",
+        _NONE,
+    ),
+    Capability(
+        "math.hidden_markov",
+        "mathematics",
+        "Hidden Markov regime detection",
+        Status.IMPLEMENTED,
+        "app.quant.regimes: gaussian_hmm_fit",
+        "tests/test_quant_regimes.py",
+        _NONE,
+        "Recovers two simulated regimes; a label is a summary, not a forecast.",
+    ),
+    Capability(
+        "math.copulas",
+        "mathematics",
+        "Copulas and multivariate dependence",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _NONE,
+    ),
+    Capability(
+        "math.stochastic_calculus",
+        "mathematics",
+        "Ito calculus and SDE solution methods",
+        Status.RESEARCH_ONLY,
+        "app.quant.stochastic",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Discretisations are implemented and tested; there is no symbolic Ito layer.",
+    ),
+    # Options
+    Capability(
+        "options.greeks",
+        "options",
+        "Delta, gamma, theta, vega, rho and higher-order Greeks",
+        Status.IMPLEMENTED,
+        "app.quant.stochastic: black_scholes",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Vanna, volga and charm are included and sign-checked.",
+    ),
+    Capability(
+        "options.payoff_analysis",
+        "options",
+        "Payoff diagrams, max loss, breakevens",
+        Status.IMPLEMENTED,
+        "app.quant.options",
+        "tests/test_quant_options.py",
+        _NONE,
+        "Unbounded profit and loss are reported, not clipped to the grid.",
+    ),
+    Capability(
+        "options.strategies",
+        "options",
+        "Straddles, strangles, spreads and iron condors",
+        Status.PARTIAL,
+        "app.quant.options: straddle, strangle, iron_condor",
+        "tests/test_quant_options.py",
+        _OPTIONS,
+        "Construction and payoff analytics exist; live chain pricing and margin requirements do not.",
+    ),
+    Capability(
+        "options.max_pain_put_call",
+        "options",
+        "Max pain and put/call ratio",
+        Status.IMPLEMENTED,
+        "app.quant.options: max_pain, put_call_ratio",
+        "tests/test_quant_options.py",
+        _OPTIONS,
+        "Computed from open interest the caller supplies.",
+    ),
+    Capability(
+        "options.american_exercise",
+        "options",
+        "American options and early exercise",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OPTIONS,
+        "The binomial tree prices European payoffs only.",
+    ),
+    # Portfolio and risk
+    Capability(
+        "portfolio.var_cvar",
+        "portfolio",
+        "VaR, CVaR and expected shortfall",
+        Status.IMPLEMENTED,
+        "app.quant.portfolio",
+        "tests/test_quant_portfolio.py",
+        "return series",
+    ),
+    Capability(
+        "portfolio.drawdown_ruin",
+        "portfolio",
+        "Maximum drawdown and risk of ruin",
+        Status.IMPLEMENTED,
+        "app.quant.portfolio: max_drawdown; app.research.metrics: risk_of_ruin",
+        "tests/test_quant_portfolio.py",
+        "equity curve",
+    ),
+    Capability(
+        "portfolio.kelly",
+        "portfolio",
+        "Kelly sizing with conservative constraints",
+        Status.IMPLEMENTED,
+        "app.quant.portfolio: kelly_fraction",
+        "tests/test_quant_portfolio.py",
+        _NONE,
+        "Capped and floored at zero by default.",
+    ),
+    Capability(
+        "portfolio.efficient_frontier",
+        "portfolio",
+        "Efficient frontier and mean-variance optimisation",
+        Status.IMPLEMENTED,
+        "app.quant.portfolio: efficient_frontier, min_variance_weights",
+        "tests/test_quant_portfolio.py",
+        "expected returns and covariance",
+    ),
+    Capability(
+        "portfolio.max_sharpe_risk_parity",
+        "portfolio",
+        "Maximum Sharpe and risk parity portfolios",
+        Status.IMPLEMENTED,
+        "app.quant.portfolio: max_sharpe_weights, risk_parity_weights",
+        "tests/test_quant_portfolio.py",
+        "expected returns and covariance",
+    ),
+    Capability(
+        "portfolio.black_litterman",
+        "portfolio",
+        "Black-Litterman model",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        "market caps and views",
+    ),
+    Capability(
+        "portfolio.factor_models",
+        "portfolio",
+        "Carhart four-factor and Fama-French factors",
+        Status.DATA_REQUIRED,
+        "none",
+        "none",
+        _FACTORS,
+        "Factor regressions need a factor history and a survivorship-free universe.",
+    ),
+    Capability(
+        "portfolio.monte_carlo",
+        "portfolio",
+        "Monte Carlo portfolio simulation and stress testing",
+        Status.PARTIAL,
+        "app.research.backtest: _monte_carlo; app.quant.stochastic",
+        "tests/test_research_backtest.py",
+        "a validated strategy and its trade history",
+        "Trade-order shuffling exists in the backtester; portfolio-level path simulation is not wired to it.",
+    ),
+    # Machine learning
+    Capability(
+        "ml.classical",
+        "machine_learning",
+        "KNN, SVM (RBF), random forest, gradient boosting and regression",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OHLCV,
+        "No classical ML library is a dependency, and adding one is a separate "
+        "decision with its own maintenance and validation cost.",
+    ),
+    Capability(
+        "ml.clustering",
+        "machine_learning",
+        "K-means, hierarchical clustering, PCA and regime clustering",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OHLCV,
+    ),
+    Capability(
+        "ml.sequence_models",
+        "machine_learning",
+        "LSTM, GRU and transformer forecasting",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _OHLCV,
+    ),
+    Capability(
+        "ml.quantum_kernels",
+        "machine_learning",
+        "Variational quantum classifier and quantum kernel methods",
+        Status.IMPLEMENTED,
+        "app.quantum.qml",
+        "tests/test_quantum_qml.py",
+        _NONE,
+        "Trained on the statevector simulator; no hardware backend is verified.",
+    ),
+    Capability(
+        "ml.model_registry",
+        "machine_learning",
+        "Model registry, versioning and champion-challenger",
+        Status.PARTIAL,
+        "app.intelligence.champion; app.models.StrategyChampionEvent",
+        "tests/test_intelligence.py",
+        "a validated evaluation to promote",
+        "Champion selection for strategies exists; model artefacts themselves are not versioned.",
+    ),
+    # Quantum
+    Capability(
+        "quantum.qaoa_qubo",
+        "quantum",
+        "QAOA, QUBO and Ising formulation",
+        Status.IMPLEMENTED,
+        "app.quantum.optimization",
+        "tests/test_quantum_optimization.py",
+        _NONE,
+        "Benchmarked against exhaustive search on small instances.",
+    ),
+    Capability(
+        "quantum.monte_carlo",
+        "quantum",
+        "Quantum and quantum-inspired Monte Carlo",
+        Status.PARTIAL,
+        "app.quantum.optimization: simulated_annealing_minimise",
+        "tests/test_quantum_optimization.py",
+        _NONE,
+        "Classical annealing is the baseline; amplitude estimation is not implemented.",
+    ),
+    Capability(
+        "quantum.schrodinger_research",
+        "quantum",
+        "Schroedinger-equation price-dynamics research",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _NONE,
+        "This is a research direction, not a validated price model, and is not claimed.",
+    ),
+    # Macro and actuarial
+    Capability(
+        "macro.indicators",
+        "macro",
+        "Macroeconomic indicators, rates and the economic calendar",
+        Status.UNAVAILABLE,
+        "none",
+        "none",
+        _MACRO,
+        "No macro data provider is configured; nothing is fabricated in its place.",
+    ),
+    Capability(
+        "macro.cross_asset",
+        "macro",
+        "Cross-asset correlation and risk-on/risk-off",
+        Status.DATA_REQUIRED,
+        "app.quant.portfolio: portfolio_volatility",
+        "tests/test_quant_portfolio.py",
+        "synchronised multi-asset history",
+        "Correlation maths exists; one division has data and it is disconnected.",
+    ),
+    Capability(
+        "actuarial.life_mortality",
+        "macro",
+        "Actuarial present value and mortality models",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        "mortality tables and discount curves",
+        "Belongs to financial research, not to trading signals.",
+    ),
+    # Education
+    Capability(
+        "education.knowledge_base",
+        "education",
+        "Trading knowledge base and professional trading plans",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _NONE,
+        "Requires authored content and a review process; not a code artefact.",
+    ),
+    # Execution and validation
+    Capability(
+        "research.parameter_sweep",
+        "research",
+        "Walk-forward parameter sweep over the moving-average crossover",
+        Status.IMPLEMENTED,
+        "app.research.sweep",
+        "tests/test_research_sweep.py",
+        _OHLCV,
+        "Returns the whole distribution, the in-sample rank of the winner and the "
+        "multiple-testing caveats. It never labels a candidate profitable.",
+    ),
+    Capability(
+        "research.backtest_engine",
+        "research",
+        "Backtesting, walk-forward, Monte Carlo and sensitivity",
+        Status.IMPLEMENTED,
+        "app.research.backtest",
+        "tests/test_research_backtest.py",
+        _OHLCV,
+        "Cost model and no-look-ahead positions are enforced in code.",
+    ),
+    Capability(
+        "research.capability_evaluation",
+        "research",
+        "Score intelligence components against cases with known answers",
+        Status.PARTIAL,
+        "app.validation.capability",
+        "tests/test_learning_and_capability.py",
+        "a real dataset version",
+        "The harness runs and is shown to fail a broken predictor, so it discriminates. "
+        "Every score in this deployment is measured on synthetic ground truth and is "
+        "reported as harness_only; none is verified on market data.",
+    ),
+    Capability(
+        "research.model_lifecycle",
+        "research",
+        "Chronological splits, a deterministic trainer and gated model promotion",
+        Status.PARTIAL,
+        "app.learning.lifecycle",
+        "tests/test_learning_and_capability.py",
+        "an approved dataset to train on",
+        "Splits refuse to leak, features are proven not to look ahead, training is "
+        "reproducible, and promotion refuses to skip evaluation, self-review, the "
+        "regression gate, approval or a rollback target. No model has been trained on "
+        "market data and none is deployed.",
+    ),
+    Capability(
+        "research.observed_funding",
+        "research",
+        "Observed per-settlement funding charged inside the backtest",
+        Status.DATA_REQUIRED,
+        "app.research.funding",
+        "tests/test_research_backtest.py",
+        "an approved provider funding history",
+        "The data model, coverage states and cost integration are implemented and "
+        "tested on synthetic series. No provider is registered: OKX terms are "
+        "unreviewed, so no observed funding has been ingested and no perpetual "
+        "result is validated on real carry.",
+    ),
+    Capability(
+        "research.replay_validation",
+        "research",
+        "Replay validation on recorded data",
+        Status.PARTIAL,
+        "app.validation.replay",
+        "tests/test_validation_center.py",
+        "a recorded dataset version",
+        "The engine runs; every data-dependent scenario is blocked while B1 is open.",
+    ),
+    Capability(
+        "math.probability_statistics",
+        "mathematics",
+        "Probability and statistics toolkit",
+        Status.PARTIAL,
+        "app.quant.stochastic: normal_cdf, normal_pdf; app.quant.volatility",
+        "tests/test_quant_stochastic.py",
+        _NONE,
+        "Distribution functions, quantiles and sample estimators exist and are "
+        "tested; there is no hypothesis-testing or regression toolkit.",
+    ),
+    Capability(
+        "options.vol_selling_hedging",
+        "options",
+        "Volatility selling and hedging",
+        Status.PARTIAL,
+        "app.quant.options; app.quant.stochastic: black_scholes",
+        "tests/test_quant_options.py",
+        _OPTIONS,
+        "Short-vol structures are constructed and their Greeks aggregated; there "
+        "is no delta-hedging simulation, margin model or assignment handling.",
+    ),
+    Capability(
+        "portfolio.position_sizing",
+        "portfolio",
+        "Risk/reward and position sizing",
+        Status.PARTIAL,
+        "app.quant.portfolio: kelly_fraction; app.orchestration.risk_guardian",
+        "tests/test_quant_portfolio.py",
+        _NONE,
+        "Kelly sizing and hard position caps exist separately; no single sizing "
+        "service combines them with per-instrument volatility.",
+    ),
+    Capability(
+        "education.trading_plan_rules",
+        "education",
+        "Entry, exit and confirmation rules",
+        Status.PARTIAL,
+        "app.research.strategies",
+        "tests/test_research_backtest.py",
+        _NONE,
+        "Rules are executable and evaluated; plan prose, psychology and discipline content are not authored.",
+    ),
+    Capability(
+        "education.journal",
+        "education",
+        "Trading journal",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _NONE,
+    ),
+    Capability(
+        "research.paper_trading",
+        "research",
+        "Paper trading",
+        Status.PARTIAL,
+        "app.execution.modes",
+        "tests/test_execution_modes.py",
+        "a strategy and provider data",
+        "Paper mode is an authorized simulation mode; there is no paper fill "
+        "engine or reconciliation ledger.",
+    ),
+    Capability(
+        "research.strategy_versioning",
+        "research",
+        "Strategy improvement and rollback",
+        Status.PARTIAL,
+        "app.intelligence.champion",
+        "tests/test_intelligence.py",
+        "a validated evaluation to promote",
+        "Champion events record promotions; a full version history with rollback is not exposed.",
+    ),
+    Capability(
+        "portfolio.growth_planning",
+        "portfolio",
+        "Capital growth and scalability planning",
+        Status.NOT_IMPLEMENTED,
+        "none",
+        "none",
+        _NONE,
+    ),
+    Capability(
+        "execution.live_orders",
+        "execution",
+        "Live order submission",
+        Status.UNAVAILABLE,
+        "none",
+        "none",
+        "broker execution API and authorization",
+        "Disabled by design: live_trading_enabled is false and no route submits orders.",
+    ),
+)
+
+
+def as_dicts() -> list[dict[str, str]]:
+    return [capability.as_dict() for capability in CAPABILITIES]
+
+
+def by_key(key: str) -> Capability:
+    for capability in CAPABILITIES:
+        if capability.key == key:
+            return capability
+    raise KeyError(f"unknown capability: {key}")
+
+
+class RegistrySummary(TypedDict):
+    total: int
+    by_status: dict[str, int]
+    by_group: dict[str, int]
+
+
+def summary() -> RegistrySummary:
+    counts: dict[str, int] = {status.value: 0 for status in Status}
+    groups: dict[str, int] = {}
+    for capability in CAPABILITIES:
+        counts[capability.status.value] += 1
+        groups[capability.group] = groups.get(capability.group, 0) + 1
+    return {"total": len(CAPABILITIES), "by_status": counts, "by_group": groups}

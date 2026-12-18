@@ -28,7 +28,7 @@ probed.
 | `binance` | crypto exchange | all UNAVAILABLE | No | Not implemented |
 | `okx` | crypto exchange | all UNAVAILABLE | No | Not implemented |
 | `bybit` | crypto exchange | all UNAVAILABLE | No | Not implemented |
-| `coinbase` | crypto exchange | all UNAVAILABLE | No | Not implemented |
+| `coinbase` | crypto exchange (public market data) | public_market_data, market_discovery, rest_candles, public_trades, ticker_stream: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
 | `exness_mt5` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `oanda` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `fxcm` | forex broker | all UNAVAILABLE | No | Not implemented |
@@ -38,6 +38,13 @@ probed.
 
 `UnavailableAdapter` returns `ConnectionState.UNAVAILABLE` and raises
 `ProbeNotSupported`. It never reports a connection.
+
+`CoinbaseAdapter` is the one registered provider whose capabilities are
+IMPLEMENTED without a credential. It reads public endpoints only, reports
+`authenticated=False`, and declares `order_execution` and `private_account` as
+UNAVAILABLE, so a working feed can never be read as a trading connection. See
+`docs/integrations/COINBASE.md` for the endpoint list, mapping rules and recorded
+evidence.
 
 ## Quantum providers (Phase 3)
 
@@ -124,3 +131,26 @@ Per-user broker tokens live encrypted in `trading_accounts.encrypted_token`
 (Deriv) or, for future providers, `broker_connections.encrypted_credentials`.
 Service-level credentials (API keys for data vendors) must come from the
 environment and never from the database or the repository.
+
+## Execution capability (B4)
+
+The registry above answers "can this provider be reached?". The execution gateway
+answers a narrower question: "has this provider demonstrated that it accepts an
+order?". The two are deliberately separate, because a provider can serve public
+market data without being able to trade.
+
+`GET /api/execution/venues` lists the adapters registered with the gateway. Each
+one reports its capability claims; a claim without evidence fails validation.
+
+| Provider | Execution capability | Routable modes | Status |
+| --- | --- | --- | --- |
+| `simulated` | `simulation_only` | `paper` | In-process simulator, no network |
+| `deriv` | none claimed | none | Public data and contract proposals only; no submission demonstrated |
+| `coinbase` | none claimed | none | Public market data only; `order_execution: UNAVAILABLE` |
+| `binance`, `okx`, `bybit` | none | none | Not implemented |
+| `exness_mt5`, `oanda`, `fxcm`, `interactive_brokers`, `dse` | none | none | Not implemented |
+
+A provider becomes routable only after an order has been accepted by the
+provider's own documented sandbox (`verified_sandbox_submission`) or live venue
+(`verified_order_submission`). Until then a sandbox or live order fails with
+`no_eligible_venue` and a per-provider reason, which is the honest answer.

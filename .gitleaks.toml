@@ -1,0 +1,17 @@
+# Secret scanning policy. The default rule set is kept intact; the allowlist only
+# covers fixtures that are obviously not credentials, so a real secret in
+# application code or configuration is still a build failure.
+extends = ["default"]
+
+[allowlist]
+description = "Test fixtures and documentation placeholders"
+paths = [
+  '''(^|/)backend/tests/''',
+  '''(^|/)frontend/src/.*\.test\.tsx?$''',
+  '''(^|/)docs/''',
+  '''(^|/)\.env\.example$''',
+]
+regexes = [
+  '''not-a-real-token''',
+  '''x{16,}''',
+]

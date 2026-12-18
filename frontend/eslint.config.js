@@ -8,7 +8,7 @@ export default tseslint.config(
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    files: ["src/**/*.{ts,tsx}", "*.config.ts"],
+    files: ["src/**/*.{ts,tsx}", "scripts/**/*.mjs", "*.config.ts"],
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",

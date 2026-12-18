@@ -1,6 +1,13 @@
-"""JWT issuance and request authentication."""
+"""JWT issuance and request authentication.
+
+Two token types exist. An access token is accepted by every protected route. A
+challenge token is issued only after a correct password on an account with a
+confirmed second factor: it carries ``typ="mfa"`` and ``decode_access_token``
+refuses it, so it cannot be used to call anything except the challenge route.
+"""
 
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import jwt
 from fastapi import Depends, HTTPException, status
@@ -23,6 +30,28 @@ def create_access_token(user_id: int) -> str:
         "typ": "access",
     }
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+MFA_CHALLENGE_MINUTES = 5
+
+
+def create_mfa_challenge_token(user_id: int) -> str:
+    now = datetime.now(UTC)
+    payload = {
+        "sub": str(user_id),
+        "iat": now,
+        "exp": now + timedelta(minutes=MFA_CHALLENGE_MINUTES),
+        "typ": "mfa",
+        "jti": uuid4().hex,
+    }
+    return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
+
+
+def decode_mfa_challenge_token(token: str) -> int:
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=["HS256"])
+    if payload.get("typ") != "mfa":
+        raise jwt.InvalidTokenError("Not a challenge token.")
+    return int(payload["sub"])
 
 
 def decode_access_token(token: str) -> int:
