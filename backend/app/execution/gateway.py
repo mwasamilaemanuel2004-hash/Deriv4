@@ -63,6 +63,7 @@ from app.execution.contracts import (
 from app.execution.orders import OrderBuilder, OrderValidationError
 from app.execution.router import ExecutionRouter, RoutingDecision, VenueHealth
 from app.execution.sizing import SizingOutcome, size_position
+from app.intelligence import temperament as temperament_rules
 from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
 from app.models import Execution, ExecutionReconciliation, Order, OrderEvent, Position
@@ -625,13 +626,23 @@ class ExecutionGateway:
         """
 
         price = intent.price or intent.reference_price
+        state = temperament_rules.assess(
+            drawdown_pct=context.drawdown_pct,
+            consecutive_losses=context.consecutive_losses,
+            daily_pnl=context.daily_pnl,
+            equity=context.equity,
+            win_streak=context.win_streak,
+        )
+        entry = intent.order_type not in (OrderType.CLOSE_POSITION, OrderType.PARTIAL_CLOSE)
+        if entry and not state.permits_new_entry():
+            return None, "temperament_block", "; ".join(state.reasons), None
         try:
             outcome = size_position(
                 quantity_step=rules.quantity_step if rules else Decimal("0.00000001"),
                 min_quantity=rules.min_quantity if rules else Decimal("0.00000001"),
                 min_notional=rules.min_notional if rules else ZERO,
                 tick_size=rules.tick_size if rules else Decimal("0.00000001"),
-                approved_notional=decision.approved_size,
+                approved_notional=state.applied_to(decision.approved_size),
                 equity=context.equity,
                 entry=price,
                 stop=intent.stop_price,
@@ -647,6 +658,17 @@ class ExecutionGateway:
         reason = ""
         if outcome.quantity != intent.quantity:
             reason = f"quantity {intent.quantity} sized to {outcome.quantity} by {outcome.method}"
+        if state.reasons:
+            joined = "; ".join(state.reasons)
+            reason = f"{reason}; temperament: {joined}".lstrip("; ")
+            outcome = replace(
+                outcome,
+                notes=outcome.notes
+                + (
+                    f"temperament x{state.size_multiplier}: {joined}",
+                    f"temperament prohibitions: {', '.join(state.prohibitions) or 'none'}",
+                ),
+            )
         return replace(intent, quantity=outcome.quantity), None, reason, outcome
 
     def _position_problem(self, adapter: ExecutionAdapter, draft: OrderDraft) -> str | None:

@@ -69,6 +69,7 @@ class RiskContext:
     gross_exposure: Decimal = ZERO
     correlated_exposure: Decimal = ZERO
     consecutive_losses: int = 0
+    win_streak: int = 0
     open_positions: int = 0
     market_open: bool = True
     kill_switch: bool = False
