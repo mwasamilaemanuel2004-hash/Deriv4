@@ -364,6 +364,22 @@ docker compose build && docker compose up -d
 - `llm.routing` is declared `TESTED`, not `VERIFIED`: the code path is proven, but this
   deployment has no provider, so nothing has answered here.
 
+## Temperament, edge evidence and connectors
+
+- `app/intelligence/temperament.py` is emotion as a brake. `size_multiplier` is in
+  `(0, 1]` by construction, it is applied to `RiskDecision.approved_size`, and the
+  gateway refuses new entries (never exits) after three consecutive losses. Do not add
+  a path that raises size; a test loops 3000 random inputs to keep it that way.
+- `win_streak` lives on `RiskContext` and defaults to 0, so the euphoria rule only fires
+  when a caller fills it in. That is a known limitation, recorded in the registry.
+- `app/markets/rng.py` measures a series before an edge is claimed. `no_edge_detected`
+  is only meaningful because `tests/test_market_rng.py` proves the detector detects an
+  injected edge. Deriv synthetics are not edge-eligible: never present a synthetic
+  backtest as evidence of future profit, and never suggest martingale.
+- `app/markets/connectors.py` calls a division live-ready only with two distinct venues
+  holding `VERIFIED_ORDER_SUBMISSION`. Two connectors to one venue fail together. No
+  division qualifies today; report that rather than adjusting the bar.
+
 ## Provider intelligence and sizing
 
 - `app/integrations/provider_facts.py` is the only place a published provider

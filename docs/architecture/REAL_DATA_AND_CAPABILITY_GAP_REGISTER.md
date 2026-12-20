@@ -222,6 +222,22 @@ sizing with instrument constraints, portfolio concentration, VaR/CVaR, and
 `app/validation/risk_scenarios.py` for stress. No adaptive model may raise a limit,
 because no adaptive model can write a limit.
 
+**Temperament** (`app/intelligence/temperament.py`) is the one psychological layer, and
+it is a brake: a drawdown, a loss streak or a daily loss multiplies the approved size
+by a value in `(0, 1]`, and three consecutive losses refuse new entries. The multiplier
+cannot exceed 1 by construction, it is applied to the size Risk Guardian already
+approved, and exits are never blocked. The gateway calls it, so it restricts real
+orders rather than being available to.
+
+**Edge evidence** (`app/markets/rng.py`) tests a return series against a random walk
+before any edge is claimed, and reports `insufficient_evidence` rather than a quiet
+yes. Deriv synthetics are declared not edge-eligible by policy. The detector is tested
+against series with an injected edge, so `no_edge_detected` is a finding.
+
+**Connector coverage** (`app/markets/connectors.py`) requires two distinct venues with
+verified order submission before a division may be called live-ready. No division meets
+that bar today, which is the reported result.
+
 ## Dashboard
 
 The API exposes coverage, the capability report, HMACA, backtesting records and

@@ -2,8 +2,9 @@
 
 A skill appears here only if a module exists and at least one test exercises it.
 The registry is not a wish list: the absent capabilities are declared with the
-state that says so (``UNAVAILABLE`` for the LLM router, ``DATA_REQUIRED`` for a
-live options chain), because an omission would read as "nobody thought of it".
+state that says so (``TESTED`` for the LLM router, which works but has no provider
+configured here; ``DATA_REQUIRED`` for a live options chain), because an omission
+would read as "nobody thought of it".
 
 Market compatibility is per skill. Universal mathematics — indicators, Greeks —
 is compatible with every division. A skill that needs market data is compatible
@@ -258,9 +259,77 @@ SKILLS: tuple[Skill, ...] = (
             "sizes and risk stay in deterministic code.",
         ),
         notes=(
-            "Promoted from UNAVAILABLE to PARTIAL because the code path now exists and is "
-            "verified end to end; the deployment still has nothing to route to."
+            "Promoted from UNAVAILABLE to TESTED because the code path exists and is proven "
+            "end to end; the deployment still has nothing to route to."
         ),
+    ),
+    Skill(
+        skill_id="risk.temperament",
+        version="1.0",
+        purpose="Reduce size, and eventually refuse new entries, as losses accumulate.",
+        owner_team="trading.risk",
+        module="app/intelligence/temperament.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_temperament.py",),
+        required_data="the recent record: drawdown, consecutive losses, daily P&L, win streak",
+        input_contract="facts about what happened, never a forecast",
+        output_contract="a caution level, a size multiplier in (0, 1] and any prohibitions",
+        permissions=("risk.read",),
+        limitations=(
+            "It can only reduce exposure. A multiplier above 1 raises at construction, so no "
+            "path through this module enlarges a position or overrules Hard Risk. Exits are "
+            "never blocked: an agent must always be able to reduce risk. The win streak is "
+            "supplied by the caller and is zero unless the risk context carries one.",
+        ),
+        notes=(
+            "Called by the execution gateway when it sizes an order, so the restriction is "
+            "applied rather than merely available. Emotion here is a brake, not a signal."
+        ),
+    ),
+    Skill(
+        skill_id="market.edge_evidence",
+        version="1.0",
+        purpose="Test whether a return series departs from a random walk before any edge is claimed.",
+        owner_team="trading.research",
+        module="app/markets/rng.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_market_rng.py",),
+        required_data="a return series of at least 500 observations, optionally final digits",
+        input_contract="returns, an alpha and a minimum sample size",
+        output_contract="a verdict with the p-value of every test that produced it",
+        permissions=("research.read",),
+        limitations=(
+            "Detecting a departure from a random walk is not a tradable edge: costs, capacity "
+            "and out-of-sample confirmation are still required. On Deriv synthetics the "
+            "verdict is expected to be no_edge_detected, because the series is generated.",
+        ),
+        notes=(
+            "The detector is tested against series with an injected edge, so a "
+            "no_edge_detected verdict means the tests looked and found nothing, not that the "
+            "module always answers no."
+        ),
+    ),
+    Skill(
+        skill_id="execution.connector_coverage",
+        version="1.0",
+        purpose="Report how many independent venues can actually submit an order per division.",
+        owner_team="trading.execution",
+        module="app/markets/connectors.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_market_connectors.py",),
+        required_data="registered connectors with their demonstrated capabilities",
+        input_contract="connector specs: venue, division, capabilities, state",
+        output_contract="per-division coverage with a live_ready verdict and a reason",
+        permissions=("system.read",),
+        limitations=(
+            "Live readiness requires two distinct venues holding verified order submission. "
+            "Two connectors to one venue fail together and do not count. No division is "
+            "live-ready in this repository, which is the correct report.",
+        ),
+        notes="A single-path division is reported as a single point of failure.",
     ),
 )
 
