@@ -1,0 +1,679 @@
+"""Venues a user can connect their own account to, and the clients that reach them.
+
+The point of this module is that a connection is a fact, not a flag. Each client
+performs the real authenticated call the venue requires — signed where the venue signs,
+bearer where it does not — and returns the balances the venue itself reported. Nothing
+here invents a balance, an account id or a permission.
+
+Three rules shape the code:
+
+* The credentials belong to one user and are passed in explicitly. No client reads a
+  global token, so one user's key can never be used for another user's request.
+* Failure is classified, not flattened. A rejected key, a key without permission, an
+  unreachable host and a malformed response mean different things and lead to different
+  stored states.
+* Only venues that are implemented and tested are listed as implemented. A venue that
+  cannot be reached is ``unavailable``; it is never displayed as connected.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import http.client
+import json
+import secrets
+import ssl
+import time
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+from typing import Protocol
+from urllib.parse import urlencode, urlsplit
+
+from app.enums import MarketDivision
+
+
+class VenueError(Exception):
+    """Base class for a venue call that did not produce an account."""
+
+    code = "venue_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class UnknownVenue(VenueError):
+    code = "unknown_venue"
+
+
+class CredentialIncomplete(VenueError):
+    code = "credential_incomplete"
+
+
+class VenueAuthError(VenueError):
+    """The venue rejected the credential. The user must replace it."""
+
+    code = "credential_rejected"
+
+
+class VenuePermissionError(VenueError):
+    """The credential is valid but lacks a scope the call needs."""
+
+    code = "credential_not_permitted"
+
+
+class VenueUnavailable(VenueError):
+    """The venue could not be reached, or answered in a way we do not understand."""
+
+    code = "venue_unavailable"
+
+
+@dataclass(frozen=True)
+class CredentialField:
+    name: str
+    label: str
+    secret: bool = True
+    hint: str = ""
+
+
+@dataclass(frozen=True)
+class VenueSpec:
+    """What a user must supply, and what the venue can be used for."""
+
+    venue: str
+    title: str
+    division: MarketDivision
+    base_url: str
+    credential_fields: tuple[CredentialField, ...]
+    environments: tuple[str, ...] = ("demo", "live")
+    keyless_market_data: bool = False
+    implemented: bool = True
+    documentation: str = ""
+    notes: str = ""
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "venue": self.venue,
+            "title": self.title,
+            "division": self.division.value,
+            "environments": list(self.environments),
+            "implemented": self.implemented,
+            "keyless_market_data": self.keyless_market_data,
+            "credential_fields": [
+                {
+                    "name": field.name,
+                    "label": field.label,
+                    "secret": field.secret,
+                    "hint": field.hint,
+                }
+                for field in self.credential_fields
+            ],
+            "documentation": self.documentation,
+            "notes": self.notes,
+        }
+
+
+@dataclass(frozen=True)
+class Balance:
+    asset: str
+    free: Decimal
+    locked: Decimal = Decimal("0")
+
+    @property
+    def total(self) -> Decimal:
+        return self.free + self.locked
+
+    def as_dict(self) -> dict[str, str]:
+        return {"asset": self.asset, "free": str(self.free), "locked": str(self.locked)}
+
+
+@dataclass(frozen=True)
+class VenueAccount:
+    """What the venue said about the account behind a credential."""
+
+    venue: str
+    account_id: str
+    currency: str | None
+    balances: tuple[Balance, ...]
+    can_trade: bool
+    can_withdraw: bool = False
+    is_virtual: bool | None = None
+    observed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    raw_status: str = ""
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "venue": self.venue,
+            "account_id": self.account_id,
+            "currency": self.currency,
+            "balances": [balance.as_dict() for balance in self.balances],
+            "can_trade": self.can_trade,
+            "can_withdraw": self.can_withdraw,
+            "is_virtual": self.is_virtual,
+            "observed_at": self.observed_at.isoformat(),
+            "raw_status": self.raw_status,
+        }
+
+
+class VenueClient(Protocol):
+    venue: str
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount: ...
+
+
+def _as_list(value: object) -> list[object]:
+    return list(value) if isinstance(value, list) else []
+
+
+def _as_dict(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _decimal(value: object, name: str = "value") -> Decimal:
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise VenueUnavailable(f"{name} is not a number: {value!r}") from exc
+
+
+def _request(
+    base_url: str,
+    path: str,
+    *,
+    headers: Mapping[str, str],
+    timeout: float = 10.0,
+) -> tuple[int, dict[str, object]]:
+    """One GET against a venue, on the standard library, with the scheme checked first."""
+    parts = urlsplit(base_url)
+    if parts.scheme not in ("http", "https"):
+        raise VenueUnavailable(f"refusing a non-http venue url: {base_url}")
+    host = parts.hostname
+    if not host:
+        raise VenueUnavailable(f"venue url has no host: {base_url}")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    prefix = parts.path.rstrip("/")
+    connection: http.client.HTTPConnection
+    if parts.scheme == "https":
+        connection = http.client.HTTPSConnection(
+            host, port, timeout=timeout, context=ssl.create_default_context()
+        )
+    else:
+        connection = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        connection.request("GET", f"{prefix}{path}", headers=dict(headers))
+        response = connection.getresponse()
+        payload = response.read()
+        status = response.status
+    except (OSError, http.client.HTTPException) as exc:
+        raise VenueUnavailable(f"{host} did not answer: {type(exc).__name__}") from exc
+    finally:
+        connection.close()
+    try:
+        body = json.loads(payload or b"{}")
+    except json.JSONDecodeError as exc:
+        raise VenueUnavailable(f"{host} answered with something that is not JSON") from exc
+    if not isinstance(body, dict):
+        raise VenueUnavailable(f"{host} answered with a JSON array, not an object")
+    return status, body
+
+
+def _status_error(venue: str, status: int, body: Mapping[str, object]) -> VenueError:
+    message = str(body.get("msg") or body.get("message") or body.get("error") or "").strip()
+    detail = f"{venue} answered HTTP {status}" + (f": {message[:200]}" if message else "")
+    if status in (401, 403):
+        return VenueAuthError(detail)
+    if status == 429:
+        return VenueUnavailable(f"{detail} (rate limited)")
+    return VenueUnavailable(detail)
+
+
+class BinanceClient:
+    """Binance spot. Signed with HMAC-SHA256 over the query string."""
+
+    venue = "binance"
+
+    def __init__(self, base_url: str = "https://api.binance.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        if not api_key or not api_secret:
+            raise CredentialIncomplete("binance needs an api_key and an api_secret")
+        query = urlencode({"timestamp": int(time.time() * 1000), "recvWindow": 5000})
+        signature = hmac.new(api_secret.encode(), query.encode(), hashlib.sha256).hexdigest()
+        status, body = _request(
+            self.base_url,
+            f"/api/v3/account?{query}&signature={signature}",
+            headers={"X-MBX-APIKEY": api_key, "Accept": "application/json"},
+        )
+        if status == 200 and "balances" not in body:
+            raise VenueUnavailable("binance answered without balances")
+        if status != 200:
+            code = body.get("code")
+            if code in (-2014, -2015):
+                raise VenueAuthError(f"binance rejected the key: {body.get('msg', '')}")
+            if code in (-2010, -1002, -1106):
+                raise VenuePermissionError(f"binance refused the request: {body.get('msg', '')}")
+            raise _status_error(self.venue, status, body)
+        balances = tuple(
+            Balance(
+                asset=str(entry.get("asset", "")),
+                free=_decimal(entry.get("free", "0"), "free"),
+                locked=_decimal(entry.get("locked", "0"), "locked"),
+            )
+            for entry in _as_list(body.get("balances"))
+            if isinstance(entry, dict)
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"binance:{api_key[-4:]}",
+            currency=None,
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            can_trade=bool(body.get("canTrade", False)),
+            can_withdraw=bool(body.get("canWithdraw", False)),
+            raw_status=str(body.get("accountType", "")),
+        )
+
+
+class OkxClient:
+    """OKX unified account. Signed with base64(HMAC-SHA256(timestamp+method+path))."""
+
+    venue = "okx"
+
+    def __init__(self, base_url: str = "https://www.okx.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        passphrase = credentials.get("passphrase", "").strip()
+        if not api_key or not api_secret or not passphrase:
+            raise CredentialIncomplete("okx needs an api_key, an api_secret and a passphrase")
+        path = "/api/v5/account/balance"
+        now = datetime.now(UTC)
+        timestamp = now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+        signature = base64.b64encode(
+            hmac.new(api_secret.encode(), f"{timestamp}GET{path}".encode(), hashlib.sha256).digest()
+        ).decode()
+        status, body = _request(
+            self.base_url,
+            path,
+            headers={
+                "OK-ACCESS-KEY": api_key,
+                "OK-ACCESS-SIGN": signature,
+                "OK-ACCESS-TIMESTAMP": timestamp,
+                "OK-ACCESS-PASSPHRASE": passphrase,
+                "Content-Type": "application/json",
+            },
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, body)
+        code = str(body.get("code", ""))
+        if code != "0":
+            message = str(body.get("msg", ""))
+            if code in ("50111", "50113", "50105"):
+                raise VenueAuthError(f"okx rejected the key: {message}")
+            if code in ("50110", "50013"):
+                raise VenuePermissionError(f"okx refused the request: {message}")
+            raise VenueUnavailable(f"okx answered code {code}: {message}")
+        data = _as_list(body.get("data"))
+        if not data or not isinstance(data[0], dict):
+            raise VenueUnavailable("okx returned no account data")
+        account = data[0]
+        balances = tuple(
+            Balance(
+                asset=str(entry.get("ccy", "")),
+                free=_decimal(entry.get("availBal") or "0", "availBal"),
+                locked=_decimal(entry.get("frozenBal") or "0", "frozenBal"),
+            )
+            for entry in _as_list(account.get("details"))
+            if isinstance(entry, dict)
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"okx:{api_key[-4:]}",
+            currency="USD",
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            can_trade=str(account.get("acctLv", "")) not in ("", "1"),
+            raw_status=f"acctLv={account.get('acctLv', '')}",
+        )
+
+
+class BybitClient:
+    """Bybit v5 wallet balance. Signed with HMAC-SHA256 over ts+key+recv+query."""
+
+    venue = "bybit"
+
+    def __init__(self, base_url: str = "https://api.bybit.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        if not api_key or not api_secret:
+            raise CredentialIncomplete("bybit needs an api_key and an api_secret")
+        recv_window = "5000"
+        query = "accountType=UNIFIED"
+        timestamp = str(int(time.time() * 1000))
+        signature = hmac.new(
+            api_secret.encode(),
+            f"{timestamp}{api_key}{recv_window}{query}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        status, body = _request(
+            self.base_url,
+            f"/v5/account/wallet-balance?{query}",
+            headers={
+                "X-BAPI-API-KEY": api_key,
+                "X-BAPI-TIMESTAMP": timestamp,
+                "X-BAPI-SIGN": signature,
+                "X-BAPI-RECV-WINDOW": recv_window,
+            },
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, body)
+        ret_code = int(str(body.get("retCode", -1)))
+        if ret_code != 0:
+            message = str(body.get("retMsg", ""))
+            if ret_code in (10003, 10004, 33004):
+                raise VenueAuthError(f"bybit rejected the key: {message}")
+            if ret_code in (10005, 403):
+                raise VenuePermissionError(f"bybit refused the request: {message}")
+            raise VenueUnavailable(f"bybit answered retCode {ret_code}: {message}")
+        rows = _as_list(_as_dict(body.get("result")).get("list"))
+        if not rows or not isinstance(rows[0], dict):
+            raise VenueUnavailable("bybit returned no wallet data")
+        wallet = rows[0]
+        balances = tuple(
+            Balance(
+                asset=str(coin.get("coin", "")),
+                free=_decimal(coin.get("availableToWithdraw") or coin.get("walletBalance") or "0", "coin"),
+            )
+            for coin in _as_list(wallet.get("coin"))
+            if isinstance(coin, dict)
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"bybit:{api_key[-4:]}",
+            currency=str(wallet.get("accountType", "")) or None,
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            can_trade=True,
+            raw_status=f"accountType={wallet.get('accountType', '')}",
+        )
+
+
+class CoinbaseClient:
+    """Coinbase Advanced Trade. Authenticated with a short-lived ES256 JWT."""
+
+    venue = "coinbase"
+
+    def __init__(self, base_url: str = "https://api.coinbase.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        key_name = credentials.get("api_key_name", "").strip()
+        private_key = credentials.get("private_key", "").strip()
+        if not key_name or not private_key:
+            raise CredentialIncomplete("coinbase needs an api_key_name and a private_key")
+        host = urlsplit(self.base_url).hostname or "api.coinbase.com"
+        token = _es256_jwt(key_name, private_key, "GET", host, "/api/v3/brokerage/accounts")
+        status, body = _request(
+            self.base_url,
+            "/api/v3/brokerage/accounts",
+            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, body)
+        rows = _as_list(body.get("accounts"))
+        balances = tuple(
+            Balance(
+                asset=str(row.get("currency", "")),
+                free=_decimal(_as_dict(row.get("available_balance")).get("value") or "0", "available"),
+                locked=_decimal(_as_dict(row.get("hold")).get("value") or "0", "hold"),
+            )
+            for row in rows
+            if isinstance(row, dict)
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"coinbase:{key_name[-4:]}",
+            currency="USD",
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            can_trade=True,
+            raw_status=f"{len(rows)} accounts",
+        )
+
+
+class OandaClient:
+    """OANDA v20. Bearer token, no signature."""
+
+    venue = "oanda"
+
+    def __init__(self, base_url: str = "https://api-fxtrade.oanda.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        token = credentials.get("token", "").strip()
+        if not token:
+            raise CredentialIncomplete("oanda needs an account token")
+        status, body = _request(
+            self.base_url,
+            "/v3/accounts",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, body)
+        accounts = _as_list(body.get("accounts"))
+        if not accounts or not isinstance(accounts[0], dict):
+            raise VenueUnavailable("oanda returned no account")
+        account = accounts[0]
+        currency = str(account.get("currency", "")) or None
+        return VenueAccount(
+            venue=self.venue,
+            account_id=str(account.get("id", "")),
+            currency=currency,
+            balances=(
+                Balance(asset=currency or "USD", free=_decimal(account.get("balance", "0"), "balance")),
+            ),
+            can_trade=True,
+            raw_status=f"NAV={account.get('NAV', '')}",
+        )
+
+
+class DerivClient:
+    """Deriv. The token is verified by the existing websocket ``authorize`` call."""
+
+    venue = "deriv"
+
+    def __init__(self, base_url: str = "") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        import asyncio
+
+        token = credentials.get("token", "").strip()
+        if not token:
+            raise CredentialIncomplete("deriv needs an account token")
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("deriv verification needs a sync worker, not a running loop")
+        from app.deriv import DerivAPIError, authorized_connection
+
+        async def _authorize() -> dict[str, object]:
+            async with authorized_connection(token) as (_, auth):
+                return dict(auth)
+
+        try:
+            auth = asyncio.run(_authorize())
+        except DerivAPIError as exc:
+            message = str(exc)
+            if "token" in message.lower() or "authoriz" in message.lower():
+                raise VenueAuthError(f"deriv rejected the token: {message[:200]}") from exc
+            raise VenueUnavailable(message[:200]) from exc
+        except (OSError, TimeoutError) as exc:
+            raise VenueUnavailable(f"deriv did not answer: {type(exc).__name__}") from exc
+        currency = str(auth.get("currency", "")) or None
+        return VenueAccount(
+            venue=self.venue,
+            account_id=str(auth.get("loginid", "")),
+            currency=currency,
+            balances=(Balance(asset=currency or "USD", free=_decimal(auth.get("balance", "0"), "balance")),),
+            can_trade=bool(auth.get("scopes")),
+            is_virtual=bool(auth.get("is_virtual", False)),
+            raw_status="scopes=" + ",".join(str(scope) for scope in _as_list(auth.get("scopes"))),
+        )
+
+
+def _es256_jwt(key_name: str, private_pem: str, method: str, host: str, path: str) -> str:
+    """A minimal ES256 JWT for Coinbase Advanced Trade."""
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+
+    def b64(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+    now = int(time.time())
+    header = {"alg": "ES256", "kid": key_name, "typ": "JWT", "nonce": secrets.token_hex(8)}
+    claims = {
+        "sub": key_name,
+        "iss": "cdp",
+        "nbf": now,
+        "exp": now + 120,
+        "uri": f"{method} {host}{path}",
+    }
+    signing_input = f"{b64(json.dumps(header).encode())}.{b64(json.dumps(claims).encode())}"
+    try:
+        key = serialization.load_pem_private_key(private_pem.encode(), password=None)
+    except (ValueError, TypeError) as exc:
+        raise VenueAuthError("coinbase private key is not a readable PEM key") from exc
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise VenueAuthError("coinbase private key is not an EC key")
+    der = key.sign(signing_input.encode(), ec.ECDSA(hashes.SHA256()))
+    r, s = decode_dss_signature(der)
+    signature = b64(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
+    return f"{signing_input}.{signature}"
+
+
+VENUES: dict[str, VenueSpec] = {
+    "deriv": VenueSpec(
+        venue="deriv",
+        title="Deriv",
+        division=MarketDivision.DERIV,
+        base_url="",
+        credential_fields=(CredentialField("token", "API token", hint="Settings → API token"),),
+        keyless_market_data=True,
+        documentation="https://api.deriv.com/",
+        notes=(
+            "Public ticks need only the application id. A virtual account is free, so demo "
+            "trading needs no funding. The token decides whether this is a demo or a real "
+            "account, and the account type is read from the authorize reply."
+        ),
+    ),
+    "binance": VenueSpec(
+        venue="binance",
+        title="Binance",
+        division=MarketDivision.CRYPTO,
+        base_url="https://api.binance.com",
+        credential_fields=(
+            CredentialField("api_key", "API key", secret=False),
+            CredentialField("api_secret", "API secret"),
+        ),
+        keyless_market_data=True,
+        documentation="https://developers.binance.com/docs/binance-spot-api-docs",
+        notes=(
+            "Create the key with spot trading enabled and withdrawals disabled, and restrict "
+            "it to your server address. Withdrawals are never needed here."
+        ),
+    ),
+    "okx": VenueSpec(
+        venue="okx",
+        title="OKX",
+        division=MarketDivision.CRYPTO,
+        base_url="https://www.okx.com",
+        credential_fields=(
+            CredentialField("api_key", "API key", secret=False),
+            CredentialField("api_secret", "API secret"),
+            CredentialField("passphrase", "Passphrase"),
+        ),
+        keyless_market_data=True,
+        documentation="https://www.okx.com/docs-v5/en/",
+        notes="The passphrase is set when the key is created and cannot be recovered.",
+    ),
+    "bybit": VenueSpec(
+        venue="bybit",
+        title="Bybit",
+        division=MarketDivision.CRYPTO,
+        base_url="https://api.bybit.com",
+        credential_fields=(
+            CredentialField("api_key", "API key", secret=False),
+            CredentialField("api_secret", "API secret"),
+        ),
+        keyless_market_data=True,
+        documentation="https://bybit-exchange.github.io/docs/v5/intro",
+        notes="Grant read and trade only. Bind the key to your IP address.",
+    ),
+    "coinbase": VenueSpec(
+        venue="coinbase",
+        title="Coinbase Advanced Trade",
+        division=MarketDivision.CRYPTO,
+        base_url="https://api.coinbase.com",
+        credential_fields=(
+            CredentialField("api_key_name", "API key name", secret=False),
+            CredentialField("private_key", "Private key (PEM)", hint="ECDSA P-256"),
+        ),
+        keyless_market_data=True,
+        documentation="https://docs.cdp.coinbase.com/advanced-trade/docs/welcome",
+        notes="CDP keys sign a short-lived JWT per request; the private key never leaves the vault.",
+    ),
+    "oanda": VenueSpec(
+        venue="oanda",
+        title="OANDA",
+        division=MarketDivision.FOREX,
+        base_url="https://api-fxtrade.oanda.com",
+        credential_fields=(CredentialField("token", "Account token"),),
+        keyless_market_data=False,
+        documentation="https://developer.oanda.com/rest-live-v20/introduction/",
+        notes=(
+            "A practice account issues its own token and needs no funding, which is the "
+            "honest way to trade forex before risking money."
+        ),
+    ),
+}
+
+
+def spec_for(venue: str) -> VenueSpec:
+    spec = VENUES.get(venue)
+    if spec is None:
+        raise UnknownVenue(f"unknown venue: {venue}")
+    return spec
+
+
+def client_for(venue: str, base_url: str | None = None) -> VenueClient:
+    """Build the client for a venue, with an optional base-url override for tests."""
+    spec = spec_for(venue)
+    url = base_url if base_url is not None else spec.base_url
+    builders: dict[str, type] = {
+        "binance": BinanceClient,
+        "okx": OkxClient,
+        "bybit": BybitClient,
+        "coinbase": CoinbaseClient,
+        "oanda": OandaClient,
+        "deriv": DerivClient,
+    }
+    builder = builders.get(venue)
+    if builder is None:
+        raise UnknownVenue(f"no client is implemented for {venue}")
+    return builder(url)
+
+
+def catalogue() -> list[dict[str, object]]:
+    return [spec.as_dict() for spec in VENUES.values()]

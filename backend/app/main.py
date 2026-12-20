@@ -21,6 +21,7 @@ from app.api.auth_mfa import router as auth_mfa_router
 from app.api.backtesting import router as backtesting_router
 from app.api.capabilities import router as capabilities_router
 from app.api.capital import router as capital_router
+from app.api.connections import router as connections_router
 from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
 from app.api.hmaca import router as hmaca_router
@@ -155,6 +156,7 @@ app.include_router(auth_mfa_router)
 app.include_router(capital_router)
 app.include_router(schedule_router)
 app.include_router(platforms_router)
+app.include_router(connections_router)
 app.include_router(provenance_router)
 
 DbSession = Annotated[Session, Depends(get_db)]

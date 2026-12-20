@@ -331,6 +331,32 @@ SKILLS: tuple[Skill, ...] = (
         ),
         notes="A single-path division is reported as a single point of failure.",
     ),
+    Skill(
+        skill_id="execution.connection_vault",
+        version="1.0",
+        purpose="Let a user connect their own venue account and report the money that is really there.",
+        owner_team="trading.execution",
+        module="app/accounts/connections.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_connections.py", "tests/test_api_connections.py"),
+        required_data="the user's own venue credentials",
+        input_contract="venue, environment and the credential fields that venue declares",
+        output_contract="a connection state, the venue's balances, and funded capital per asset",
+        permissions=("account.read", "account.write"),
+        limitations=(
+            "It reads an account; it cannot place an order. Status is derived from a real "
+            "authenticated call, so a stored key is never reported as connected. Balances "
+            "are per asset and are never summed across currencies without a rate. "
+            "Verification is only proven against the venues whose clients are implemented "
+            "and tested here; the others are refused rather than guessed at.",
+        ),
+        notes=(
+            "Binance, OKX, Bybit, Coinbase and OANDA signing is exercised against local "
+            "HTTP servers that recompute the signature, so the tests prove the request "
+            "shape rather than a call to our own function."
+        ),
+    ),
 )
 
 

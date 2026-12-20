@@ -364,6 +364,22 @@ docker compose build && docker compose up -d
 - `llm.routing` is declared `TESTED`, not `VERIFIED`: the code path is proven, but this
   deployment has no provider, so nothing has answered here.
 
+## Per-user venue connections
+
+- `app/accounts/venues.py` holds the venue catalogue and the signed clients. Credentials
+  are always passed in per call; no client reads a global token, so one user's key can
+  never serve another user's request.
+- `app/accounts/connections.py` owns the state machine. A stored key is
+  `configured_unverified`, never `connected`; only a successful authenticated call inside
+  the 24h window makes it `connected`. `insufficient_permission` is a distinct state from
+  `revoked`: the key works, the scope does not.
+- `funded_capital()` counts only fresh, verified balances, per asset. Do not add a rate
+  conversion to make one number; that needs a source and a timestamp.
+- Nothing in `app/accounts/` places an order. Execution keeps its own modes, risk gate and
+  per-user grant; do not merge the two authorities.
+- Tests run against local HTTP servers that recompute the signature, so a passing test
+  proves the request shape, not a call to our own function.
+
 ## Temperament, edge evidence and connectors
 
 - `app/intelligence/temperament.py` is emotion as a brake. `size_multiplier` is in
