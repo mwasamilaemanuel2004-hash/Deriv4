@@ -165,7 +165,8 @@ class AvailabilityTests(ServerCase):
         router.complete(RouteRequest(role=ModelRole.GENERAL, prompt="hello"))
         sent = _Handler.requests[0]
         self.assertEqual(sent["path"], "/chat/completions")
-        self.assertEqual(sent["headers"]["Authorization"], f"Bearer {API_KEY}")
+        headers = {name.lower(): value for name, value in sent["headers"].items()}
+        self.assertEqual(headers["authorization"], f"Bearer {API_KEY}")
         self.assertNotIn(API_KEY, json.dumps(sent["body"]))
 
 
@@ -393,7 +394,9 @@ class SecretHandlingTests(ServerCase):
         self.assertEqual(result.text, "from anthropic shape")
         sent = _Handler.requests[0]
         self.assertEqual(sent["path"], "/v1/messages")
-        self.assertEqual(sent["headers"]["x-api-key"], API_KEY)
+        # HTTP header names are case-insensitive; urllib normalises the case it sends.
+        headers = {name.lower(): value for name, value in sent["headers"].items()}
+        self.assertEqual(headers["x-api-key"], API_KEY)
 
 
 class ConfigurationTests(unittest.TestCase):
