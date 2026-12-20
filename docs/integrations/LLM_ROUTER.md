@@ -80,6 +80,10 @@ Two request shapes are supported: `openai_compatible` (`POST {base_url}/chat/com
 `Authorization: Bearer`) and `anthropic_compatible` (`POST {base_url}/v1/messages`,
 `x-api-key`). Any server that speaks either shape works, including a local one.
 
+A `base_url` must be `http` or `https`. A `file://` URL is refused before a connection
+is opened, because configuration is still input and a file URL would turn a model call
+into a local file read.
+
 Malformed configuration raises at startup rather than silently routing nowhere.
 
 ## Roles
@@ -128,7 +132,8 @@ providers, health, the last 50 attempts and the available models.
 ## Tests
 
 `tests/test_llm_router.py` runs against a real local HTTP server — a real socket
-speaking both request shapes. Nothing is mocked. It covers:
+speaking both request shapes. Nothing is mocked, and no dependency outside
+`requirements.txt` is used: the client is `http.client`, not a vendor SDK. It covers:
 
 - a key alone is `unverified`, and no request is made when there is no key;
 - a success makes the provider `available`; staleness returns it to `unverified`;
@@ -140,7 +145,8 @@ speaking both request shapes. Nothing is mocked. It covers:
 - a budget too small refuses before any request;
 - structured output is validated, and invalid output is rejected;
 - cost and tokens are recorded, and failures are not billed;
-- the key is absent from `repr`, `as_dict` and the snapshot.
+- the key is absent from `repr`, `as_dict` and the snapshot;
+- a non-HTTP base URL is refused before any connection.
 
 ## Current state
 

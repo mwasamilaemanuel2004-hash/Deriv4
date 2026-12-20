@@ -379,6 +379,18 @@ class SecretHandlingTests(ServerCase):
         router = LlmRouter((provider,))
         self.assertNotIn(API_KEY, json.dumps(router.snapshot()))
 
+    def test_a_base_url_that_is_not_http_is_refused(self) -> None:
+        # A file:// base URL would turn a model call into a local file read.
+        provider = ProviderSpec(
+            "p",
+            ProviderKind.OPENAI_COMPATIBLE,
+            "file:///etc/passwd",
+            API_KEY,
+            models=(model("p", "m", {ModelRole.GENERAL}),),
+        )
+        with self.assertRaises(PermanentProviderError):
+            providers.complete(provider, "m", RouteRequest(role=ModelRole.GENERAL, prompt="hello"))
+
     def test_the_anthropic_shape_is_supported(self) -> None:
         _Handler.responses = [(200, _anthropic_payload("from anthropic shape"))]
         provider = ProviderSpec(

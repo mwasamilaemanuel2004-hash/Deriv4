@@ -10,11 +10,11 @@ from __future__ import annotations
 
 import http.client
 import json
+import ssl
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.llm.contracts import (
     AuthProviderError,
@@ -151,20 +151,44 @@ def _anthropic_completion(
     )
 
 
+def _endpoint(url: str, provider: ProviderSpec) -> tuple[str, str, int | None, bool]:
+    """Split a base URL into (scheme, host, port, secure), refusing anything but HTTP(S).
+
+    A provider URL comes from configuration, but configuration is still input. A
+    ``file://`` base URL would turn a model call into a local file read.
+    """
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise PermanentProviderError(f"{provider.provider_id} has a base URL that is not http or https")
+    return parts.scheme, parts.hostname, parts.port, parts.scheme == "https"
+
+
 def _post(
     url: str, headers: dict[str, str], body: dict[str, Any], timeout: float, provider: ProviderSpec
 ) -> _Response:
-    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    scheme, host, port, secure = _endpoint(url, provider)
+    parts = urlsplit(url)
+    path = parts.path or "/"
+    if parts.query:
+        path = f"{path}?{parts.query}"
+    payload = json.dumps(body).encode()
+
+    if secure:
+        connection: http.client.HTTPConnection = http.client.HTTPSConnection(
+            host, port, timeout=timeout, context=ssl.create_default_context()
+        )
+    else:
+        connection = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return _Response(status_code=response.status, body=response.read().decode("utf-8", "replace"))
-    except urllib.error.HTTPError as error:
-        return _Response(status_code=error.code, body=error.read().decode("utf-8", "replace"))
-    except (urllib.error.URLError, TimeoutError, http.client.HTTPException) as error:
-        reason = getattr(error, "reason", error)
+        connection.request("POST", path, body=payload, headers=headers)
+        response = connection.getresponse()
+        return _Response(status_code=response.status, body=response.read().decode("utf-8", "replace"))
+    except (OSError, http.client.HTTPException) as error:
         raise TransientProviderError(
-            f"{provider.provider_id} could not be reached: {type(reason).__name__}"
+            f"{provider.provider_id} could not be reached: {type(error).__name__}"
         ) from error
+    finally:
+        connection.close()
 
 
 def complete(provider: ProviderSpec, model_id: str, request: RouteRequest) -> Completion:
