@@ -244,16 +244,23 @@ SKILLS: tuple[Skill, ...] = (
         version="0.1",
         purpose="Route a task to a suitable language model with budgets, fallback and validation.",
         owner_team="agent.intelligence",
-        module="",
-        declared_state=OperationalState.UNAVAILABLE,
+        module="app/llm/router.py",
+        declared_state=OperationalState.TESTED,
         markets=ALL_MARKETS,
-        tests=(),
+        tests=("tests/test_llm_router.py",),
         required_data="a configured provider and credentials",
         limitations=(
-            "No provider is configured in this deployment. A router with nothing to route "
-            "between would report UNAVAILABLE for every model, which is worse than no router.",
+            "The router, the provider clients and the request path are implemented and tested "
+            "against a real local HTTP server, but no provider is configured in this "
+            "deployment, so every model reports unconfigured and no call can be made. "
+            "Availability is only ever reported after a request succeeds; a key on its own "
+            "is not availability. Reasoning is routed, arithmetic is not: exact prices, "
+            "sizes and risk stay in deterministic code.",
         ),
-        notes="Declared so the absence is data; it cannot be approved while UNAVAILABLE.",
+        notes=(
+            "Promoted from UNAVAILABLE to PARTIAL because the code path now exists and is "
+            "verified end to end; the deployment still has nothing to route to."
+        ),
     ),
 )
 

@@ -116,6 +116,21 @@ class SystemApiTests(unittest.TestCase):
         self.assertIn("Probe to verify", coinbase["detail"])
         self.assertNotIn("connected", coinbase["detail"].lower())
 
+    def test_llm_status_is_honest_when_nothing_is_configured(self) -> None:
+        self.assertEqual(self.client.get("/api/system/llm").status_code, 401)
+        token = str(self.register("llm@example.com")["access_token"])
+        response = self.client.get("/api/system/llm", headers=auth(token))
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        if body["configured"]:
+            # A deployment may configure providers; then availability must still be
+            # evidence-based, so nothing may be listed as available without a call.
+            self.assertEqual(body["ledger"]["calls"], 0)
+            self.assertEqual(body["available_models"], [])
+        else:
+            self.assertEqual(body["providers"], [])
+            self.assertIn("never by a key being present", body["note"])
+
     def test_integrations_require_authentication(self) -> None:
         self.assertEqual(self.client.get("/api/system/integrations").status_code, 401)
 

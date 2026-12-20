@@ -345,6 +345,25 @@ docker compose build && docker compose up -d
 - `docs/architecture/PR5_MERGE_READINESS_AUDIT.md` is the merge-readiness record.
   Do not restate a test count in prose; record it there with its commit.
 
+## LLM router
+
+- `app/llm/` is the only place a language model is called from. No division gets its
+  own client, retry policy or key.
+- Availability is evidence, not configuration. A provider is `available` only after a
+  request to it succeeded inside the health TTL; a key on its own yields `unverified`.
+  `GET /api/system/llm` reports that, and reports a credential as `set` or `null`.
+- `LLM_PROVIDERS` names the environment variable holding each credential
+  (`api_key_env`); the secret itself never appears in configuration, a repr, a log or
+  an audit record. `tests/test_llm_router.py::SecretHandlingTests` enforces it.
+- `app/llm/router.py` never computes arithmetic that must be exact. Prices, sizes and
+  risk stay deterministic; the router only reasons.
+- The router does not train, fine-tune or deploy anything. Model lifecycle is
+  `app/learning/lifecycle.py`, and "configured" is never reported as "trained".
+- `tests/test_llm_router.py` runs against a real local HTTP server rather than a mock,
+  so a passing test means the request path works. Do not replace it with a stub.
+- `llm.routing` is declared `TESTED`, not `VERIFIED`: the code path is proven, but this
+  deployment has no provider, so nothing has answered here.
+
 ## Provider intelligence and sizing
 
 - `app/integrations/provider_facts.py` is the only place a published provider

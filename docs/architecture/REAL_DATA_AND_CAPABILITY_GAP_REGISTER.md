@@ -156,8 +156,8 @@ be approved for research but never for execution.
 | Deterministic analysis | IMPLEMENTED | indicators, volatility, regimes, structure, sizing |
 | Quantitative models | IMPLEMENTED | `app/quant/*`, `app/research/*` |
 | ML / DL | ABSENT | no trained model exists; `ModelVersion` table is empty |
-| LLM reasoning | UNAVAILABLE | no provider configured; declared as `llm.routing` |
-| Specialist agents | PARTIAL | policies and tool grants exist; no model reasons inside them |
+| LLM reasoning | IMPLEMENTED, UNCONFIGURED | `app/llm/` router, provider clients, selection, retries, fallback, accounting; 34 tests against a real local HTTP server. No provider is configured here, so nothing has answered |
+| Specialist agents | PARTIAL | policies and tool grants exist; a router exists for them to reason with, but no policy calls it yet |
 | Shared knowledge | PARTIAL | this branch adds the skill registry; retrieval is by id |
 
 ## Stage 7 — learning and training

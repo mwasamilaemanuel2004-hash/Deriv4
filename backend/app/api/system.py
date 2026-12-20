@@ -32,6 +32,8 @@ from app.integrations.contracts import ProbeNotSupported
 from app.integrations.provider_facts import PROVIDER_FACTS
 from app.integrations.provider_facts import summary as provider_fact_summary
 from app.integrations.registry import integration_registry
+from app.llm import config as llm_config
+from app.llm.router import LlmRouter
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.readiness import readiness_summary
 from app.markets.registry import division_registry
@@ -440,6 +442,31 @@ def _architecture_limitations() -> list[str]:
             "quantum-inspired classical methods only."
         )
     return limitations
+
+
+@router.get("/llm")
+def llm_status(_: SystemReader) -> dict[str, object]:
+    """What the LLM router can actually do, which is not what it is configured to do.
+
+    Read-only and secret-free: the snapshot reports whether a credential is set, never
+    its value, and reports a provider as available only if a request to it succeeded.
+    With no ``LLM_PROVIDERS`` in the environment every provider is ``unconfigured``,
+    and the endpoint says so instead of showing an empty but healthy dashboard.
+    """
+
+    configured = llm_config.providers_from_env()
+    if not configured:
+        return {
+            "configured": False,
+            "providers": [],
+            "ledger": {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0},
+            "available_models": [],
+            "note": (
+                "No provider is configured, so no model can be routed to. Availability is "
+                "established by a successful request, never by a key being present."
+            ),
+        }
+    return {"configured": True, **LlmRouter(configured).snapshot()}
 
 
 @router.get("/integrations", response_model=list[IntegrationOut])

@@ -49,12 +49,13 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(live.requires_decision_data)
         self.assertIs(live.declared_state, OperationalState.DATA_REQUIRED)
 
-    def test_the_absent_llm_router_is_declared_rather_than_omitted(self) -> None:
+    def test_the_llm_router_declares_the_evidence_behind_its_state(self) -> None:
         routing = registry.skill("llm.routing")
         assert routing is not None
-        self.assertIs(routing.declared_state, OperationalState.UNAVAILABLE)
-        self.assertEqual(routing.module, "")
-        self.assertEqual(routing.tests, ())
+        self.assertIs(routing.declared_state, OperationalState.TESTED)
+        self.assertEqual(activation.evidence_missing(routing), ())
+        self.assertTrue(routing.tests)
+        self.assertIn("unconfigured", " ".join(routing.limitations))
 
     def test_skill_ids_are_unique(self) -> None:
         ids = [entry.skill_id for entry in registry.SKILLS]
@@ -94,9 +95,11 @@ class ReportTests(unittest.TestCase):
         self.assertIn("decision-grade", state.reason)
 
     def test_an_unavailable_skill_stays_unavailable(self) -> None:
-        with SessionLocal() as session:
-            state = activation.state_of(session, "llm.routing", "forex")
-        assert state is not None
+        # No skill in the registry is currently declared UNAVAILABLE, so the rule is
+        # exercised on a skill built for the test rather than by pointing at one that
+        # happens to be unavailable today.
+        entry = a_skill(declared_state=OperationalState.UNAVAILABLE)
+        state = activation._market_state(entry, MarketDivision.FOREX, ())
         self.assertIs(state.state, OperationalState.UNAVAILABLE)
 
     def test_missing_evidence_is_degraded_not_verified(self) -> None:
@@ -198,10 +201,12 @@ class ApprovalTests(unittest.TestCase):
             self.approve(skill_id="options.live_chain", market="indices", scope="research")
         self.assertIn("DATA_REQUIRED", str(caught.exception))
 
-    def test_an_unavailable_skill_cannot_be_approved(self) -> None:
+    def test_a_terminal_state_skill_cannot_be_approved(self) -> None:
+        # UNAVAILABLE and DATA_REQUIRED share the same refusal branch in approve().
+        self.assertIn(OperationalState.UNAVAILABLE, activation._TERMINAL)
         with self.assertRaises(ActivationRefused) as caught:
-            self.approve(skill_id="llm.routing", market="forex")
-        self.assertIn("UNAVAILABLE", str(caught.exception))
+            self.approve(skill_id="options.live_chain", market="indices")
+        self.assertIn("DATA_REQUIRED", str(caught.exception))
 
     def test_an_unknown_skill_or_scope_or_market_is_refused(self) -> None:
         for overrides, fragment in (
