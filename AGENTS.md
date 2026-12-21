@@ -193,6 +193,49 @@ docker compose build && docker compose up -d
   MT5 terminal on a Windows-capable host with an authorised account; see
   `docs/integrations/WELTRADE_API_INVESTIGATION.md`.
 
+## Study harness and taught claims (2026-12-21)
+
+- `app/research/study.py` answers three questions in one report: do strategies have
+  out-of-sample skill, does the data track carry information, and how does capital size
+  change the answer. Two entry points: `run_study(StudyRequest)` fetches a registered
+  archive file, `run_study_on_series(request, series, provenance)` studies a series a
+  live provider already produced. Both share one code path from `evaluate` onwards, so
+  archive and live results are comparable.
+- Every report carries `Provenance` (source id, provider, licence, URL, SHA-256, fetch
+  time) and a `failures` list. A report without provenance is not a study.
+- `data_track.informative` requires log loss to beat `ln 2` as well as accuracy to beat
+  the base rate. Accuracy alone flatters a confident, wrong model; the crypto study is
+  the example (accuracy 0.5066 vs base 0.4699, log loss 0.6936 vs 0.6931 → not
+  informative).
+- `capital_curve` is size-invariant by construction because costs are proportional. It
+  states that, and it reports `executable` only when a `min_notional` was supplied.
+  Market impact is **not** modelled (no traded volume in the bars).
+- `app/data/archive.py` enforces three gates before a byte is used: the source must be
+  registered, its licence must permit `Usage.RESEARCH`, and the URL must be https
+  (loopback allowed so tests can use a local server). It records size and SHA-256, and
+  refuses empty files and bodies over `MAX_BYTES`.
+- `app/research/claims.py`: a taught rule enters as a `Claim` with a non-blank
+  `taught_by`, compiles through `spec()` (which rejects unknown parameters immediately),
+  and only a `VALIDATED` walk-forward verdict makes it activatable. `COMMON_CLAIMS` is
+  a catalogue of hypotheses, not a strategy list; the generalist reports every entry as
+  `UNVALIDATED`.
+- Evidence: `docs/research/REAL_DATA_STUDY.md` (measured numbers, both markets, and a
+  "what it fails at" section) and `docs/research/TAUGHT_SKILLS.md`.
+- Reproduce: `PYTHONPATH=. ../.venv/bin/python /tmp/run_study.py` (FX, ~105 s) and
+  `/tmp/run_crypto.py` (crypto, ~8 s). Both are offline jobs, not request handlers.
+- `research.evidence_surface` is a registered capability and a read-only generalist
+  step. It maps sources and claims; it never reports a study result it did not run.
+
+## Frontend and agent audits (2026-12-21)
+
+- `docs/ui/BUTTON_AUDIT.md`: 37 buttons, 30 with `onClick`, 7 form submits, 0 dead.
+  `Dashboard.tsx` had no test file; `frontend/src/Dashboard.test.tsx` now covers
+  connect/disconnect/demo-cycle/trade/limits/notice with `fetch` stubbed at the network
+  boundary.
+- `docs/architecture/AGENT_SYSTEM_AUDIT.md`: the agent layer is 253 tests across 16
+  files; the veto, operator, live-block and supervisor invariants are named there.
+  Composition is tested for the guard rails, not for a filled contract on a live venue.
+
 ## Conventions and invariants
 
 - `app.config.Settings` is instantiated at import time; tests must set env before

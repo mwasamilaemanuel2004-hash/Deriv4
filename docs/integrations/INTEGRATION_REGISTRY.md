@@ -46,6 +46,32 @@ UNAVAILABLE, so a working feed can never be read as a trading connection. See
 `docs/integrations/COINBASE.md` for the endpoint list, mapping rules and recorded
 evidence.
 
+## Research data archives
+
+These are not trading adapters. They are licensed archives the study harness
+(`app/data/archive.py`, `app/research/study.py`) fetches files from, and they are
+recorded here because a study is only as trustworthy as the licence behind its data.
+
+| Source | Provider | Licence | Status (2026-12-21) | Evidence |
+| --- | --- | --- | --- | --- |
+| `hf_yllvar_fx` | Yllvar, HistData-derived (Hugging Face) | CC-BY-4.0 | **VERIFIED**, 1135 files, M1–D1 | EURUSD H1 downloaded, 100,008 bars, SHA-256 recorded |
+| `hf_3ltrashpanda_crypto` | community crypto OHLCV (Hugging Face) | CC-BY-4.0 | **UNAVAILABLE** | the parquet is a Git LFS pointer; the LFS endpoint answered `403 AccessDenied` |
+| `coinbase.candles` (live) | Coinbase Exchange public API | public market data | **VERIFIED** for public candles | 8,760 BTC-USD 1h bars fetched, no credential used |
+| `deriv_synthetic_history` | Deriv | platform terms | **DATA_REQUIRED** | no verified history captured; research use refused by the registry |
+
+The fetch path enforces three things before a byte is used: the source must be
+registered, its licence must permit research use, and the URL must be https (loopback
+is allowed only so the tests can use a local server). The file's size and SHA-256 are
+recorded in every report.
+
+## Unverified sources
+
+| Candidate | Status | Evidence |
+| --- | --- | --- |
+| Weltrade (`weltrade.com`) | **UNAVAILABLE** | no documented public trading API: `https://weltrade.com/api` answers 401 and there is no developer portal. The only supported route is an MT5/MT4 terminal on an authorised account and a Windows-capable host. Full probe in `docs/integrations/WELTRADE_API_INVESTIGATION.md`. |
+| `welltrader.com` (spelling variant) | **UNAVAILABLE** | resolves to 208.91.197.27 and did not answer HTTPS within 20 s; it is not the broker's domain and was not treated as one. |
+| TikTok / social video | **out of scope** | no lawful programmatic ingestion; taught claims enter by transcription with a recorded origin (`docs/research/TAUGHT_SKILLS.md`) |
+
 ## Quantum providers (Phase 3)
 
 Quantum providers use their own contract (`app/quantum/contracts.py`), not the
