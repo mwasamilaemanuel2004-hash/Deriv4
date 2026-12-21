@@ -349,6 +349,37 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="market.chart_reading",
+        version="1.0",
+        purpose=(
+            "Read a chart from OHLC bars: measure the environment with thirteen metrics, name "
+            "the environment they agree on, and map it to the strategy families that suit it."
+        ),
+        owner_team="trading.market-data",
+        module="app/markets/chart_reading.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_chart_reading.py",),
+        required_data="at least 40 OHLC bars; volume is optional and never invented",
+        input_contract="a CandleSeries",
+        output_contract=(
+            "ChartRead: environment, confidence, the metrics, the evidence that agrees, the "
+            "evidence that conflicts, the families it suits and avoids, and the invalidation "
+            "condition"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "Deterministic metrics only: no model produces a number, and no label is emitted "
+            "without the measurements behind it. When the metrics disagree the answer is "
+            "'indeterminate', not a forced label. It reads one timeframe at a time and does "
+            "not place, size or approve a trade.",
+        ),
+        notes=(
+            "Extends MBPI: the profile describes an instrument over its history from closes, "
+            "this describes the current window from full OHLC, and the two are cross-checked."
+        ),
+    ),
+    Skill(
         skill_id="market.venue_matrix",
         version="1.0",
         purpose=(

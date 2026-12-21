@@ -264,6 +264,43 @@ docker compose build && docker compose up -d
   each one actually returned) and `docs/research/STOCKS_AND_MICRO_CAPITAL.md` (the
   MIT-licensed stocks study and the capital ladder).
 
+## Chart reading, Deriv transports and schema conformance (2026-12-21)
+
+- `app/markets/chart_reading.py` reads a chart instead of describing one. Thirteen metrics
+  from OHLC (Kaufman efficiency ratio, R², ATR-normalised slope, ATR%, volatility
+  percentile, range expansion, swing structure, body ratio, two wick shares, momentum
+  decay, support and resistance), then a named environment from an explicit table:
+  `trending_up`, `trending_down`, `breakout_expansion`, `ranging_quiet`,
+  `ranging_volatile`, `exhaustion`, `indeterminate`. Every label carries `agreeing`,
+  `conflicting`, `confidence`, `reason` and `invalidation`; a label without its evidence
+  is not produced, and disagreement yields `indeterminate` rather than a forced answer.
+- It **extends** MBPI rather than duplicating it: `build_profile` describes an instrument
+  over its history from closes, `read_chart` describes the current window from full OHLC,
+  and the read cross-checks the profile's regime, reporting disagreement and lowering
+  confidence. `PLAYBOOK` maps each environment to the families it suits and avoids, so the
+  system routes strategies by measured environment instead of by preference.
+- Volume is optional and never invented: Deriv candles carry none, so `volume_trend` is
+  `None` and the note says why.
+- `app/deriv_requests.py` builds every Deriv payload as data, and
+  `tests/test_deriv_schemas.py` validates them against the seven JSON Schemas Deriv
+  served (`backend/tests/fixtures/deriv_schemas/`). The granularity enum is enforced
+  before a socket opens, because Deriv answers a generic `InputValidationFailed` for a
+  bad interval. The tests also assert the schemas *reject* bad payloads — a conformance
+  test that only passes proves nothing.
+- `DerivConnection.candles(symbol, granularity, count)` requests `style: candles` and
+  returns a validated `CandleSeries`, so Deriv bars take the same path as every other
+  source. Deriv returns `[epoch, open, high, low, close]` with no volume.
+- Measured on 2026-12-21: `wss://ws.derivws.com` answered **HTTP 530** (Cloudflare origin
+  error) while `GET https://api.derivws.com/trading/v1/options/accounts` answered **401
+  Missing authorization header**. `app/integrations/deriv_rest.py` classifies exactly:
+  401/403 → `CONFIGURATION_REQUIRED`, 200 → `CONNECTED_READ_ONLY`, 429 → `RESTRICTED`,
+  5xx → `UNAVAILABLE`, no answer → `DISCONNECTED`. A 401 is evidence of a live endpoint,
+  never of a connection.
+- Paths that answered 404 are recorded in `MISSING_PATHS` instead of being guessed, and
+  `DerivRestClient.order_path()` returns `implemented: False` with the reason. Inventing a
+  plausible order path is how a client looks implemented while every call fails.
+- Evidence: `docs/integrations/DERIV.md` and `docs/analysis/CHART_READING.md`.
+
 ## Frontend and agent audits (2026-12-21)
 
 - `docs/ui/BUTTON_AUDIT.md`: 37 buttons, 30 with `onClick`, 7 form submits, 0 dead.

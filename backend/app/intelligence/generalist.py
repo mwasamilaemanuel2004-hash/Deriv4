@@ -64,6 +64,7 @@ READ_ONLY_CAPABILITIES = frozenset(
         "execution.connector_coverage",
         "execution.micro_feasibility",
         "market.edge_evidence",
+        "market.chart_reading",
         "market.venue_matrix",
         "research.evidence_surface",
         "risk.temperament",
@@ -90,6 +91,7 @@ class Intent(StrEnum):
     EVIDENCE = "evidence"
     INVENTORY = "inventory"
     RISK = "risk"
+    CHART = "chart"
     OVERVIEW = "overview"
     UNKNOWN = "unknown"
 
@@ -111,6 +113,17 @@ KEYWORDS: dict[Intent, tuple[str, ...]] = {
     ),
     Intent.INVENTORY: ("capabilit", "skill", "what can", "uwao", "features"),
     Intent.RISK: ("risk", "drawdown", "exposure", "hatari"),
+    Intent.CHART: (
+        "chart",
+        "pattern",
+        "environment",
+        "regime",
+        "trend",
+        "range",
+        "breakout",
+        "mazingira",
+        "chati",
+    ),
 }
 
 INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
@@ -128,6 +141,7 @@ INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
     Intent.EVIDENCE: ("research.evidence_surface", "market.edge_evidence"),
     Intent.INVENTORY: ("platform.capability_inventory",),
     Intent.RISK: ("risk.temperament", "execution.connection_vault"),
+    Intent.CHART: ("market.chart_reading",),
     Intent.OVERVIEW: (
         "platform.capability_inventory",
         "execution.connection_vault",
@@ -447,6 +461,54 @@ def _evidence_surface() -> Finding:
     )
 
 
+def _chart_reading() -> Finding:
+    """What the chart reader measures, and the environment table it classifies into.
+
+    The reader needs a candle series, and a generalist run has no symbol, so this
+    reports the contract and the playbook rather than inventing a chart. A caller with
+    bars passes them to ``read_chart``; nothing here guesses what a market is doing.
+    """
+    from app.markets.chart_reading import MIN_READ_BARS, PLAYBOOK
+
+    detail: dict[str, object] = {
+        "minimum_bars": MIN_READ_BARS,
+        "metrics": [
+            "efficiency_ratio",
+            "r_squared",
+            "slope_per_bar_atr",
+            "atr_pct",
+            "volatility_percentile",
+            "range_expansion",
+            "structure",
+            "body_ratio",
+            "upper_wick_share",
+            "lower_wick_share",
+            "momentum_decay",
+            "support",
+            "resistance",
+        ],
+        "environments": {
+            name: {
+                "suits": list(entry["suits"]),  # type: ignore[call-overload]
+                "avoids": list(entry["avoids"]),  # type: ignore[call-overload]
+                "invalidation": entry["invalidation"],
+            }
+            for name, entry in PLAYBOOK.items()
+        },
+        "computed": "deterministic, from OHLC prices; no model call produces a metric",
+    }
+    return Finding(
+        capability_id="market.chart_reading",
+        status="ok",
+        detail=detail,
+        note=(
+            "This lists what the reader measures and what each environment means for "
+            "strategy selection. It does not report the environment of any market, because "
+            "no series was supplied to this run."
+        ),
+    )
+
+
 def _venue_intervals(matrix: list[dict[str, object]]) -> set[object]:
     intervals: set[object] = set()
     for row in matrix:
@@ -582,6 +644,8 @@ def execute(
             findings.append(_connector_coverage())
         elif step.capability_id == "market.edge_evidence":
             findings.append(_edge_evidence())
+        elif step.capability_id == "market.chart_reading":
+            findings.append(_chart_reading())
         elif step.capability_id == "market.venue_matrix":
             findings.append(_venue_matrix())
         elif step.capability_id == "execution.micro_feasibility":

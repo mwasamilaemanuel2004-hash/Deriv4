@@ -24,7 +24,7 @@ probed.
 
 | Provider | Kind | Capabilities | Probe | Status |
 | --- | --- | --- | --- | --- |
-| `deriv` | broker | connection, auth, market_discovery, tick_subscription, historical_data, proposals, contract_execution, settlement_reconciliation: IMPLEMENTED; TESTED for connection/discovery/ticks | Yes | Real |
+| `deriv` | broker | connection, auth, market_discovery, tick_subscription, historical_data, proposals, contract_execution, settlement_reconciliation: IMPLEMENTED; TESTED for discovery/ticks/candles (offline conformance) | Yes | WebSocket v3 answered **HTTP 530** (Cloudflare origin error) and REST v1 answered **401** from this deployment on 2026-12-21. Request payloads are validated against Deriv's own JSON Schemas. See `docs/integrations/DERIV.md`. |
 | `coinbase` | crypto exchange (public market data) | public_market_data, market_discovery, rest_candles, public_trades, ticker_stream: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
 | `okx`, `kraken`, `kucoin`, `bitget`, `gateio`, `mexc`, `htx`, `cryptocom`, `bitfinex`, `binance_vision`, `binance_us`, `bitstamp`, `gemini`, `bitvavo`, `poloniex`, `bingx` | crypto exchanges (public market data) | connection: TESTED (each answered a real candle request on 2026-12-21); public_market_data, rest_candles: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
 | `binance` | crypto exchange | connection: UNVERIFIED; order_execution: UNAVAILABLE | Yes | **HTTP 451** from this host: regional restriction. The data mirror (`binance_vision`) works. |
