@@ -38,6 +38,8 @@ from app.capabilities.contracts import OperationalState
 from app.capabilities.registry import SKILLS, skill
 from app.data.sources import Usage, usable_sources
 from app.enums import MarketDivision
+from app.execution.micro import MICRO_REFERENCE_RULES
+from app.integrations.public_market import venue_matrix
 from app.markets.connectors import default_connector_registry
 from app.markets.rng import deriv_synthetic_policy
 from app.research.claims import COMMON_CLAIMS, ClaimState
@@ -60,7 +62,9 @@ READ_ONLY_CAPABILITIES = frozenset(
     {
         "execution.connection_vault",
         "execution.connector_coverage",
+        "execution.micro_feasibility",
         "market.edge_evidence",
+        "market.venue_matrix",
         "research.evidence_surface",
         "risk.temperament",
     }
@@ -111,8 +115,16 @@ KEYWORDS: dict[Intent, tuple[str, ...]] = {
 
 INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
     Intent.CAPITAL: ("execution.connection_vault",),
-    Intent.CONNECTIVITY: ("execution.connector_coverage", "execution.connection_vault"),
-    Intent.EDGE: ("market.edge_evidence", "execution.connector_coverage"),
+    Intent.CONNECTIVITY: (
+        "market.venue_matrix",
+        "execution.connector_coverage",
+        "execution.connection_vault",
+    ),
+    Intent.EDGE: (
+        "market.edge_evidence",
+        "execution.connector_coverage",
+        "execution.micro_feasibility",
+    ),
     Intent.EVIDENCE: ("research.evidence_surface", "market.edge_evidence"),
     Intent.INVENTORY: ("platform.capability_inventory",),
     Intent.RISK: ("risk.temperament", "execution.connection_vault"),
@@ -120,6 +132,8 @@ INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
         "platform.capability_inventory",
         "execution.connection_vault",
         "execution.connector_coverage",
+        "market.venue_matrix",
+        "execution.micro_feasibility",
         "market.edge_evidence",
         "research.evidence_surface",
         "risk.temperament",
@@ -199,7 +213,9 @@ class GeneralistReport:
 EXECUTORS = (
     "execution.connection_vault",
     "execution.connector_coverage",
+    "execution.micro_feasibility",
     "market.edge_evidence",
+    "market.venue_matrix",
     "research.evidence_surface",
     "risk.temperament",
     "platform.capability_inventory",
@@ -431,6 +447,93 @@ def _evidence_surface() -> Finding:
     )
 
 
+def _venue_intervals(matrix: list[dict[str, object]]) -> set[object]:
+    intervals: set[object] = set()
+    for row in matrix:
+        values = row.get("intervals")
+        if isinstance(values, list):
+            intervals.update(values)
+    return intervals
+
+
+def _venue_matrix() -> Finding:
+    """How many venues can be read, which ones cannot, and what none of them can do."""
+    matrix = venue_matrix()
+    reachable = [row for row in matrix if row["reachable"]]
+    blocked = [
+        {"venue": row["venue"], "status": row["blocked_status"], "notes": row["notes"]}
+        for row in matrix
+        if not row["reachable"]
+    ]
+    detail: dict[str, object] = {
+        "venues": len(matrix),
+        "reachable": len(reachable),
+        "blocked": blocked,
+        "reachable_venues": [row["venue"] for row in reachable],
+        "intervals": sorted({str(interval) for interval in _venue_intervals(matrix)}),
+        "order_paths": 0,
+        "why_no_order_paths": (
+            "every registered venue adapter is public market data only: no credential is "
+            "held, no account is linked, and order submission is UNAVAILABLE on each"
+        ),
+    }
+    if not reachable:
+        return Finding(
+            capability_id="market.venue_matrix",
+            status="empty",
+            detail=detail,
+            note="No venue answered from this deployment.",
+        )
+    return Finding(
+        capability_id="market.venue_matrix",
+        status="ok",
+        detail=detail,
+        note=(
+            "Reading a price is not permission to send an order. The venue count measures "
+            "redundancy of data, and the order-path count is zero until a venue confirms "
+            "submission."
+        ),
+    )
+
+
+def _micro_feasibility() -> Finding:
+    """The venue floor, expressed as capital — the arithmetic that answers "$1 to $1000"."""
+    rows = []
+    for rules in MICRO_REFERENCE_RULES:
+        rows.append(
+            {
+                "venue": rules.venue,
+                "symbol": rules.symbol,
+                "min_notional": str(rules.min_notional),
+                "min_quantity": str(rules.min_quantity),
+                "quantity_step": str(rules.quantity_step),
+                "round_trip_cost_bps": str(rules.round_trip_cost_bps),
+                "breakeven_move_pct": str(rules.round_trip_cost_bps / 100),
+                "source": rules.source,
+            }
+        )
+    detail: dict[str, object] = {
+        "rule_sets": rows,
+        "how_to_size": (
+            "app.execution.micro.capital_required(rules, price) gives the smallest capital "
+            "that clears the floor with costs included; plan_micro_trade sizes the largest "
+            "order a given capital can send and says why when it cannot."
+        ),
+        "price_required": True,
+        "prices_used": 0,
+    }
+    return Finding(
+        capability_id="execution.micro_feasibility",
+        status="ok",
+        detail=detail,
+        note=(
+            "These are venue floors and cost models, not a forecast. Turning a quantity "
+            "floor into a capital requirement needs a price, and this layer does not "
+            "invent one: run the calculation with a price you obtained from a venue."
+        ),
+    )
+
+
 def _risk_posture() -> Finding:
     return Finding(
         capability_id="risk.temperament",
@@ -479,6 +582,10 @@ def execute(
             findings.append(_connector_coverage())
         elif step.capability_id == "market.edge_evidence":
             findings.append(_edge_evidence())
+        elif step.capability_id == "market.venue_matrix":
+            findings.append(_venue_matrix())
+        elif step.capability_id == "execution.micro_feasibility":
+            findings.append(_micro_feasibility())
         elif step.capability_id == "research.evidence_surface":
             findings.append(_evidence_surface())
         elif step.capability_id == "platform.capability_inventory":

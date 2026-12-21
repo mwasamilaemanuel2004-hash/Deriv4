@@ -349,6 +349,68 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="market.venue_matrix",
+        version="1.0",
+        purpose=(
+            "Read public candles from every registered exchange through one validated parser, "
+            "and report which venues answered and which are blocked."
+        ),
+        owner_team="trading.market-data",
+        module="app/integrations/public_market.py",
+        declared_state=OperationalState.TESTED,
+        markets=frozenset({MarketDivision.CRYPTO}),
+        tests=("tests/test_public_market.py",),
+        required_data=("no credential: public candle endpoints only, one request per venue per read"),
+        input_contract="venue id, base and quote asset, interval, limit",
+        output_contract=(
+            "CandleSeries with validated candles, rejected rows and their reasons, plus "
+            "per-venue FetchEvidence carrying status, latency and error class"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "Public data only. No venue here holds a credential, an account or an order path, "
+            "so a working feed can never be read as a trading connection. Binance (451), "
+            "Bybit (403) and LBank (kline 10003) are recorded as unreachable from this "
+            "deployment rather than reported as connected.",
+        ),
+        notes=(
+            "The row shape of each venue is data, not code: KuCoin returns close before high, "
+            "Gate.io returns the open at index 5, Coinbase returns low before high and "
+            "Poloniex puts the timestamp at index 9. Tests use rows captured from the venues "
+            "themselves, so an upstream reordering fails a test instead of inverting prices."
+        ),
+    ),
+    Skill(
+        skill_id="execution.micro_feasibility",
+        version="1.0",
+        purpose=(
+            "Answer what a small account can actually send: the venue floor in capital, the "
+            "round-trip cost, and the move needed just to break even."
+        ),
+        owner_team="trading.execution",
+        module="app/execution/micro.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_micro_capital.py",),
+        required_data="a venue rule set (min notional, min quantity, step) and a price",
+        input_contract="MicroRules plus capital and price",
+        output_contract=(
+            "MicroPlan: sized quantity or the reason it cannot be sent, capital required, "
+            "round-trip cost in bps, breakeven move, and losses to halve with a stop"
+        ),
+        permissions=("execution.read",),
+        limitations=(
+            "Arithmetic only: no win rate, no projection and no rounding up to make an order "
+            "fit. The reference rule sets are inputs with a stated source and must be re-read "
+            "from the venue's exchange information before trading.",
+        ),
+        notes=(
+            "This is the module that answers '$1 to $1000' honestly: below a 5 USDT minimum "
+            "notional no signal can be sent at all, and the plan says so with the capital "
+            "that would be required."
+        ),
+    ),
+    Skill(
         skill_id="execution.connector_coverage",
         version="1.0",
         purpose="Report how many independent venues can actually submit an order per division.",

@@ -34,12 +34,37 @@ class IntegrationRegistryTests(unittest.TestCase):
         self.assertTrue(expected.issubset(set(self.registry.providers())))
 
     def test_unimplemented_providers_report_unavailable(self) -> None:
-        implemented = {"deriv", "ultron_mcp", "coinbase"}
+        from app.integrations.public_market import VENUES
+
+        implemented = {"deriv", "ultron_mcp", "coinbase"} | set(VENUES)
         for descriptor in self.registry.describe():
             if descriptor["provider"] in implemented:
                 continue
             self.assertEqual(descriptor["capabilities"]["connection"], CapabilityState.UNAVAILABLE.value)
             self.assertFalse(descriptor["probe_supported"])
+
+    def test_every_venue_adapter_refuses_to_claim_an_order_path(self) -> None:
+        from app.integrations.public_market import VENUES
+
+        for provider in VENUES:
+            with self.subTest(provider=provider):
+                descriptor = self.registry.get(provider).descriptor()  # type: ignore[union-attr]
+                self.assertEqual(
+                    descriptor.capabilities["order_execution"], CapabilityState.UNAVAILABLE
+                )
+                self.assertEqual(
+                    descriptor.capabilities["private_account"], CapabilityState.UNAVAILABLE
+                )
+                self.assertEqual(descriptor.credential_requirements, ())
+
+    def test_a_blocked_venue_is_marked_unreachable(self) -> None:
+        for provider in ("binance", "bybit", "lbank"):
+            with self.subTest(provider=provider):
+                descriptor = self.registry.get(provider).descriptor()  # type: ignore[union-attr]
+                self.assertIs(descriptor.reachable, False)
+                self.assertEqual(
+                    descriptor.capabilities["connection"], CapabilityState.UNVERIFIED
+                )
 
     def test_coinbase_declares_public_data_only(self) -> None:
         descriptor = self.registry.get("coinbase").descriptor()  # type: ignore[union-attr]

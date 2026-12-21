@@ -141,7 +141,12 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         providers = {item["provider"]: item for item in response.json()}
         self.assertEqual(providers["deriv"]["capabilities"]["market_discovery"], "implemented")
-        self.assertEqual(providers["binance"]["capabilities"]["connection"], "unavailable")
+        # Binance refuses this host (HTTP 451), so its connection is unverified and it is
+        # marked unreachable; a venue that answered is tested but still cannot send an order.
+        self.assertEqual(providers["binance"]["capabilities"]["connection"], "unverified")
+        self.assertFalse(providers["binance"]["reachable"])
+        self.assertEqual(providers["okx"]["capabilities"]["connection"], "tested")
+        self.assertEqual(providers["okx"]["capabilities"]["order_execution"], "unavailable")
         self.assertEqual(providers["ultron_mcp"]["capabilities"]["job_execution"], "unavailable")
 
     def test_provider_facts_are_authenticated_and_sourced(self) -> None:

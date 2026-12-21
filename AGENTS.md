@@ -226,6 +226,44 @@ docker compose build && docker compose up -d
 - `research.evidence_surface` is a registered capability and a read-only generalist
   step. It maps sources and claims; it never reports a study result it did not run.
 
+## Multi-venue market data and micro-capital arithmetic (2026-12-21)
+
+- `app/integrations/public_market.py` reads public candles from 17 exchanges through one
+  parser. The row shape of each venue is **data** in `VENUES` (`RowMap`: index or key per
+  field plus the timestamp unit), because the venues disagree: KuCoin returns close
+  before high, Gate.io puts the open at index 5, Coinbase returns low before high,
+  Bitfinex returns close at index 2, and Poloniex puts the timestamp at index 9. A parser
+  written from Binance's shape inverts prices on six of them without failing.
+- Every candle is validated before it is returned (positive prices, high ≥ max(open,
+  close), low ≤ min(open, close), non-negative volume, monotonic timestamps). A payload of
+  four or more rows where most rows fail is refused rather than half-returned.
+- `tests/test_public_market.py` pins each venue's shape with a row captured from the venue
+  itself, so an upstream reordering fails a test instead of corrupting a report.
+- Reachability is recorded, never assumed. Binance answers **451** and Bybit **403** from
+  this host (regional blocks); LBank's `kline.do` answers `10003` while `ticker.do`
+  succeeds. Those venues are `UNVERIFIED` with the status in the descriptor, and
+  `binance_vision` (the official public data mirror) is used for Binance data.
+- No venue adapter holds a credential or an order path. `order_execution` is
+  `UNAVAILABLE` on all 20 crypto connectors, so crypto coverage stays `live_ready=False`
+  with 20 connectors and 0 verified order venues. Reading a price is not permission to
+  send an order.
+- `app/execution/micro.py` answers the small-account question with arithmetic:
+  `capital_required(rules, price)` is the smallest capital that clears the venue floor
+  with costs included (rounded **up**), and `plan_micro_trade` sizes the largest order a
+  capital can send or explains why it cannot. Below a 5 USDT minimum notional a $1 account
+  cannot send anything, and the plan says so.
+- `MICRO_REFERENCE_RULES` carries Binance, Coinbase and Kraken floors, each with a
+  `source` string. They are inputs, not claims: re-read them from the venue's exchange
+  information before trading.
+- `app/data/multisymbol.py` extracts one symbol from a multi-symbol parquet file into
+  standard `time, open, high, low, close, volume` columns and reports a SHA-256. A hidden
+  filter inside the loader would be a filter nobody checks, so extraction is explicit.
+- Capabilities `market.venue_matrix` and `execution.micro_feasibility` are registered and
+  are read-only generalist steps; the connectivity and edge intents now lead with them.
+- Evidence: `docs/integrations/MULTI_VENUE_MARKET_DATA.md` (venue table with the status
+  each one actually returned) and `docs/research/STOCKS_AND_MICRO_CAPITAL.md` (the
+  MIT-licensed stocks study and the capital ladder).
+
 ## Frontend and agent audits (2026-12-21)
 
 - `docs/ui/BUTTON_AUDIT.md`: 37 buttons, 30 with `onClick`, 7 form submits, 0 dead.

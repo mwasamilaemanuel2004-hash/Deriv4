@@ -25,10 +25,11 @@ probed.
 | Provider | Kind | Capabilities | Probe | Status |
 | --- | --- | --- | --- | --- |
 | `deriv` | broker | connection, auth, market_discovery, tick_subscription, historical_data, proposals, contract_execution, settlement_reconciliation: IMPLEMENTED; TESTED for connection/discovery/ticks | Yes | Real |
-| `binance` | crypto exchange | all UNAVAILABLE | No | Not implemented |
-| `okx` | crypto exchange | all UNAVAILABLE | No | Not implemented |
-| `bybit` | crypto exchange | all UNAVAILABLE | No | Not implemented |
 | `coinbase` | crypto exchange (public market data) | public_market_data, market_discovery, rest_candles, public_trades, ticker_stream: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
+| `okx`, `kraken`, `kucoin`, `bitget`, `gateio`, `mexc`, `htx`, `cryptocom`, `bitfinex`, `binance_vision`, `binance_us`, `bitstamp`, `gemini`, `bitvavo`, `poloniex`, `bingx` | crypto exchanges (public market data) | connection: TESTED (each answered a real candle request on 2026-12-21); public_market_data, rest_candles: IMPLEMENTED; private_account, order_execution: UNAVAILABLE | Yes | Real (public endpoints, no credentials) |
+| `binance` | crypto exchange | connection: UNVERIFIED; order_execution: UNAVAILABLE | Yes | **HTTP 451** from this host: regional restriction. The data mirror (`binance_vision`) works. |
+| `bybit` | crypto exchange | connection: UNVERIFIED; order_execution: UNAVAILABLE | Yes | **HTTP 403** (CloudFront country block). Adapter and parser exist and are tested; the venue is unreachable from here. |
+| `lbank` | crypto exchange | connection: UNVERIFIED; order_execution: UNAVAILABLE | Yes | `kline.do` answers 10003 "Illegal parameter" for every documented type while `ticker.do`/`depth.do` succeed. |
 | `exness_mt5` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `oanda` | forex broker | all UNAVAILABLE | No | Not implemented |
 | `fxcm` | forex broker | all UNAVAILABLE | No | Not implemented |
@@ -39,8 +40,16 @@ probed.
 `UnavailableAdapter` returns `ConnectionState.UNAVAILABLE` and raises
 `ProbeNotSupported`. It never reports a connection.
 
-`CoinbaseAdapter` is the one registered provider whose capabilities are
-IMPLEMENTED without a credential. It reads public endpoints only, reports
+`PublicMarketAdapter` (17 reachable venues) and `CoinbaseAdapter` are the providers
+whose capabilities are IMPLEMENTED without a credential. All of them read public
+candle endpoints only, report `authenticated=False`, and declare `order_execution`
+and `private_account` as UNAVAILABLE, so a working feed can never be read as a trading
+connection. The row shape of each venue is data in `VENUES` (KuCoin returns close
+before high, Gate.io puts the open at index 5, Poloniex puts the timestamp at index 9),
+and `tests/test_public_market.py` pins each shape with a row captured from the venue.
+See `docs/integrations/MULTI_VENUE_MARKET_DATA.md`.
+
+`CoinbaseAdapter` is also registered and documented separately. It reads public endpoints only, reports
 `authenticated=False`, and declares `order_execution` and `private_account` as
 UNAVAILABLE, so a working feed can never be read as a trading connection. See
 `docs/integrations/COINBASE.md` for the endpoint list, mapping rules and recorded

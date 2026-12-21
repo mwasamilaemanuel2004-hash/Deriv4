@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 
 from app.enums import CapabilityState, MarketDivision
 from app.execution.contracts import ExecutionCapability
+from app.integrations.public_market import VENUES as PUBLIC_VENUES
 
 #: The capability a connector must hold before it counts towards live readiness.
 LIVE_CAPABILITY = ExecutionCapability.VERIFIED_ORDER_SUBMISSION
@@ -176,5 +177,24 @@ def default_connector_registry() -> ConnectorRegistry:
                 state=CapabilityState.IMPLEMENTED,
                 notes="Candles, trades and ticker stream. No execution path.",
             ),
+            *[
+                ConnectorSpec(
+                    connector_id=f"{spec.venue_id}-public-data",
+                    venue=spec.venue_id,
+                    division=MarketDivision.CRYPTO,
+                    capabilities=frozenset({ExecutionCapability.VERIFIED_PUBLIC_DATA}),
+                    state=(CapabilityState.TESTED if spec.reachable else CapabilityState.UNVERIFIED),
+                    notes=(
+                        "Public candles through app/integrations/public_market.py. "
+                        + (
+                            "No execution path."
+                            if spec.reachable
+                            else f"Unreachable from this deployment (HTTP {spec.blocked_status})."
+                        )
+                    ),
+                )
+                for spec in PUBLIC_VENUES.values()
+                if spec.venue_id != "coinbase"
+            ],
         )
     )

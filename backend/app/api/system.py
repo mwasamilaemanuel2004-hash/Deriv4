@@ -95,6 +95,7 @@ class IntegrationOut(BaseModel):
     credential_requirements: list[str]
     capabilities: dict[str, str]
     probe_supported: bool
+    reachable: bool | None = None
     notes: str
 
 
@@ -287,7 +288,18 @@ def _integration_checks() -> list[ComponentHealth]:
         implemented = sorted(
             name for name, state in descriptor.capabilities.items() if state is CapabilityState.IMPLEMENTED
         )
-        if implemented:
+        if descriptor.reachable is False:
+            # Evidence says this provider refuses this deployment. An adapter that
+            # exists but cannot be reached is not a working integration.
+            checks.append(
+                ComponentHealth(
+                    name=f"integration:{provider}",
+                    status="unavailable",
+                    detail=descriptor.notes or "Provider is not reachable from this deployment.",
+                    required=False,
+                )
+            )
+        elif implemented:
             # "ok" here means the adapter exists and is callable; it is not a claim
             # that the provider is reachable. Only a probe can say that.
             checks.append(
