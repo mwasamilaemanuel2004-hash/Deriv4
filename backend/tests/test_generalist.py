@@ -248,5 +248,33 @@ class GeneralistApiTests(unittest.TestCase):
         self.assertIn(response.status_code, (401, 403))
 
 
+class EvidenceIntentTests(unittest.TestCase):
+    def test_backtest_and_taught_questions_route_to_evidence(self) -> None:
+        for objective in (
+            "Which taught skills survive a backtest on real data?",
+            "Validate the golden cross rule with real data",
+            "Nionyeshe ushahidi wa majaribio ya data halisi",
+        ):
+            self.assertEqual(generalist.classify(objective), generalist.Intent.EVIDENCE, objective)
+
+    def test_the_evidence_plan_names_the_surface_and_the_edge_policy(self) -> None:
+        steps = generalist.plan("Which taught rules survive a backtest?")
+        self.assertEqual(
+            [step.capability_id for step in steps],
+            ["research.evidence_surface", "market.edge_evidence"],
+        )
+        self.assertTrue(all(step.available for step in steps))
+
+    def test_the_surface_maps_sources_and_claims_without_claiming_a_result(self) -> None:
+        finding = generalist._evidence_surface()
+        self.assertEqual(finding.status, "ok")
+        self.assertEqual(finding.detail["study_results_claimed"], 0)
+        self.assertIn("crypto", finding.detail["divisions_with_a_licensed_source"])
+        claims = finding.detail["taught_claims_awaiting_a_verdict"]
+        self.assertTrue(claims)
+        self.assertTrue(all(entry["state"] == "UNVALIDATED" for entry in claims))
+        self.assertIn("not a measurement", finding.note)
+
+
 if __name__ == "__main__":
     unittest.main()

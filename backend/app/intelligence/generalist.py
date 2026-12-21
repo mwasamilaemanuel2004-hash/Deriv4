@@ -36,8 +36,11 @@ from sqlalchemy.orm import Session
 from app.accounts import connections
 from app.capabilities.contracts import OperationalState
 from app.capabilities.registry import SKILLS, skill
+from app.data.sources import Usage, usable_sources
+from app.enums import MarketDivision
 from app.markets.connectors import default_connector_registry
 from app.markets.rng import deriv_synthetic_policy
+from app.research.claims import COMMON_CLAIMS, ClaimState
 
 AGI_CLAIM = False
 
@@ -58,6 +61,7 @@ READ_ONLY_CAPABILITIES = frozenset(
         "execution.connection_vault",
         "execution.connector_coverage",
         "market.edge_evidence",
+        "research.evidence_surface",
         "risk.temperament",
     }
 )
@@ -79,6 +83,7 @@ class Intent(StrEnum):
     CAPITAL = "capital"
     CONNECTIVITY = "connectivity"
     EDGE = "edge"
+    EVIDENCE = "evidence"
     INVENTORY = "inventory"
     RISK = "risk"
     OVERVIEW = "overview"
@@ -89,6 +94,17 @@ KEYWORDS: dict[Intent, tuple[str, ...]] = {
     Intent.CAPITAL: ("money", "capital", "balance", "fund", "hela", "pesa", "account value"),
     Intent.CONNECTIVITY: ("connect", "exchange", "broker", "venue", "api", "market data"),
     Intent.EDGE: ("edge", "predict", "random", "synthetic", "profitable", "beat"),
+    Intent.EVIDENCE: (
+        "backtest",
+        "real data",
+        "dataset",
+        "validate",
+        "taught",
+        "proof",
+        "evidence",
+        "ushahidi",
+        "majaribio",
+    ),
     Intent.INVENTORY: ("capabilit", "skill", "what can", "uwao", "features"),
     Intent.RISK: ("risk", "drawdown", "exposure", "hatari"),
 }
@@ -97,6 +113,7 @@ INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
     Intent.CAPITAL: ("execution.connection_vault",),
     Intent.CONNECTIVITY: ("execution.connector_coverage", "execution.connection_vault"),
     Intent.EDGE: ("market.edge_evidence", "execution.connector_coverage"),
+    Intent.EVIDENCE: ("research.evidence_surface", "market.edge_evidence"),
     Intent.INVENTORY: ("platform.capability_inventory",),
     Intent.RISK: ("risk.temperament", "execution.connection_vault"),
     Intent.OVERVIEW: (
@@ -104,6 +121,7 @@ INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
         "execution.connection_vault",
         "execution.connector_coverage",
         "market.edge_evidence",
+        "research.evidence_surface",
         "risk.temperament",
     ),
     Intent.UNKNOWN: (),
@@ -182,6 +200,7 @@ EXECUTORS = (
     "execution.connection_vault",
     "execution.connector_coverage",
     "market.edge_evidence",
+    "research.evidence_surface",
     "risk.temperament",
     "platform.capability_inventory",
 )
@@ -192,6 +211,7 @@ EXECUTORS = (
 INTENT_PRIORITY: tuple[Intent, ...] = (
     Intent.CAPITAL,
     Intent.RISK,
+    Intent.EVIDENCE,
     Intent.EDGE,
     Intent.CONNECTIVITY,
     Intent.INVENTORY,
@@ -355,6 +375,62 @@ def _inventory() -> Finding:
     return Finding(capability_id="platform.capability_inventory", status="ok", detail=detail)
 
 
+def _evidence_surface() -> Finding:
+    """What can be measured, on what data, under which licence — and what has not been run.
+
+    This is deliberately a map rather than a result. A study needs minutes and a licensed
+    file, so claiming a number here would mean inventing one. The finding names the
+    research-grade sources per division and the taught rules that are waiting for a
+    verdict, and says that no study result is being claimed.
+    """
+    divisions = [division.value for division in MarketDivision]
+    usable = {
+        division: [
+            {
+                "source_id": entry.id,
+                "provider": entry.provider,
+                "licence": entry.licence,
+                "timeframes": list(entry.timeframes),
+                "instruments": entry.instruments,
+            }
+            for entry in usable_sources(MarketDivision(division), Usage.RESEARCH)
+        ]
+        for division in divisions
+    }
+    claims = [
+        {
+            "claim_id": entry.claim_id,
+            "name": entry.name,
+            "taught_by": entry.taught_by,
+            "state": ClaimState.UNVALIDATED.value,
+        }
+        for entry in COMMON_CLAIMS
+    ]
+    detail: dict[str, object] = {
+        "research_sources_by_division": usable,
+        "divisions_with_a_licensed_source": [division for division, entries in usable.items() if entries],
+        "taught_claims_awaiting_a_verdict": claims,
+        "study_results_claimed": 0,
+    }
+    if not detail["divisions_with_a_licensed_source"]:
+        return Finding(
+            capability_id="research.evidence_surface",
+            status="empty",
+            detail=detail,
+            note="No division has a licensed research source, so nothing can be measured yet.",
+        )
+    return Finding(
+        capability_id="research.evidence_surface",
+        status="ok",
+        detail=detail,
+        note=(
+            "This is a map of what can be measured, not a measurement. A study is run "
+            "offline against a licensed file (app/research/study.py) and its numbers are "
+            "reported with the file's hash and licence; no result is claimed here."
+        ),
+    )
+
+
 def _risk_posture() -> Finding:
     return Finding(
         capability_id="risk.temperament",
@@ -403,6 +479,8 @@ def execute(
             findings.append(_connector_coverage())
         elif step.capability_id == "market.edge_evidence":
             findings.append(_edge_evidence())
+        elif step.capability_id == "research.evidence_surface":
+            findings.append(_evidence_surface())
         elif step.capability_id == "platform.capability_inventory":
             findings.append(_inventory())
         elif step.capability_id == "risk.temperament":

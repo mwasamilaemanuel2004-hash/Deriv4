@@ -312,6 +312,43 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="research.evidence_surface",
+        version="1.0",
+        purpose=(
+            "Run one study over licensed real bars: walk-forward skill verdicts, a "
+            "chronological data-track fit, and a capital curve with its limits stated."
+        ),
+        owner_team="trading.research",
+        module="app/research/study.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_study.py", "tests/test_archive.py", "tests/test_claims.py"),
+        required_data=(
+            "a registered archive file whose licence permits research use, or a live "
+            "provider series with timestamps"
+        ),
+        input_contract=(
+            "StudyRequest: source, symbol, division, timeframe, column map, strategies, "
+            "costs, capital levels and an optional venue minimum"
+        ),
+        output_contract=(
+            "StudyReport: file hash and licence, per-strategy proof status, data-track "
+            "metrics with a log-loss margin, capital curve, and a failures list"
+        ),
+        permissions=("research.read",),
+        limitations=(
+            "The cost model is proportional, so the capital curve can only answer whether the "
+            "smallest ticket clears a venue minimum. Market impact at large size is not "
+            "modelled, because these bars carry no traded volume to size it. A study is an "
+            "offline job: it takes minutes and is not exposed as a request handler.",
+        ),
+        notes=(
+            "Taught claims enter through app/research/claims.py as UNVALIDATED and only a "
+            "passing walk-forward verdict makes them activatable. A popular rule is not "
+            "evidence; the study is what turns one into the other, or refuses to."
+        ),
+    ),
+    Skill(
         skill_id="execution.connector_coverage",
         version="1.0",
         purpose="Report how many independent venues can actually submit an order per division.",
