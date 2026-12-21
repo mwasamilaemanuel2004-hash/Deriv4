@@ -95,7 +95,7 @@ def resolve_url(source_id: str, relative_path: str) -> str:
 
 def _download(url: str, destination: Path, *, timeout: float) -> int:
     request = urllib.request.Request(url, headers={"User-Agent": "mwasa-ai-research/1.0"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - https enforced above
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310 - scheme checked above, redirect re-checked below
         final = response.geturl()
         if urllib.parse.urlparse(final).scheme != "https" and not _is_loopback(final):
             raise ArchiveUnavailable("the archive redirected to a non-https url")
