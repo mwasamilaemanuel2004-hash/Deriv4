@@ -30,6 +30,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from enum import StrEnum
 from typing import Protocol
 from urllib.parse import urlencode, urlsplit
 
@@ -72,6 +73,37 @@ class VenueUnavailable(VenueError):
     code = "venue_unavailable"
 
 
+class CredentialMode(StrEnum):
+    """How many values a venue needs, and of what shape.
+
+    Users ask this directly: "does this exchange want a key and a secret, or just one?".
+    The answer differs per venue, so it is declared here rather than guessed in the UI.
+    """
+
+    SINGLE_TOKEN = "single_token"
+    KEY_AND_SECRET = "key_and_secret"
+    KEY_SECRET_PASSPHRASE = "key_secret_passphrase"
+    KEY_NAME_AND_PRIVATE_KEY = "key_name_and_private_key"
+
+    @property
+    def description(self) -> str:
+        return {
+            CredentialMode.SINGLE_TOKEN: "one token",
+            CredentialMode.KEY_AND_SECRET: "an API key and an API secret, both required",
+            CredentialMode.KEY_SECRET_PASSPHRASE: "an API key, a secret and a passphrase",
+            CredentialMode.KEY_NAME_AND_PRIVATE_KEY: "a key name and an EC private key (PEM)",
+        }[self]
+
+    @property
+    def field_count(self) -> int:
+        return {
+            CredentialMode.SINGLE_TOKEN: 1,
+            CredentialMode.KEY_AND_SECRET: 2,
+            CredentialMode.KEY_SECRET_PASSPHRASE: 3,
+            CredentialMode.KEY_NAME_AND_PRIVATE_KEY: 2,
+        }[self]
+
+
 @dataclass(frozen=True)
 class CredentialField:
     name: str
@@ -95,6 +127,19 @@ class VenueSpec:
     documentation: str = ""
     notes: str = ""
 
+    @property
+    def credential_mode(self) -> CredentialMode:
+        names = frozenset(field_spec.name for field_spec in self.credential_fields)
+        if names == {"token"}:
+            return CredentialMode.SINGLE_TOKEN
+        if names == {"api_key", "api_secret"}:
+            return CredentialMode.KEY_AND_SECRET
+        if names == {"api_key", "api_secret", "passphrase"}:
+            return CredentialMode.KEY_SECRET_PASSPHRASE
+        if names == {"api_key_name", "private_key"}:
+            return CredentialMode.KEY_NAME_AND_PRIVATE_KEY
+        raise ValueError(f"{self.venue} declares an unknown credential shape: {sorted(names)}")
+
     def as_dict(self) -> dict[str, object]:
         return {
             "venue": self.venue,
@@ -103,6 +148,9 @@ class VenueSpec:
             "environments": list(self.environments),
             "implemented": self.implemented,
             "keyless_market_data": self.keyless_market_data,
+            "credential_mode": self.credential_mode.value,
+            "credential_mode_description": self.credential_mode.description,
+            "credential_field_count": self.credential_mode.field_count,
             "credential_fields": [
                 {
                     "name": field.name,

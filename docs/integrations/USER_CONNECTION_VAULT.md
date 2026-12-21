@@ -31,16 +31,24 @@ by any code. This release gives it a service and routes instead of adding a seco
 
 A key alone is never `connected`. Only a successful authenticated call is.
 
-## What each venue needs
+## What each venue needs — one value, or a pair, or three
 
-| Venue | Credentials | Signing | Keyless market data |
-|---|---|---|---|
-| Binance | API key + secret | HMAC-SHA256 over the query string | yes |
-| OKX | API key + secret + passphrase | base64 HMAC-SHA256 of `timestamp+GET+path` | yes |
-| Bybit | API key + secret | HMAC-SHA256 of `ts+key+recv+query` | yes |
-| Coinbase Advanced | key name + EC private key (PEM) | ES256 JWT, `uri` claim per request | yes |
-| OANDA | account token | bearer | no — a practice account is required |
-| Deriv | API token | websocket `authorize` (the existing client) | yes, plus a free virtual account |
+Users ask this directly, so it is declared per venue rather than inferred by the UI. The
+catalogue returns `credential_mode`, `credential_field_count` and a human description.
+
+| Venue | Mode | Fields | Signing | Keyless market data |
+|---|---|---|---|---|
+| Deriv | `single_token` | `token` | websocket `authorize` (existing client) | yes, plus a free virtual account |
+| OANDA | `single_token` | `token` | bearer | no — a practice account is required |
+| Binance | `key_and_secret` | `api_key`, `api_secret` | HMAC-SHA256 over the query string | yes |
+| Bybit | `key_and_secret` | `api_key`, `api_secret` | HMAC-SHA256 of `ts+key+recv+query` | yes |
+| OKX | `key_secret_passphrase` | `api_key`, `api_secret`, `passphrase` | base64 HMAC-SHA256 of `timestamp+GET+path` | yes |
+| Coinbase Advanced | `key_name_and_private_key` | `api_key_name`, `private_key` (PEM) | ES256 JWT, `uri` claim per request | yes |
+
+A request with the wrong shape is refused with `credential_incomplete`, naming the field
+that is missing — a pair sent to a single-token venue is an error, not a silent
+misconfiguration. Each field carries `secret: true|false` so a settings form can mask the
+right inputs.
 
 Creating a key with withdrawals disabled is the recommended setup for every venue, and
 the UI reports `can_withdraw` so a user can see when that advice was not followed.
@@ -74,6 +82,7 @@ assets are never added together: that needs a rate, a source and a timestamp.
 | A rejected key, a missing scope and an outage are different states | `VerifyTests` |
 | Disconnect removes the ciphertext, not just the row | `test_disconnect_removes_the_ciphertext` |
 | A viewer cannot store a credential | `test_a_viewer_cannot_store_a_key` |
+| The credential shape matches the venue | `CredentialModeTests` (6 tests) |
 
 Permissions: `account.read` to list, `account.write` to store, verify or delete. The
 credential always belongs to the authenticated user; the route never accepts a user id.

@@ -332,6 +332,30 @@ SKILLS: tuple[Skill, ...] = (
         notes="A single-path division is reported as a single point of failure.",
     ),
     Skill(
+        skill_id="platform.generalist_composition",
+        version="1.0",
+        purpose="Answer an objective by composing the read-only capabilities that exist, and name what it cannot answer.",
+        owner_team="platform.intelligence",
+        module="app/intelligence/generalist.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_generalist.py",),
+        required_data="none of its own; each step reports its own missing source",
+        input_contract="a plain-language objective",
+        output_contract="the intent, the plan, per-step findings and the steps it refused or could not run",
+        permissions=("intelligence.read",),
+        limitations=(
+            "Deterministic routing over a keyword set, not a language model.",
+            "Read-only: every skill outside its allowlist is refused, and it never places "
+            "an order or changes a mode.",
+            "It does not learn from its own output. Every report states agi_claim=false.",
+        ),
+        notes=(
+            "The AGI framing is answered in docs/architecture/GENERALIST_ORCHESTRATOR.md: "
+            "the composition shape is implementable today, the claim is not."
+        ),
+    ),
+    Skill(
         skill_id="execution.connection_vault",
         version="1.0",
         purpose="Let a user connect their own venue account and report the money that is really there.",

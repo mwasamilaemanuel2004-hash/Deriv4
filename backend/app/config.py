@@ -28,8 +28,18 @@ class Settings(BaseSettings):
     audit_log_enabled: bool = True
     # Identifies this worker process in job_runs and worker_heartbeats.
     worker_id: str = "worker-1"
-    db_pool_size: int = 5
-    db_max_overflow: int = 10
+    # Connection pool. The defaults assume one API worker; raise the pool with the
+    # worker count, not instead of it, and keep the total under the database's
+    # max_connections.
+    db_pool_size: int = 10
+    db_max_overflow: int = 20
+    db_pool_timeout_seconds: float = 30.0
+    # Recycle before the database or a proxy drops an idle connection.
+    db_pool_recycle_seconds: int = 1800
+    # A request that runs longer than this is a bug, not a slow query. Postgres only.
+    db_statement_timeout_ms: int = 15000
+    db_connect_timeout_seconds: int = 10
+    db_application_name: str = "mwasa-ai"
     ultron_mcp_url: str = "https://automations.51ultron.com/mcp"
     ultron_enabled: bool = False
     ultron_token: str | None = None

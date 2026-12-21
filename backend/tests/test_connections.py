@@ -497,6 +497,73 @@ class NoSecretLeakTests(ConnectionCase):
         self.assertNotIn(SECRET, json.dumps(row.metadata_json))
 
 
+class CredentialModeTests(unittest.TestCase):
+    """Users ask whether a venue wants one value or a key and a secret. Answer it."""
+
+    def test_each_venue_declares_the_shape_it_really_uses(self) -> None:
+        expected = {
+            "deriv": (venues.CredentialMode.SINGLE_TOKEN, 1),
+            "oanda": (venues.CredentialMode.SINGLE_TOKEN, 1),
+            "binance": (venues.CredentialMode.KEY_AND_SECRET, 2),
+            "bybit": (venues.CredentialMode.KEY_AND_SECRET, 2),
+            "okx": (venues.CredentialMode.KEY_SECRET_PASSPHRASE, 3),
+            "coinbase": (venues.CredentialMode.KEY_NAME_AND_PRIVATE_KEY, 2),
+        }
+        for venue, (mode, count) in expected.items():
+            spec = venues.spec_for(venue)
+            self.assertEqual(spec.credential_mode, mode, venue)
+            self.assertEqual(spec.credential_mode.field_count, count, venue)
+            self.assertEqual(len(spec.credential_fields), count, venue)
+
+    def test_a_pair_is_never_required_where_one_token_is_enough(self) -> None:
+        for venue in ("deriv", "oanda"):
+            names = {field_spec.name for field_spec in venues.spec_for(venue).credential_fields}
+            self.assertEqual(names, {"token"}, venue)
+
+    def test_the_catalogue_exposes_the_mode_for_the_settings_page(self) -> None:
+        catalogue = {entry["venue"]: entry for entry in venues.catalogue()}
+        self.assertEqual(catalogue["binance"]["credential_mode"], "key_and_secret")
+        self.assertEqual(catalogue["binance"]["credential_field_count"], 2)
+        self.assertIn("key and an API secret", catalogue["binance"]["credential_mode_description"])
+        self.assertEqual(catalogue["okx"]["credential_mode"], "key_secret_passphrase")
+        self.assertEqual(catalogue["oanda"]["credential_mode"], "single_token")
+
+    def test_sending_a_pair_to_a_single_token_venue_is_refused(self) -> None:
+        with SessionLocal() as db, self.assertRaises(connections.ConnectionError) as caught:
+            connections.connect(
+                db,
+                user_id=self.user_id,
+                venue="oanda",
+                environment="demo",
+                credentials={"api_key": API_KEY, "api_secret": SECRET},
+            )
+        self.assertEqual(caught.exception.code, "credential_incomplete")
+
+    def test_sending_a_single_value_to_a_pair_venue_is_refused(self) -> None:
+        with SessionLocal() as db, self.assertRaises(connections.ConnectionError) as caught:
+            connections.connect(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                credentials={"api_key": API_KEY},
+            )
+        self.assertEqual(caught.exception.code, "credential_incomplete")
+
+    def test_a_secret_field_is_marked_secret_for_the_ui(self) -> None:
+        catalogue = {entry["venue"]: entry for entry in venues.catalogue()}
+        fields = {field["name"]: field for field in catalogue["binance"]["credential_fields"]}
+        self.assertFalse(fields["api_key"]["secret"])
+        self.assertTrue(fields["api_secret"]["secret"])
+
+    def setUp(self) -> None:
+        support.fresh_database()
+        with SessionLocal() as db:
+            user = User(email="modes@example.com", password_hash="x")
+            db.add(user)
+            db.commit()
+            self.user_id = user.id
+
+
 class Es256Tests(unittest.TestCase):
     def test_a_coinbase_jwt_is_es256_and_carries_the_uri(self) -> None:
         from cryptography.hazmat.primitives import hashes, serialization

@@ -38,7 +38,7 @@ from app.api.super_agent import security_router
 from app.api.system import router as system_router
 from app.api.validation import router as validation_router
 from app.config import settings
-from app.database import SessionLocal, get_db
+from app.database import SessionLocal, get_db, pool_status
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.enums import AuditOutcome
 from app.migrations import run_migrations
@@ -181,6 +181,16 @@ def account_token(account: TradingAccount) -> str:
 @app.get("/api/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/healthz/pool")
+def healthz_pool() -> dict[str, object]:
+    """Pool occupancy: the first number to look at when latency climbs under load.
+
+    Kept off ``/api/healthz`` because that response is a published contract and a
+    load balancer probe should not have to parse a pool report.
+    """
+    return {"status": "ok", "pool": pool_status()}
 
 
 @app.get("/api/markets", response_model=list[MarketOut])

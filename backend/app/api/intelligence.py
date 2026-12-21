@@ -18,6 +18,7 @@ from app.database import get_db
 from app.enums import AuditOutcome
 from app.integrations import connectivity
 from app.integrations.registry import integration_registry
+from app.intelligence import generalist as generalist_layer
 from app.intelligence.champion import (
     DemotionRefused,
     champion_history,
@@ -151,6 +152,21 @@ def _champion_row(row: StrategyChampion) -> dict[str, object]:
         "superseded_at": row.superseded_at.isoformat() if row.superseded_at else None,
         "live_eligible": False,
     }
+
+
+class GeneralistIn(BaseModel):
+    objective: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/generalist", response_model=dict[str, object])
+def generalist(objective: GeneralistIn, user: Reader, db: DbSession) -> dict[str, object]:
+    """Plan for a stated objective and answer with the capabilities that exist.
+
+    Read-only by construction: the layer refuses any capability that can act, and every
+    report carries ``agi_claim: false`` with the scope that explains why.
+    """
+    report = generalist_layer.execute(objective.objective, session=db, user_id=user.id)
+    return report.as_dict()
 
 
 @router.get("/summary")

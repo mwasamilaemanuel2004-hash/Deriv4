@@ -380,6 +380,21 @@ docker compose build && docker compose up -d
 - Tests run against local HTTP servers that recompute the signature, so a passing test
   proves the request shape, not a call to our own function.
 
+## Scale and the generalist layer
+
+- `app/database.py` sizes the pool for many workers: `pool_recycle`, `pool_timeout`,
+  `pool_use_lifo`, and a Postgres `statement_timeout`. The rule is
+  `workers × (pool_size + max_overflow) ≤ max_connections`; pick one number, not both.
+- A page must cost a constant number of statements. `list_orders` fetches fills and events
+  with `IN (...)`, not per row: 21 statements for 10 orders became 3. Do not reintroduce a
+  per-row query in a list endpoint.
+- Migration `0021` adds the composite indexes behind the per-user pages. When adding a
+  "my rows, newest first" query, check `EXPLAIN QUERY PLAN` for a temporary B-tree.
+- `app/intelligence/generalist.py` composes read-only capabilities only, from an explicit
+  allowlist. It refuses anything else by name, reports a missing source as `empty`, and
+  every report carries `agi_claim: false`. Do not turn it into an actor, and do not remove
+  the disclaimer to make a demo look better.
+
 ## Temperament, edge evidence and connectors
 
 - `app/intelligence/temperament.py` is emotion as a brake. `size_multiplier` is in

@@ -87,11 +87,18 @@ class OrderRequestBody(BaseModel):
     open_positions: int = Field(default=0, ge=0)
 
 
-def _order_payload(session: Session, order: Order) -> dict[str, object]:
-    fills = list(session.scalars(select(Execution).where(Execution.order_id == order.id)))
-    events = list(
-        session.scalars(select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.id))
-    )
+def _order_payload(
+    session: Session,
+    order: Order,
+    fills: list[Execution] | None = None,
+    events: list[OrderEvent] | None = None,
+) -> dict[str, object]:
+    if fills is None:
+        fills = list(session.scalars(select(Execution).where(Execution.order_id == order.id)))
+    if events is None:
+        events = list(
+            session.scalars(select(OrderEvent).where(OrderEvent.order_id == order.id).order_by(OrderEvent.id))
+        )
     return {
         "id": order.id,
         "state": order.state,
@@ -253,7 +260,26 @@ def list_orders(
     if state:
         query = query.where(Order.state == state)
     orders = list(db.scalars(query))
-    return {"orders": [_order_payload(db, order) for order in orders]}
+    # Two queries for the whole page instead of two per order: a 50-order page costs
+    # 3 statements rather than 101, which is the difference between a page and an outage
+    # once thousands of users load it at the same time.
+    order_ids = [order.id for order in orders]
+    fills_by_order: dict[int, list[Execution]] = {order_id: [] for order_id in order_ids}
+    events_by_order: dict[int, list[OrderEvent]] = {order_id: [] for order_id in order_ids}
+    if order_ids:
+        for fill in db.scalars(
+            select(Execution).where(Execution.order_id.in_(order_ids)).order_by(Execution.id)
+        ):
+            fills_by_order.setdefault(fill.order_id, []).append(fill)
+        for event in db.scalars(
+            select(OrderEvent).where(OrderEvent.order_id.in_(order_ids)).order_by(OrderEvent.id)
+        ):
+            events_by_order.setdefault(event.order_id, []).append(event)
+    return {
+        "orders": [
+            _order_payload(db, order, fills_by_order[order.id], events_by_order[order.id]) for order in orders
+        ]
+    }
 
 
 @router.post("/orders", status_code=201)
