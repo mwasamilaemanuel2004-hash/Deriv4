@@ -49,12 +49,8 @@ class IntegrationRegistryTests(unittest.TestCase):
         for provider in VENUES:
             with self.subTest(provider=provider):
                 descriptor = self.registry.get(provider).descriptor()  # type: ignore[union-attr]
-                self.assertEqual(
-                    descriptor.capabilities["order_execution"], CapabilityState.UNAVAILABLE
-                )
-                self.assertEqual(
-                    descriptor.capabilities["private_account"], CapabilityState.UNAVAILABLE
-                )
+                self.assertEqual(descriptor.capabilities["order_execution"], CapabilityState.UNAVAILABLE)
+                self.assertEqual(descriptor.capabilities["private_account"], CapabilityState.UNAVAILABLE)
                 self.assertEqual(descriptor.credential_requirements, ())
 
     def test_a_blocked_venue_is_marked_unreachable(self) -> None:
@@ -62,9 +58,7 @@ class IntegrationRegistryTests(unittest.TestCase):
             with self.subTest(provider=provider):
                 descriptor = self.registry.get(provider).descriptor()  # type: ignore[union-attr]
                 self.assertIs(descriptor.reachable, False)
-                self.assertEqual(
-                    descriptor.capabilities["connection"], CapabilityState.UNVERIFIED
-                )
+                self.assertEqual(descriptor.capabilities["connection"], CapabilityState.UNVERIFIED)
 
     def test_coinbase_declares_public_data_only(self) -> None:
         descriptor = self.registry.get("coinbase").descriptor()  # type: ignore[union-attr]
