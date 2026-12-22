@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.enums import AuditOutcome
+from app.intelligence.generalist import plan
 from app.models import Bot, QuantumBenchmark, QuantumRun, SuperAgentEntitlement, SuperAgentObjective, User
 from app.security.audit import record_audit
 from app.security.crypto_inventory import inventory, summary
@@ -406,6 +407,7 @@ def get_buddy_route(
     return {
         "route": route.as_dict(),
         "permitted": permitted,
+        "capabilities": [step.as_dict() for step in plan(q)],
         "entitlement_note": (
             "The caller's entitlement covers this route."
             if permitted

@@ -243,6 +243,7 @@ INTENT_PRIORITY: tuple[Intent, ...] = (
     Intent.RISK,
     Intent.EVIDENCE,
     Intent.EDGE,
+    Intent.CHART,
     Intent.CONNECTIVITY,
     Intent.INVENTORY,
 )

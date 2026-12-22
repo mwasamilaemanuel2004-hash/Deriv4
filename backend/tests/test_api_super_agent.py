@@ -315,6 +315,35 @@ class SuperAgentApiTests(unittest.TestCase):
         self.assertFalse(body["permitted"])
         self.assertIn("does not include", body["entitlement_note"])
 
+    def test_buddy_route_names_the_capabilities_that_would_answer_the_question(self) -> None:
+        token = self.register("buddy-chart@example.com")
+        response = self.client.get(
+            "/api/super-agent/buddy/route",
+            headers=auth(token),
+            params={"q": "what environment is this chart in"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        steps = body["capabilities"]
+        self.assertTrue(steps, "the route must name at least one capability")
+        self.assertIn("market.chart_reading", {step["capability_id"] for step in steps})
+        for step in steps:
+            with self.subTest(capability=step["capability_id"]):
+                self.assertIn("available", step)
+                self.assertIn("read_only", step)
+
+    def test_a_question_with_no_known_capability_says_so_instead_of_inventing_one(self) -> None:
+        token = self.register("buddy-unknown@example.com")
+        response = self.client.get(
+            "/api/super-agent/buddy/route",
+            headers=auth(token),
+            params={"q": "explain the meaning of life"},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        for step in response.json()["capabilities"]:
+            with self.subTest(capability=step["capability_id"]):
+                self.assertIn("reason", step)
+
     def test_quantum_claims_report_no_advantage_without_records(self) -> None:
         token = self.register("quantum-sa@example.com")
         response = self.client.get("/api/super-agent/quantum/claims", headers=auth(token))
