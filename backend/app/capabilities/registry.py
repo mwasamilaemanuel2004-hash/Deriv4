@@ -349,6 +349,31 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="market.venue_probe",
+        version="1.0",
+        purpose=(
+            "Ask each venue's public ticker whether it answers from this deployment, and "
+            "record the price, the latency and the time it answered."
+        ),
+        owner_team="trading.execution",
+        module="app/integrations/venue_probe.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_venue_probe.py",),
+        required_data="outbound HTTPS to the venues' public hosts",
+        input_contract="a reference symbol",
+        output_contract=(
+            "one ProbeResult per venue: status, HTTP status, last price, latency, checked_at "
+            "and the provider's own message when it refuses"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "VERIFIED_PUBLIC means this deployment reached the venue's public ticker. It is "
+            "not an account connection and not a trading permission. A blocked venue is "
+            "reported as RESTRICTED with the provider's message, never as connected.",
+        ),
+    ),
+    Skill(
         skill_id="market.timeframe_confluence",
         version="1.0",
         purpose=(

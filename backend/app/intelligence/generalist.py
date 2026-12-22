@@ -129,6 +129,7 @@ KEYWORDS: dict[Intent, tuple[str, ...]] = {
 INTENT_STEPS: dict[Intent, tuple[str, ...]] = {
     Intent.CAPITAL: ("execution.connection_vault",),
     Intent.CONNECTIVITY: (
+        "market.venue_probe",
         "market.venue_matrix",
         "execution.connector_coverage",
         "execution.connection_vault",
