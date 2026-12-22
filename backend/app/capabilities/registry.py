@@ -349,6 +349,57 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="market.timeframe_confluence",
+        version="1.0",
+        purpose=(
+            "Compare the same chart at several scales and report whether the timeframes "
+            "agree, instead of reading one scale and calling it the environment."
+        ),
+        owner_team="trading.market-data",
+        module="app/markets/confluence.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_confluence.py",),
+        required_data="a CandleSeries long enough for the coarsest factor",
+        input_contract="a CandleSeries and resample factors",
+        output_contract=(
+            "Confluence: verdict (aligned_up, aligned_down, mixed, insufficient), strength, "
+            "per-timeframe reads, and the factors that were skipped for lack of bars"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "A factor that cannot be read is listed as skipped rather than dropped, so two "
+            "timeframes are never presented as three. Resampling aggregates the bars it has; "
+            "it does not invent a higher timeframe from a different feed.",
+        ),
+    ),
+    Skill(
+        skill_id="market.deriv_contracts",
+        version="1.0",
+        purpose=(
+            "Measure Deriv digit and rise/fall probabilities on real ticks and compare them "
+            "with the break-even a live payout implies."
+        ),
+        owner_team="trading.market-data",
+        module="app/markets/deriv_contracts.py",
+        declared_state=OperationalState.TESTED,
+        markets=frozenset({MarketDivision.DERIV}),
+        tests=("tests/test_deriv_contracts.py",),
+        required_data="a tick sample and the instrument's quote precision; a live quote for EV",
+        input_contract="ticks, decimals, contract kind, barrier or digit, payout and stake",
+        output_contract=(
+            "per-contract measured and uniform probability, break-even, expected value, edge, "
+            "and a status of favourable, unfavourable, quote_required or insufficient_sample"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "A payout is only knowable from a live quote, so without one the verdict is "
+            "quote_required. Fewer than 30 observations is insufficient_sample. A digit bias "
+            "is reported only when it survives the ten-way Bonferroni threshold.",
+        ),
+        notes="It evaluates a contract; it never submits one.",
+    ),
+    Skill(
         skill_id="market.chart_reading",
         version="1.0",
         purpose=(
@@ -410,6 +461,29 @@ SKILLS: tuple[Skill, ...] = (
             "Poloniex puts the timestamp at index 9. Tests use rows captured from the venues "
             "themselves, so an upstream reordering fails a test instead of inverting prices."
         ),
+    ),
+    Skill(
+        skill_id="execution.deriv_orders",
+        version="1.0",
+        purpose=(
+            "Turn an approved Deriv intent into a proposal, read the quoted price, and buy "
+            "that exact contract at that price."
+        ),
+        owner_team="trading.execution",
+        module="app/integrations/deriv_execution.py",
+        declared_state=OperationalState.TESTED,
+        markets=frozenset({MarketDivision.DERIV}),
+        tests=("tests/test_deriv_execution.py",),
+        required_data="a live Deriv session, LIVE_TRADING_ENABLED, an authorization, Risk Guardian approval",
+        input_contract="a DerivIntent and the Risk Guardian's approval of that intent",
+        output_contract="a receipt with contract id, quoted buy price and payout, or a refusal with the failed checks",
+        permissions=("execution.write",),
+        limitations=(
+            "It has no branch that skips the gate: without all four agreements the provider is "
+            "never called, and the tests assert that no buy is sent. It buys at the quoted "
+            "price, never at a price computed locally, and it does not reconcile settlement.",
+        ),
+        notes="Deriv's WebSocket edge answered HTTP 530 from this deployment on 2026-12-21, so live submission is blocked at the provider until that edge answers.",
     ),
     Skill(
         skill_id="execution.micro_feasibility",

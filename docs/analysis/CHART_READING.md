@@ -82,3 +82,22 @@ Fifteen tests build series whose answer is known by construction:
 - On live data: `DerivConnection.candles()` → `read_chart()`. The Deriv WebSocket
   answered HTTP 530 from this deployment on 2026-12-21, so the live end-to-end run is
   pending that edge recovering; the offline tests cover the reader itself.
+
+## Multi-timeframe confluence, added 2026-12-22
+
+A trend on one timeframe is noise on another, so `app/markets/confluence.py` resamples
+the same candles to coarser scales and compares the reads:
+
+| Verdict | Meaning |
+|---|---|
+| `aligned_up` / `aligned_down` | every readable timeframe named the same direction |
+| `mixed` | the timeframes disagree, and each one's read is reported |
+| `insufficient` | fewer than two scales could be read |
+
+A factor that cannot be read (too few bars after resampling) is listed in
+`skipped_factors`, because two timeframes presented as three is a false claim. Eleven
+tests cover aggregation, alignment, disagreement, skipped factors and the short-series
+case.
+
+Default factors are 1×, 4× and 16× the source interval, so a 60-second feed is read at
+1m, 4m and 16m. Capability: `market.timeframe_confluence` (`TESTED`).

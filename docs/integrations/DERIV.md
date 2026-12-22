@@ -78,3 +78,51 @@ What is missing is upstream of the gate:
 
 Until all three hold, the honest state is `CONFIGURATION_REQUIRED`, and the system keeps
 saying so.
+
+## Update, 2026-12-22: the REST service is healthy, the WebSocket edge is not
+
+| Probe | Answer |
+|---|---|
+| `GET https://api.derivws.com/health` | `{"status":"healthy","uptime_seconds":1685880,"version":"V20261203"}` |
+| `GET https://api.derivws.com/trading/v1/options/accounts` | 401 `Missing authorization header` |
+| `wss://ws.derivws.com/websockets/v3?app_id=1089` | HTTP 530 (repeated, two app ids) |
+| `wss://ws.binaryws.com/websockets/v3?app_id=1089` | HTTP 530 |
+
+The REST service has been up for about 19.5 days at version `V20261203`. The WebSocket
+edge answers Cloudflare 530 for both app ids tried, which is a provider-side origin
+failure, not a credential or network problem on our side. Market-data paths guessed on
+the REST host (`/trading/v1/options/{instruments,markets,symbols,ticks,candles}`) all
+answered 404 and are recorded in `MISSING_PATHS`; the authenticated surface cannot be
+enumerated without a token.
+
+## Order path: implemented, gated, and blocked at the provider
+
+`app/integrations/deriv_execution.py` submits a real Deriv contract:
+
+1. ask the execution gate (`app.execution.modes.authorize`);
+2. `proposal` with the exact stake, contract type and duration;
+3. read the quoted `ask_price` and contract `id`;
+4. `buy` that id **at that price**;
+5. return a receipt only when Deriv confirms a `contract_id`.
+
+There is no branch that skips the gate. Twelve tests assert that when any of the four
+agreements is missing — `LIVE_TRADING_ENABLED`, an unexpired authorization, the Risk
+Guardian's approval, a clear emergency stop — **no request reaches the provider at all**,
+and that a proposal without a price stops before any buy.
+
+What still blocks a live order:
+
+1. a Deriv account token whose scope permits trading (not configured here);
+2. a WebSocket edge that answers (530 today).
+
+When both hold, the code path is already complete and the gate already enforces the
+authorization chain. Until then the honest state is `CONFIGURATION_REQUIRED` /
+`UNAVAILABLE`, and the system says so.
+
+## Contract pricing and EV
+
+`app/markets/deriv_contracts.py` measures digit and rise/fall probabilities on real ticks
+and compares them with the break-even a live payout implies. It reports
+`insufficient_sample` below 30 observations, `quote_required` without a payout, and a
+digit bias only when it survives the ten-way Bonferroni threshold (|z| > 2.81). It
+evaluates a contract; it never submits one.
