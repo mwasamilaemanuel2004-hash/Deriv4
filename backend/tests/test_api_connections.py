@@ -166,7 +166,7 @@ class ConnectionApiTests(unittest.TestCase):
         response = self.client.post(
             "/api/connections",
             headers=self.headers(token),
-            json={"venue": "mt4", "environment": "live", "credentials": {}},
+            json={"venue": "not_a_venue", "environment": "live", "credentials": {}},
         )
         self.assertEqual(response.status_code, 404)
 

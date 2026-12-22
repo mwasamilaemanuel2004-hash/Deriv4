@@ -81,6 +81,11 @@ class ConnectionView:
     last_error: str | None = None
     keyless_market_data: bool = False
     notes: str = ""
+    permission: str = "READ_ONLY"
+    category: str = ""
+    supports_orders: bool = False
+    implemented: bool = True
+    blocker: str = ""
 
     @property
     def verified(self) -> bool:
@@ -104,6 +109,11 @@ class ConnectionView:
             "last_error": self.last_error,
             "keyless_market_data": self.keyless_market_data,
             "notes": self.notes,
+            "permission": self.permission,
+            "category": self.category,
+            "supports_orders": self.supports_orders,
+            "implemented": self.implemented,
+            "blocker": self.blocker,
         }
 
 
@@ -230,6 +240,11 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         last_error=_optional_str(metadata.get("last_error")),
         keyless_market_data=bool(spec.keyless_market_data) if spec else False,
         notes=spec.notes if spec else "",
+        permission=str(metadata.get("permission") or "READ_ONLY"),
+        category=spec.group if spec else "",
+        supports_orders=bool(spec.supports_orders) if spec else False,
+        implemented=bool(spec.implemented) if spec else False,
+        blocker=spec.blocker if spec else "",
     )
 
 
@@ -240,12 +255,28 @@ def connect(
     venue: str,
     credentials: Mapping[str, str],
     environment: str = "live",
+    permission: str = "READ_ONLY",
     actor: str = "accounts.connections",
     now: datetime | None = None,
 ) -> ConnectionView:
-    """Store a user's credentials, encrypted, and mark the connection unverified."""
+    """Store a user's credentials, encrypted, and mark the connection unverified.
+
+    ``permission`` records what the user says this credential may do. It is stored as a
+    claim, not as a capability: the venue's own answer during verification decides what
+    is actually permitted, and withdrawal is never among the options.
+    """
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
+    if not spec.implemented:
+        raise ConnectionError(
+            "venue_not_available",
+            f"{spec.title} cannot be connected yet: {spec.blocker or 'no adapter is implemented'}",
+        )
+    if permission not in venues.PERMISSION_MODES:
+        raise ConnectionError(
+            "permission_not_supported",
+            f"{permission} is not one of {', '.join(venues.PERMISSION_MODES)}",
+        )
     if environment not in spec.environments:
         raise ConnectionError("environment_not_supported", f"{venue} has no {environment} environment")
     cleaned = _clean(credentials, spec)
@@ -261,6 +292,7 @@ def connect(
         "title": spec.title,
         "division": spec.division.value,
         "credential_hint": _hint(cleaned, spec),
+        "permission": permission,
         "last_error": None,
     }
     row.updated_at = moment

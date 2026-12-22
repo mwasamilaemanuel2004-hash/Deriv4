@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, Gauge, LogOut, RefreshCw, Shield,
+  Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, Gauge, Link2, LogOut, RefreshCw, Shield,
   ShieldAlert, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
@@ -19,6 +19,7 @@ import { AgentsPanel } from "./AgentsPanel";
 import { SecurityPanel } from "./SecurityPanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -284,6 +285,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <a className="brand" href="#"><span className="brand-mark"><Activity size={20} /></span> DERIV<span>4</span></a>
         <div className="sidebar-label">WORKSPACE</div>
         <a className="nav-item active" href="#overview"><Activity size={17} /> Overview</a>
+        <a className="nav-item" href="#connections"><Link2 size={17} /> Connections</a>
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
         <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
@@ -317,7 +319,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             <form className="connect-form" onSubmit={connectAccount}>
               <label>Account mode<select value={accountType} onChange={(e) => setAccountType(e.target.value as "demo" | "live")}><option value="demo">Demo account — virtual funds</option><option value="live">Live account — real funds</option></select></label>
               <label>Deriv API token<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="Paste your API token" required /></label>
-              <button className="button primary" disabled={busy || !token}>{busy ? "Connecting..." : "Connect account"} <ArrowUpRight size={16} /></button>
+              <button className="button primary" aria-busy={busy} disabled={busy || !token}>{busy ? "Connecting..." : "Connect account"} <ArrowUpRight size={16} /></button>
             </form>
             <div className="inline-help"><CircleHelp size={15} /> Tokens are encrypted in the database, never returned to the browser, and can be removed here at any time.</div>
           </section>
@@ -336,7 +338,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               ) : (
                 <div className="agent-live-policy"><ShieldAlert size={15} /> Live agents analyze and signal only; orders stay manual.</div>
               )}
-              <button className="button subtle" disabled={busy}>{busy ? "Saving..." : "Save agent limits"}</button>
+              <button className="button subtle" aria-busy={busy} disabled={busy}>{busy ? "Saving..." : "Save agent limits"}</button>
             </form>
             <div className="analysis-actions">
               <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
@@ -402,7 +404,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               <label>Stake ({account.currency})<input type="number" min={minimumStake} step="0.01" value={stake} onChange={(e) => setStake(e.target.value)} required /></label>
               <label>Duration<input type="number" min="1" max="365" value={duration} onChange={(e) => setDuration(e.target.value)} required /></label>
               <label>Unit<select value={durationUnit} onChange={(e) => setDurationUnit(e.target.value)}><option value="t">Ticks</option><option value="s">Seconds</option><option value="m">Minutes</option><option value="h">Hours</option><option value="d">Days</option></select></label>
-              <button className="button primary trade-submit" disabled={busy}>{busy ? "Submitting..." : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} /></button>
+              <button className="button primary trade-submit" aria-busy={busy} disabled={busy}>{busy ? "Submitting..." : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} /></button>
             </form>
             <div className="inline-help"><Shield size={15} /> Maximum stake is enforced by the server in the account currency.</div>
           </section>
@@ -417,6 +419,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             </tbody></table></div>
           )}
         </section>
+        <ConnectionsPanel />
         <ResearchPanel />
         <ValidationPanel />
         <OperationsPanel />

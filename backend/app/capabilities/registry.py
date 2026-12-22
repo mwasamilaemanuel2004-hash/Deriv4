@@ -349,6 +349,33 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="market.cross_venue_edge",
+        version="1.0",
+        purpose=(
+            "Price a buy-on-one-venue, sell-on-another trade after the taker fees, the "
+            "slippage, the exit cost and a safety buffer, and refuse when the result is not "
+            "positive."
+        ),
+        owner_team="trading.markets",
+        module="app/markets/arbitrage.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_arbitrage.py",),
+        required_data="two venues quoting the same instrument, with fees and sizes",
+        input_contract="VenueQuote per venue: bid, ask, fee_bps, bid/ask size, quoted_at",
+        output_contract=(
+            "one ArbOpportunity: gross bps, cost bps, net bps, size, notional, net profit, "
+            "and a status that is viable or names the reason it is not"
+        ),
+        permissions=("market.read",),
+        limitations=(
+            "Costs are only subtracted if the caller passes them; the defaults are zero and "
+            "the result shows what was subtracted. A quote older than 10 seconds or one with "
+            "unknown depth is refused, because an edge that cannot be sized is not an edge. "
+            "Nothing here places an order.",
+        ),
+    ),
+    Skill(
         skill_id="market.venue_probe",
         version="1.0",
         purpose=(
@@ -592,7 +619,11 @@ SKILLS: tuple[Skill, ...] = (
         module="app/accounts/connections.py",
         declared_state=OperationalState.TESTED,
         markets=ALL_MARKETS,
-        tests=("tests/test_connections.py", "tests/test_api_connections.py"),
+        tests=(
+            "tests/test_connections.py",
+            "tests/test_api_connections.py",
+            "tests/test_venue_clients.py",
+        ),
         required_data="the user's own venue credentials",
         input_contract="venue, environment and the credential fields that venue declares",
         output_contract="a connection state, the venue's balances, and funded capital per asset",
@@ -605,9 +636,11 @@ SKILLS: tuple[Skill, ...] = (
             "and tested here; the others are refused rather than guessed at.",
         ),
         notes=(
-            "Binance, OKX, Bybit, Coinbase and OANDA signing is exercised against local "
-            "HTTP servers that recompute the signature, so the tests prove the request "
-            "shape rather than a call to our own function."
+            "Binance, OKX, Bybit, Coinbase, OANDA, MEXC and Kraken signing is exercised "
+            "against local HTTP servers that recompute the signature, so the tests prove "
+            "the request shape rather than a call to our own function. Venues without an "
+            "adapter (MT4, MT5, cTrader, Exness, Weltrade, IC Markets, Pepperstone) are "
+            "listed with the method they need and a blocker, and cannot be connected."
         ),
     ),
 )

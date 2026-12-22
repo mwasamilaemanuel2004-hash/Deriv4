@@ -31,6 +31,7 @@ class ConnectIn(BaseModel):
     venue: str = Field(min_length=1, max_length=32)
     environment: str = Field(default="live", pattern="^(demo|live)$")
     credentials: dict[str, str] = Field(default_factory=dict)
+    permission: str = Field(default="READ_ONLY", pattern="^(READ_ONLY|READ_TRADE|FULL_TRADING)$")
 
 
 @router.get("/catalogue", response_model=list[dict[str, object]])
@@ -53,6 +54,7 @@ def store_connection(payload: ConnectIn, user: AccountWriter, db: DbSession) -> 
             venue=payload.venue,
             credentials=payload.credentials,
             environment=payload.environment,
+            permission=payload.permission,
         )
     except venues.UnknownVenue as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc

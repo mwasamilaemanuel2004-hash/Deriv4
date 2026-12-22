@@ -220,7 +220,7 @@ class StoreTests(ConnectionCase):
 
     def test_an_unknown_venue_is_refused(self) -> None:
         with SessionLocal() as db, self.assertRaises(venues.UnknownVenue):
-            connections.connect(db, user_id=self.user_id, venue="mt4", credentials={})
+            connections.connect(db, user_id=self.user_id, venue="not_a_venue", credentials={})
 
     def test_storing_the_same_venue_twice_updates_the_row(self) -> None:
         self.connect()
@@ -464,9 +464,31 @@ class SecondVenueTests(ConnectionCase):
 
 
 class CatalogueTests(unittest.TestCase):
-    def test_every_venue_declares_its_credentials(self) -> None:
+    def test_every_connectable_venue_declares_its_credentials(self) -> None:
+        # A catalogue-only venue has no credential form on purpose: there is no adapter
+        # to give the credentials to, so asking for them would be a lie.
         for entry in venues.catalogue():
-            self.assertTrue(entry["credential_fields"], entry["venue"])
+            if entry["implemented"]:
+                self.assertTrue(entry["credential_fields"], entry["venue"])
+            else:
+                self.assertEqual(entry["credential_fields"], [], entry["venue"])
+                self.assertTrue(entry["blocker"], entry["venue"])
+                self.assertTrue(entry["required_method"], entry["venue"])
+
+    def test_a_catalogued_venue_without_an_adapter_cannot_be_connected(self) -> None:
+        for venue in ("mt4", "mt5", "ctrader", "exness", "weltrade", "icmarkets", "pepperstone"):
+            with self.subTest(venue=venue), SessionLocal() as db:
+                with self.assertRaises(connections.ConnectionError) as caught:
+                    connections.connect(db, user_id=1, venue=venue, credentials={"api_key": "x"})
+                self.assertEqual(caught.exception.code, "venue_not_available")
+
+    def test_the_catalogue_groups_providers_by_category(self) -> None:
+        groups = {entry["venue"]: entry["category"] for entry in venues.catalogue()}
+        self.assertEqual(groups["binance"], "crypto")
+        self.assertEqual(groups["oanda"], "forex")
+        self.assertEqual(groups["mt5"], "terminal")
+        self.assertEqual(groups["exness"], "forex")
+        self.assertEqual(groups["deriv"], "derivative")
 
     def test_deriv_and_the_crypto_venues_have_keyless_data(self) -> None:
         catalogue = {entry["venue"]: entry for entry in venues.catalogue()}
@@ -478,7 +500,7 @@ class CatalogueTests(unittest.TestCase):
 
     def test_an_unknown_venue_is_not_in_the_catalogue(self) -> None:
         with self.assertRaises(venues.UnknownVenue):
-            venues.spec_for("mt4")
+            venues.spec_for("not_a_venue")
 
 
 class NoSecretLeakTests(ConnectionCase):

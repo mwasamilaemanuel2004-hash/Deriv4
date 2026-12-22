@@ -101,7 +101,7 @@ function AuthPanel({ onLogin }: { onLogin: (data: { access_token: string; user: 
                 />
               </label>
               {error && <div className="notice error">{error}</div>}
-              <button className="button primary wide" disabled={busy || code.length < 6}>
+              <button className="button primary wide" aria-busy={busy} disabled={busy || code.length < 6}>
                 {busy ? "Checking..." : "Verify"} <ArrowRight size={17} />
               </button>
               <div className="auth-switch">
@@ -126,7 +126,7 @@ function AuthPanel({ onLogin }: { onLogin: (data: { access_token: string; user: 
               <label>Email address<input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" /></label>
               <label>Password<input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} minLength={10} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="At least 10 characters" /></label>
               {error && <div className="notice error">{error}</div>}
-              <button className="button primary wide" disabled={busy}>{busy ? "Please wait..." : mode === "login" ? "Sign in" : "Create account"} <ArrowRight size={17} /></button>
+              <button className="button primary wide" aria-busy={busy} disabled={busy}>{busy ? "Please wait..." : mode === "login" ? "Sign in" : "Create account"} <ArrowRight size={17} /></button>
               <div className="auth-switch">{mode === "login" ? "New to Deriv4?" : "Already registered?"}{" "}
                 <button type="button" className="text-button" onClick={() => { setError(""); setMode(mode === "login" ? "register" : "login"); }}>
                   {mode === "login" ? "Create an account" : "Sign in"}

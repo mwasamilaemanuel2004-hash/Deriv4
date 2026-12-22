@@ -73,6 +73,11 @@ class VenueUnavailable(VenueError):
     code = "venue_unavailable"
 
 
+#: What a stored credential is allowed to do. Withdrawal and transfer are absent by
+#: design: no connection in this platform can move money out of an account.
+PERMISSION_MODES: tuple[str, ...] = ("READ_ONLY", "READ_TRADE", "FULL_TRADING")
+
+
 class CredentialMode(StrEnum):
     """How many values a venue needs, and of what shape.
 
@@ -120,12 +125,31 @@ class VenueSpec:
     title: str
     division: MarketDivision
     base_url: str
-    credential_fields: tuple[CredentialField, ...]
+    credential_fields: tuple[CredentialField, ...] = ()
     environments: tuple[str, ...] = ("demo", "live")
     keyless_market_data: bool = False
     implemented: bool = True
     documentation: str = ""
     notes: str = ""
+    #: ``crypto``, ``forex``, ``terminal`` or ``derivative``. A terminal is a program
+    #: running somewhere, not an endpoint, so it is grouped apart from the brokers.
+    category: str = ""
+    #: Whether an order can be placed through the client in this repository today.
+    supports_orders: bool = False
+    #: How the account would be reached, for venues whose adapter is not written.
+    required_method: str = ""
+    #: What is missing before the venue can be connected. Empty when implemented.
+    blocker: str = ""
+
+    @property
+    def group(self) -> str:
+        if self.category:
+            return self.category
+        return {
+            MarketDivision.DERIV: "derivative",
+            MarketDivision.FOREX: "forex",
+            MarketDivision.CRYPTO: "crypto",
+        }.get(self.division, "other")
 
     @property
     def credential_mode(self) -> CredentialMode:
@@ -141,16 +165,22 @@ class VenueSpec:
         raise ValueError(f"{self.venue} declares an unknown credential shape: {sorted(names)}")
 
     def as_dict(self) -> dict[str, object]:
+        mode = self.credential_mode if self.credential_fields else None
         return {
             "venue": self.venue,
             "title": self.title,
             "division": self.division.value,
+            "category": self.group,
             "environments": list(self.environments),
             "implemented": self.implemented,
+            "supports_orders": self.supports_orders,
             "keyless_market_data": self.keyless_market_data,
-            "credential_mode": self.credential_mode.value,
-            "credential_mode_description": self.credential_mode.description,
-            "credential_field_count": self.credential_mode.field_count,
+            "credential_mode": mode.value if mode else None,
+            "credential_mode_description": mode.description if mode else "",
+            "credential_field_count": mode.field_count if mode else 0,
+            "required_method": self.required_method,
+            "blocker": self.blocker,
+            "permission_modes": list(PERMISSION_MODES),
             "credential_fields": [
                 {
                     "name": field.name,
@@ -611,6 +641,111 @@ def _es256_jwt(key_name: str, private_pem: str, method: str, host: str, path: st
     return f"{signing_input}.{signature}"
 
 
+class MexcClient:
+    """MEXC spot. Signed with HMAC-SHA256 over the query string, like Binance."""
+
+    venue = "mexc"
+
+    def __init__(self, base_url: str = "https://api.mexc.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        if not api_key or not api_secret:
+            raise CredentialIncomplete("mexc needs an api_key and an api_secret")
+        query = urlencode({"timestamp": int(time.time() * 1000), "recvWindow": 5000})
+        signature = hmac.new(api_secret.encode(), query.encode(), hashlib.sha256).hexdigest()
+        status, body = _request(
+            self.base_url,
+            f"/api/v3/account?{query}&signature={signature}",
+            headers={"X-MEXC-APIKEY": api_key, "Accept": "application/json"},
+        )
+        if status != 200:
+            message = str(body.get("msg") or body.get("message") or "")
+            if status in (401, 403) or "signature" in message.lower() or "api" in message.lower():
+                raise VenueAuthError(f"mexc rejected the key: {message[:160]}")
+            raise _status_error(self.venue, status, body)
+        if "balances" not in body:
+            raise VenueUnavailable("mexc answered without balances")
+        balances = tuple(
+            Balance(
+                asset=str(entry.get("asset", "")),
+                free=_decimal(entry.get("free", "0"), "free"),
+                locked=_decimal(entry.get("locked", "0"), "locked"),
+            )
+            for entry in _as_list(body.get("balances"))
+            if isinstance(entry, dict)
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"mexc:{api_key[-4:]}",
+            currency=None,
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            can_trade=bool(body.get("canTrade", False)),
+            can_withdraw=bool(body.get("canWithdraw", False)),
+            raw_status=str(body.get("accountType", "")),
+        )
+
+
+class KrakenClient:
+    """Kraken spot. Signs ``uri_path + SHA256(nonce + postdata)`` with HMAC-SHA512."""
+
+    venue = "kraken"
+
+    def __init__(self, base_url: str = "https://api.kraken.com") -> None:
+        self.base_url = base_url
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        if not api_key or not api_secret:
+            raise CredentialIncomplete("kraken needs an api_key and an api_secret")
+        path = "/0/private/Balance"
+        nonce = str(int(time.time() * 1000))
+        postdata = urlencode({"nonce": nonce})
+        digest = hashlib.sha256((nonce + postdata).encode()).digest()
+        signature = base64.b64encode(
+            hmac.new(base64.b64decode(api_secret), path.encode() + digest, hashlib.sha512).digest()
+        ).decode()
+        status, body = _request(
+            self.base_url,
+            f"{path}?{postdata}",
+            headers={
+                "API-Key": api_key,
+                "API-Sign": signature,
+                "Accept": "application/json",
+            },
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, body)
+        errors = body.get("error")
+        if isinstance(errors, list) and errors:
+            message = "; ".join(str(item) for item in errors)[:200]
+            if "Invalid key" in message or "Invalid signature" in message:
+                raise VenueAuthError(f"kraken rejected the key: {message}")
+            if "Permission denied" in message:
+                raise VenuePermissionError(f"kraken refused the call: {message}")
+            raise VenueUnavailable(f"kraken answered with an error: {message}")
+        result = body.get("result")
+        if not isinstance(result, dict):
+            raise VenueUnavailable("kraken answered without a balance result")
+        balances = tuple(
+            Balance(asset=str(asset), free=_decimal(amount, "balance")) for asset, amount in result.items()
+        )
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"kraken:{api_key[-4:]}",
+            currency=None,
+            balances=tuple(balance for balance in balances if balance.total != 0),
+            # The balance endpoint does not report trade permission; saying True would be
+            # an assumption, so it stays False until a permissions call is implemented.
+            can_trade=False,
+            can_withdraw=False,
+            raw_status="balance_read_only",
+        )
+
+
 VENUES: dict[str, VenueSpec] = {
     "deriv": VenueSpec(
         venue="deriv",
@@ -619,6 +754,7 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         credential_fields=(CredentialField("token", "API token", hint="Settings → API token"),),
         keyless_market_data=True,
+        supports_orders=True,
         documentation="https://api.deriv.com/",
         notes=(
             "Public ticks need only the application id. A virtual account is free, so demo "
@@ -636,6 +772,7 @@ VENUES: dict[str, VenueSpec] = {
             CredentialField("api_secret", "API secret"),
         ),
         keyless_market_data=True,
+        supports_orders=True,
         documentation="https://developers.binance.com/docs/binance-spot-api-docs",
         notes=(
             "Create the key with spot trading enabled and withdrawals disabled, and restrict "
@@ -682,6 +819,35 @@ VENUES: dict[str, VenueSpec] = {
         documentation="https://docs.cdp.coinbase.com/advanced-trade/docs/welcome",
         notes="CDP keys sign a short-lived JWT per request; the private key never leaves the vault.",
     ),
+    "mexc": VenueSpec(
+        venue="mexc",
+        title="MEXC",
+        division=MarketDivision.CRYPTO,
+        base_url="https://api.mexc.com",
+        credential_fields=(
+            CredentialField("api_key", "API key", secret=False),
+            CredentialField("api_secret", "API secret"),
+        ),
+        keyless_market_data=True,
+        documentation="https://mexcdevelop.github.io/apidocs/spot_v3_en/",
+        notes="Grant read and spot trade. Withdrawals are never needed here.",
+    ),
+    "kraken": VenueSpec(
+        venue="kraken",
+        title="Kraken",
+        division=MarketDivision.CRYPTO,
+        base_url="https://api.kraken.com",
+        credential_fields=(
+            CredentialField("api_key", "API key", secret=False),
+            CredentialField("api_secret", "API secret (base64)"),
+        ),
+        keyless_market_data=True,
+        documentation="https://docs.kraken.com/api/",
+        notes=(
+            "Kraken's balance endpoint does not report trade permission, so this "
+            "connection is read-only until a permissions call is added."
+        ),
+    ),
     "oanda": VenueSpec(
         venue="oanda",
         title="OANDA",
@@ -693,6 +859,105 @@ VENUES: dict[str, VenueSpec] = {
         notes=(
             "A practice account issues its own token and needs no funding, which is the "
             "honest way to trade forex before risking money."
+        ),
+    ),
+    # --- venues that are catalogued but cannot be connected yet -----------------
+    # Each entry states the method it would need and what is missing. Listing a venue
+    # is not a claim that an account can be linked, and none of these appear as
+    # connectable in the interface.
+    "exness": VenueSpec(
+        venue="exness",
+        title="Exness",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="forex",
+        required_method="Exness Trading API (account id, API key, secret, gateway discovery)",
+        blocker=(
+            "Exness publishes a Trading API with request signing and gateway/access-point "
+            "resolution that is not implemented here, and no credentials have been "
+            "verified against a demo account."
+        ),
+        documentation="https://docs.exness.com/",
+    ),
+    "weltrade": VenueSpec(
+        venue="weltrade",
+        title="Weltrade",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="forex",
+        required_method="broker-approved API or MT4/MT5 bridge",
+        blocker=(
+            "No public retail API is documented for Weltrade. Connecting it needs either a "
+            "broker-approved API agreement or the terminal bridge below."
+        ),
+    ),
+    "icmarkets": VenueSpec(
+        venue="icmarkets",
+        title="IC Markets",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="forex",
+        required_method="cTrader Open API (OAuth2) or MT4/MT5 bridge",
+        blocker=(
+            "IC Markets is reached through cTrader or MT5, both of which need a terminal "
+            "gateway. No retail REST API is documented for direct use."
+        ),
+    ),
+    "pepperstone": VenueSpec(
+        venue="pepperstone",
+        title="Pepperstone",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="forex",
+        required_method="cTrader Open API (OAuth2) or MT4/MT5 bridge",
+        blocker=(
+            "Pepperstone is reached through cTrader or MT5. Both need a terminal gateway, "
+            "which this repository does not host."
+        ),
+    ),
+    "mt4": VenueSpec(
+        venue="mt4",
+        title="MetaTrader 4",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="terminal",
+        required_method="broker-approved Manager/Server API or a signed Expert Advisor bridge",
+        blocker=(
+            "MT4 has no universal retail REST API. A broker-approved API agreement or a "
+            "signed EA bridge is required, and broker manager credentials are never "
+            "requested by this platform."
+        ),
+    ),
+    "mt5": VenueSpec(
+        venue="mt5",
+        title="MetaTrader 5",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="terminal",
+        required_method="MetaTrader5 Python package on a hardened terminal gateway host",
+        blocker=(
+            "The official MetaTrader5 package controls a running terminal on a Windows "
+            "host. This deployment has no such gateway, so the connection is reported "
+            "UNAVAILABLE rather than simulated."
+        ),
+    ),
+    "ctrader": VenueSpec(
+        venue="ctrader",
+        title="cTrader",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="terminal",
+        required_method="cTrader Open API (OAuth2 client credentials)",
+        blocker=(
+            "cTrader uses an OAuth2 application flow with its own authorisation server. "
+            "That flow is not implemented here."
         ),
     ),
 }
@@ -715,6 +980,8 @@ def client_for(venue: str, base_url: str | None = None) -> VenueClient:
         "bybit": BybitClient,
         "coinbase": CoinbaseClient,
         "oanda": OandaClient,
+        "mexc": MexcClient,
+        "kraken": KrakenClient,
         "deriv": DerivClient,
     }
     builder = builders.get(venue)
