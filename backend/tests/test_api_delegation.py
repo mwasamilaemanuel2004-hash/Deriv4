@@ -25,9 +25,7 @@ class DelegationApiTests(unittest.TestCase):
         support.fresh_database()
 
     def register(self, email: str, role: str = "trader") -> str:
-        response = self.client.post(
-            "/api/auth/register", json={"email": email, "password": PASSWORD}
-        )
+        response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
         self.assertEqual(response.status_code, 201, response.text)
         user_id = int(response.json()["user"]["id"])
         with SessionLocal() as db:
