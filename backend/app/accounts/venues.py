@@ -35,6 +35,14 @@ from typing import Protocol
 from urllib.parse import urlencode, urlsplit
 
 from app.enums import MarketDivision
+from app.integrations.reliability import (
+    BreakerRegistry,
+    CircuitBreaker,
+    CircuitOpen,
+    LatencyRecorder,
+    RetryPolicy,
+    call_with_retry,
+)
 
 
 class VenueError(Exception):
@@ -258,24 +266,34 @@ def _decimal(value: object, name: str = "value") -> Decimal:
         raise VenueUnavailable(f"{name} is not a number: {value!r}") from exc
 
 
-def _request(
+#: Transport faults are the only thing retried: a rejected key or a 4xx answer will not
+#: improve by asking again, and a second attempt spends the venue's rate limit for nothing.
+TRANSPORT_POLICY = RetryPolicy(max_attempts=2, base_delay=0.05, max_delay=0.4, jitter_ratio=0.5)
+BREAKERS = BreakerRegistry(lambda: CircuitBreaker(failure_threshold=5, cooldown_seconds=30.0))
+#: Round-trip times of every venue request, for the p50/p95/p99 the operations panel shows.
+LATENCY = LatencyRecorder(capacity=512)
+
+
+class _TransportFailure(Exception):
+    """A call that never reached a usable response. The only retryable kind."""
+
+
+def _fetch_once(
     base_url: str,
     path: str,
     *,
     headers: Mapping[str, str],
-    timeout: float = 10.0,
-) -> tuple[int, dict[str, object]]:
-    """One GET against a venue, on the standard library, with the scheme checked first."""
+    timeout: float,
+) -> tuple[int, bytes]:
     parts = urlsplit(base_url)
-    if parts.scheme not in ("http", "https"):
-        raise VenueUnavailable(f"refusing a non-http venue url: {base_url}")
+    scheme = parts.scheme
     host = parts.hostname
     if not host:
         raise VenueUnavailable(f"venue url has no host: {base_url}")
-    port = parts.port or (443 if parts.scheme == "https" else 80)
+    port = parts.port or (443 if scheme == "https" else 80)
     prefix = parts.path.rstrip("/")
     connection: http.client.HTTPConnection
-    if parts.scheme == "https":
+    if scheme == "https":
         connection = http.client.HTTPSConnection(
             host, port, timeout=timeout, context=ssl.create_default_context()
         )
@@ -284,12 +302,40 @@ def _request(
     try:
         connection.request("GET", f"{prefix}{path}", headers=dict(headers))
         response = connection.getresponse()
-        payload = response.read()
-        status = response.status
+        return response.status, response.read()
     except (OSError, http.client.HTTPException) as exc:
-        raise VenueUnavailable(f"{host} did not answer: {type(exc).__name__}") from exc
+        raise _TransportFailure(f"{host} did not answer: {type(exc).__name__}") from exc
     finally:
         connection.close()
+
+
+def _request(
+    base_url: str,
+    path: str,
+    *,
+    headers: Mapping[str, str],
+    timeout: float = 10.0,
+) -> tuple[int, dict[str, object]]:
+    """One GET against a venue, with the scheme checked, retried and circuit-broken."""
+    parts = urlsplit(base_url)
+    if parts.scheme not in ("http", "https"):
+        raise VenueUnavailable(f"refusing a non-http venue url: {base_url}")
+    host = parts.hostname
+    if not host:
+        raise VenueUnavailable(f"venue url has no host: {base_url}")
+    try:
+        (status, payload), _attempts = call_with_retry(
+            lambda: _fetch_once(base_url, path, headers=headers, timeout=timeout),
+            policy=TRANSPORT_POLICY,
+            breaker=BREAKERS.for_key(host),
+            recorder=LATENCY,
+            retry_on=_TransportFailure,
+            key=host,
+        )
+    except CircuitOpen as exc:
+        raise VenueUnavailable(f"{host} is cooling down after repeated failures") from exc
+    except _TransportFailure as exc:
+        raise VenueUnavailable(str(exc)) from exc
     try:
         body = json.loads(payload or b"{}")
     except json.JSONDecodeError as exc:

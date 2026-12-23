@@ -643,6 +643,65 @@ SKILLS: tuple[Skill, ...] = (
             "listed with the method they need and a blocker, and cannot be connected."
         ),
     ),
+    Skill(
+        skill_id="governance.delegated_autonomy",
+        version="1.0",
+        purpose=(
+            "Let a user hand an agent a bounded, expiring grant to act on their behalf "
+            "without handing it the risk gate."
+        ),
+        owner_team="trading.governance",
+        module="app/orchestration/delegation.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_delegation.py", "tests/test_api_delegation.py"),
+        required_data="the user's explicit grant: agent, profile, scope, cap and expiry",
+        input_contract="a grant plus one request (agent, operation, venue, market, notional)",
+        output_contract="an allow or a named refusal, and what still has to happen",
+        permissions=("governance.read",),
+        limitations=(
+            "It decides what an agent may propose. Every result carries "
+            "risk_gate_required=True and execution_permitted=False, so no grant reaches "
+            "execution. Withdrawal and fund transfer are not in the grantable set: a "
+            "delegation naming either cannot be constructed. A grant waives a human "
+            "approval only when the profile is temporary and elevated, the waiver is "
+            "explicit, the notional is capped and the grant expires. Grants are evaluated "
+            "in memory; storing them and auditing each decision is not built yet."
+        ),
+        notes=(
+            "The refusals are the tested behaviour: wrong agent, wrong venue, wrong "
+            "market, above the cap, expired, revoked, and a research profile asking to "
+            "trade. The API previews a grant without writing it."
+        ),
+    ),
+    Skill(
+        skill_id="integrations.connector_reliability",
+        version="1.0",
+        purpose=(
+            "Retry what is worth retrying, stop calling a host that keeps failing, and "
+            "measure the latency that actually happens."
+        ),
+        owner_team="trading.platform",
+        module="app/integrations/reliability.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_reliability.py", "tests/test_connections.py"),
+        required_data="none; it wraps calls that already exist",
+        input_contract="a callable, a retry policy, an optional breaker and latency recorder",
+        output_contract="the value, the number of tries, and a p50/p95/p99 sample",
+        permissions=("platform.read",),
+        limitations=(
+            "Only transport faults are retried. A rejected key, a 4xx answer or a malformed "
+            "body is not retried, because asking again spends the venue's rate limit "
+            "without changing the answer. The breaker is per host and lives in the process; "
+            "a restart forgets it. Percentiles are nearest-rank over a bounded ring, so "
+            "they describe recent calls rather than all time."
+        ),
+        notes=(
+            "Wired into the venue transport in app/accounts/venues.py, where it retries "
+            "once and opens a breaker after five consecutive transport failures."
+        ),
+    ),
 )
 
 

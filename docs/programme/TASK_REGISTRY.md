@@ -1,0 +1,84 @@
+# Task Registry
+
+One list for every unfinished item in the repository, merged from PR #5, the technical
+debt register, the blocker register, the capability registry notes and the integration
+documentation. Duplicates were merged; nothing was deleted.
+
+States: `DONE` `IN_PROGRESS` `BLOCKED_EXTERNAL` `NOT_STARTED`.
+Priority: `P0` integrity and security, `P1` broken data and execution correctness,
+`P2` BT and market intelligence, `P3` models and research, `P4` latency, `P5` terminal and
+packaging.
+
+## P0 - integrity and security
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| SEC-01 | Secrets never reach the browser | DONE | - | no route returns a credential; tests assert the secret is absent from every response | `tests/test_api_connections.py`, `tests/test_connections.py` |
+| SEC-02 | Withdrawal and transfer are not delegable | DONE | - | construction refuses, evaluation refuses, API answers 422 | `tests/test_delegation.py`, `tests/test_api_delegation.py` |
+| SEC-03 | A delegation cannot bypass Hard Risk | DONE | - | every decision reports `risk_gate_required=True`, `execution_permitted=False`, including waived-approval profiles | `tests/test_delegation.py::AuthorizeTests` |
+| SEC-04 | Persist delegations and write one audit row per decision | NOT_STARTED | migration | a revoked grant stops working across processes; audit shows who granted what, to whom, when | - |
+| SEC-05 | MFA enrolment UI | NOT_STARTED | - | TOTP enrolment and recovery codes usable from the interface | backend exists in `app/security/mfa.py` |
+| SEC-06 | Dependency and secret scanning on every PR | DONE | - | CI fails on a committed secret | `.github/workflows`, secret scan job |
+
+## P1 - connectors, data, execution
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| CON-01 | Universal connections catalogue with honest blockers | DONE | - | an unavailable venue cannot be connected and says why | `docs/integrations/UNIVERSAL_CONNECTIONS.md` |
+| CON-02 | Retry, circuit breaker and latency percentiles on venue calls | DONE | - | transport faults retried twice, auth faults never retried, breaker opens after 5 failures | `tests/test_reliability.py` |
+| CON-03 | Several accounts per provider | NOT_STARTED | migration widening `(user_id, provider, environment)` | two Binance accounts can be stored and told apart | - |
+| CON-04 | Bind an agent to a specific connection | NOT_STARTED | CON-03 | a delegation names an account, not just a venue | - |
+| CON-05 | Order placement on MEXC and Kraken | NOT_STARTED | real credentials | order lifecycle verified against demo | MEXC/Kraken clients are read-only |
+| CON-06 | Verify a live account end to end | BLOCKED_EXTERNAL | the owner's keys, and a venue that does not geo-block this host | one successful authenticated call recorded with its timestamp | Binance 451, Bybit 403 from this host |
+| CON-07 | MT5 / cTrader / MT4 adapters | BLOCKED_EXTERNAL | terminal gateway, OAuth2 app | connect and read balance from a demo account | see `docs/integrations/UNIVERSAL_CONNECTIONS.md` |
+| CON-08 | Venue failover when one feed dies | NOT_STARTED | CON-02 | a second venue serves the same instrument within one failover policy | - |
+| EXE-01 | Post-trade reconciliation for non-Deriv venues | NOT_STARTED | CON-05 | a filled order is matched to a position automatically | Deriv only |
+
+## P2 - BT and market intelligence
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| BT-01 | BT research contract: an evidence-backed report with sources and timestamps | NOT_STARTED | - | a report refuses to state a number it cannot source | - |
+| BT-02 | BT agent registered as an L3 specialist with a policy | NOT_STARTED | BT-01 | BT is in the agent catalogue, may read and propose, may never execute | - |
+| BT-03 | BT terminal workspace: watchlists, chart, calendar, news, risk | NOT_STARTED | BT-01 | works at 375 px, no fabricated indicators | - |
+| BT-04 | Mother Brain consumes BT intelligence with a visible confidence | NOT_STARTED | BT-02 | a decision names the BT input and its evidence | - |
+| INT-01 | Cross-market regime detection shared by divisions | IN_PROGRESS | - | one detector, one contract, seven divisions reading it | `app/markets` |
+| INT-02 | Contradiction detection between specialists | NOT_STARTED | BT-02 | Mother Brain flags conflicting advice instead of averaging it | - |
+
+## P3 - models and research
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| ML-01 | Walk-forward harness wired to the model registry | IN_PROGRESS | - | a model cannot be promoted without out-of-sample results | `app/learning`, `app/backtesting` |
+| ML-02 | Train one baseline gradient-boosted model on real venue history | NOT_STARTED | market history from a venue we can reach | out-of-sample metrics recorded in the registry | - |
+| ML-03 | Drift detection on live features | NOT_STARTED | ML-02 | a drifted model is demoted automatically | - |
+| STR-01 | Strategy retirement on measured degradation | IN_PROGRESS | - | a strategy that fails its walk-forward window is paused, with the reason stored | `app/research` |
+| STR-02 | Strategy parameter search | NOT_STARTED | ML-01 | search runs offline, results are reproducible from a seed | - |
+| RES-01 | Scheduled research jobs | NOT_STARTED | worker scheduler | research runs on a schedule with versioned output | - |
+
+## P4 - latency and throughput
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| LAT-01 | Measure what we have | DONE | - | p50/p95/p99 recorded from real calls, not estimated | `app/integrations/reliability.py`, `tests/test_reliability.py` |
+| LAT-02 | Surface those percentiles in the operations panel | NOT_STARTED | LAT-01 | the panel shows the numbers the recorder holds | - |
+| LAT-03 | Shared market-data fan-out: one subscription, many consumers | NOT_STARTED | - | N agents read one snapshot without N subscriptions | - |
+| LAT-04 | Tiered routing: deterministic filter before any LLM call | IN_PROGRESS | - | a tick that fails the filter never reaches a model | `app/intelligence` |
+| LAT-05 | Backpressure and queue-depth monitoring | NOT_STARTED | - | queue depth and consumer lag are visible | - |
+
+## P5 - terminal and packaging
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| UI-01 | Design-system contract test | DONE | - | tokens, contrast and numeric tabular figures are asserted | `frontend/src/DesignSystem.test.ts` |
+| UI-02 | BT terminal layouts: professional, minimal, institutional | NOT_STARTED | BT-03 | three layouts, each switchable and saved | - |
+| UI-03 | Workspace profiles saved per user | NOT_STARTED | UI-02 | a reload restores the layout | - |
+| PKG-01 | PWA manifest and service worker | NOT_STARTED | - | installs on Android, reconnects after offline | - |
+| PKG-02 | Windows installer | NOT_STARTED | - | a signed installer starts the app against the same backend | - |
+
+## Order of work
+
+P0 first because the security claims are the ones a user relies on. Then CON-03/CON-04
+because "which account does this agent trade" is the question every later feature asks.
+BT comes after that: a terminal that shows numbers it cannot source would violate the rule
+this project is built on.
