@@ -666,7 +666,7 @@ SKILLS: tuple[Skill, ...] = (
             "delegation naming either cannot be constructed. A grant waives a human "
             "approval only when the profile is temporary and elevated, the waiver is "
             "explicit, the notional is capped and the grant expires. Grants are evaluated "
-            "in memory; storing them and auditing each decision is not built yet."
+            "in memory; storing them and auditing each decision is not built yet.",
         ),
         notes=(
             "The refusals are the tested behaviour: wrong agent, wrong venue, wrong "
@@ -695,7 +695,7 @@ SKILLS: tuple[Skill, ...] = (
             "body is not retried, because asking again spends the venue's rate limit "
             "without changing the answer. The breaker is per host and lives in the process; "
             "a restart forgets it. Percentiles are nearest-rank over a bounded ring, so "
-            "they describe recent calls rather than all time."
+            "they describe recent calls rather than all time.",
         ),
         notes=(
             "Wired into the venue transport in app/accounts/venues.py, where it retries "
