@@ -85,8 +85,9 @@ documents come first; the rows below are the implementation order they define.
 
 | ID | Task | State | Depends on | Acceptance |
 |---|---|---|---|---|
-| IQR-01 | Cost and slippage model | NOT_STARTED | spread data | every later backtest reports net, not gross |
-| IQR-02 | Cointegration test | NOT_STARTED | - | recovers simulated cointegrated pairs, refuses spurious ones |
+| IQR-01 | Cost and slippage model | DONE | - | every later backtest reports net, not gross | `app/quant/costs.py`, `tests/test_costs.py` |
+| IQR-02 | Cointegration test (Engle-Granger) | DONE | - | recovers simulated cointegrated pairs, refuses spurious ones | `app/quant/cointegration.py`, `tests/test_cointegration.py` |
+| IQR-02b | Johansen test for more than two series | NOT_STARTED | IQR-02 | trace test recovers a known rank and refuses rank zero | - |
 | IQR-03 | Hidden Markov regime model | NOT_STARTED | - | OOS likelihood and label instability reported |
 | IQR-04 | Kalman filter | NOT_STARTED | IQR-02 | beats rolling-OLS hedge ratio OOS or is not used |
 | IQR-05 | Monte Carlo engine | NOT_STARTED | - | simulated drawdown distribution matches realised on holdout |

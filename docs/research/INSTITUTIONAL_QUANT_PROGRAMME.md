@@ -211,9 +211,10 @@ trading requires explicit owner approval with Hard Risk enabled.
 
 ## 9. Roadmap
 
-**Phase A - measurement foundations.** Cointegration, HMM, Kalman, Monte Carlo, EVT,
-deflated Sharpe and PBO as pure functions with tests; the cost and slippage model first so
-every later number is net. No strategy promoted.
+**Phase A - measurement foundations.** Done so far: the cost and slippage model
+(`app/quant/costs.py`) and Engle-Granger cointegration (`app/quant/cointegration.py`), both
+tested, with the refusal cases pinned. Remaining: HMM, Kalman, Monte Carlo, EVT, deflated
+Sharpe and PBO; Johansen is registered as IQR-02b. No strategy is promoted.
 
 **Phase B - knowledge base.** `app/knowledge/` ingest, versioning, retrieval, citations,
 contradiction detection; BT gains a retrieval tool that must cite.

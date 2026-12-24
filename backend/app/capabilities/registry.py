@@ -644,6 +644,60 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="quant.execution_costs",
+        version="1.0",
+        purpose=("Price a trade's fees, half-spread and market impact before anything is judged profitable."),
+        owner_team="trading.quant",
+        module="app/quant/costs.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_costs.py",),
+        required_data="venue fee schedule, quoted spread, participation estimate",
+        input_contract="notional, fee schedule, slippage model, liquidity, participation",
+        output_contract="fee, slippage, total and bps per side, plus a ledger summary",
+        permissions=("quant.read",),
+        limitations=(
+            "Every input is an estimate with error, and the model reports costs rather than "
+            "a profitability claim. There is no default fee schedule: a caller without one "
+            "gets an error instead of an optimistic zero. Impact follows a square-root law "
+            "whose coefficient must be estimated on the instrument; the model is not "
+            "validated against realised fills because no venue here returns them yet.",
+        ),
+        notes=(
+            "Maker orders are charged only the fixed component, because they cross no "
+            "spread. Break-even is reported in bps so a strategy's edge can be compared "
+            "with its cost directly."
+        ),
+    ),
+    Skill(
+        skill_id="quant.cointegration",
+        version="1.0",
+        purpose=("Ask whether two price series are actually tethered before a spread is traded."),
+        owner_team="trading.quant",
+        module="app/quant/cointegration.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_cointegration.py",),
+        required_data="two positive price series of at least 60 observations",
+        input_contract="y and x price levels, optional max lag and significance level",
+        output_contract=(
+            "hedge ratio, intercept, ADF statistic with lags, critical values, half-life and a verdict"
+        ),
+        permissions=("quant.read",),
+        limitations=(
+            "Engle-Granger only; Johansen is not implemented. Critical values are "
+            "large-sample approximations for one regressor with a constant, so small "
+            "samples need the MacKinnon response surface. A structural break can fake "
+            "cointegration and this test will not see it. Samples under 60 observations and "
+            "constant regressors are refused rather than tested.",
+        ),
+        notes=(
+            "The tests pin the two outcomes that matter: a simulated pair with a known ratio "
+            "is recovered, and two independent random walks are rejected. A spread whose "
+            "half-life exceeds half the sample is flagged rather than traded."
+        ),
+    ),
+    Skill(
         skill_id="bt.chart_brief",
         version="1.0",
         purpose=(

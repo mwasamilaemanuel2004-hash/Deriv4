@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **79**
+Total capabilities: **81**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 35 |
+| `implemented` | 37 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -38,7 +38,7 @@ Total capabilities: **79**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
-| research | 8 |
+| research | 10 |
 | trading | 22 |
 | volatility | 6 |
 
@@ -181,6 +181,8 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `research.replay_validation` | Replay validation on recorded data | `partial` | `app.validation.replay` | `tests/test_validation_center.py` | a recorded dataset version |
 | `research.paper_trading` | Paper trading | `partial` | `app.execution.modes` | `tests/test_execution_modes.py` | a strategy and provider data |
 | `research.strategy_versioning` | Strategy improvement and rollback | `partial` | `app.intelligence.champion` | `tests/test_intelligence.py` | a validated evaluation to promote |
+| `costs.transaction_model` | Fees, half-spread and square-root market impact | `implemented` | `app.quant.costs` | `tests/test_costs.py` | venue fee schedule, quoted spread and a participation estimate |
+| `statistics.cointegration` | Engle-Granger cointegration with ADF, hedge ratio and half-life | `implemented` | `app.quant.cointegration` | `tests/test_cointegration.py` | two positive price series of at least 60 observations |
 
 ### trading
 

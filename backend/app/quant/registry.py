@@ -859,6 +859,30 @@ CAPABILITIES: tuple[Capability, ...] = (
         "broker execution API and authorization",
         "Disabled by design: live_trading_enabled is false and no route submits orders.",
     ),
+    Capability(
+        "costs.transaction_model",
+        "research",
+        "Fees, half-spread and square-root market impact",
+        Status.IMPLEMENTED,
+        "app.quant.costs",
+        "tests/test_costs.py",
+        "venue fee schedule, quoted spread and a participation estimate",
+        "There is no default fee schedule: a caller without one gets an error, not a zero. "
+        "A maker order crosses no spread and is charged only the fixed component. Impact "
+        "uses a square-root law whose coefficient must be estimated on the instrument.",
+    ),
+    Capability(
+        "statistics.cointegration",
+        "research",
+        "Engle-Granger cointegration with ADF, hedge ratio and half-life",
+        Status.IMPLEMENTED,
+        "app.quant.cointegration",
+        "tests/test_cointegration.py",
+        "two positive price series of at least 60 observations",
+        "Critical values are large-sample Engle-Granger approximations for one regressor "
+        "with a constant; small samples need the MacKinnon response surface. Short samples "
+        "and constant regressors are refused rather than tested. Johansen is not built.",
+    ),
 )
 
 
