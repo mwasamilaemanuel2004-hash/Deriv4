@@ -74,8 +74,14 @@ def main() -> None:
         Trade(SYMBOL, 100.0 + (index % 50) * 0.01, 1.0, START + timedelta(seconds=index * 7))
         for index in range(50_000)
     ]
-    aggregated, trade_seconds = timed("50k trades -> 1m bars", bars_from_trades, trades,
-                                      timeframe=Timeframe.M1, provider="deriv", retrieved_at=START)
+    aggregated, trade_seconds = timed(
+        "50k trades -> 1m bars",
+        bars_from_trades,
+        trades,
+        timeframe=Timeframe.M1,
+        provider="deriv",
+        retrieved_at=START,
+    )
 
     size_mb = path.stat().st_size / 1_048_576
     print()

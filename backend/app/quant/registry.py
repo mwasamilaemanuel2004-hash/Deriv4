@@ -1014,6 +1014,20 @@ CAPABILITIES: tuple[Capability, ...] = (
         "negative net edge, PBO above 0.5 or an undeflated result is REJECTED. SUPPORTED "
         "permits an experiment in the strategy lab, not capital.",
     ),
+    Capability(
+        "execution.native_kernel",
+        "execution",
+        "C++ book-walk and pre-trade kernel with a Python reference and parity tests",
+        Status.IMPLEMENTED,
+        "app.execution.native_kernel",
+        "tests/test_execution_native_kernel.py",
+        "a sorted book, or packed int64 arrays",
+        "Pure functions: no socket, no clock, no order state, so it cannot send. Integer "
+        "tick prices, refusals as a bitmask, and parity proven against the Python reference "
+        "on 200 random books. Measured 48x faster on the zero-copy batch path (73 ns/book) "
+        "and slower on one-call-per-book (0.3x), which is why the batch API exists. Not yet "
+        "wired into the gateway (EXE-02).",
+    ),
 )
 
 

@@ -135,6 +135,18 @@ Index: `docs/research/INSTITUTIONAL_RESEARCH_ARCHITECTURE.md`.
 | RSH-03 | Strategy lab registry fed only by supported hypotheses | NOT_STARTED | RSH-02, IQR-07 | no strategy enters the lab without a SUPPORTED decision | - |
 | RSH-04 | Alpha decay monitor against a stored baseline | NOT_STARTED | RSH-03 | degradation pauses the strategy and records why | - |
 
+
+## P2e - execution kernel (2026-12-24)
+
+Design note with measurements: `docs/execution/NATIVE_KERNEL.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| EXE-01 | C++ book-walk and pre-trade kernel with parity tests | DONE | - | native and reference agree on 200 random books; 48x on zero-copy batch | `backend/native/mw_kernel.cpp`, `tests/test_execution_native_kernel.py` |
+| EXE-02 | Wire the kernel into the order path before `gateway.submit` | NOT_STARTED | EXE-01 | a screen failure cannot reach the gateway; live stays disabled | - |
+| EXE-03 | Slippage estimates from `walk_batch_numpy` in the backtest cost model | NOT_STARTED | EXE-01, RSH-02 | cost model prices book depth, not an assumed spread | - |
+| EXE-04 | End-to-end latency measurement against a live venue | BLOCKED_EXTERNAL | MAI-01b, EXE-02 | p50/p95 measured, not advertised | - |
+
 ## Revised order of work
 
 P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on

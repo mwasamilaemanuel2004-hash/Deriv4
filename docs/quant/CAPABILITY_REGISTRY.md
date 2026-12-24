@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **92**
+Total capabilities: **93**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 48 |
+| `implemented` | 49 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -32,7 +32,7 @@ Total capabilities: **92**
 | --- | --- |
 | data | 5 |
 | education | 3 |
-| execution | 1 |
+| execution | 2 |
 | machine_learning | 5 |
 | macro | 3 |
 | mathematics | 12 |
@@ -110,6 +110,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | Key | Capability | Status | Implementation | Evidence | Data requirement |
 | --- | --- | --- | --- | --- | --- |
 | `execution.live_orders` | Live order submission | `unavailable` | `none` | `none` | broker execution API and authorization |
+| `execution.native_kernel` | C++ book-walk and pre-trade kernel with a Python reference and parity tests | `implemented` | `app.execution.native_kernel` | `tests/test_execution_native_kernel.py` | a sorted book, or packed int64 arrays |
 
 ### machine_learning
 
