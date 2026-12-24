@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **86**
+Total capabilities: **91**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 42 |
+| `implemented` | 47 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -30,6 +30,7 @@ Total capabilities: **86**
 
 | Group | Count |
 | --- | --- |
+| data | 5 |
 | education | 3 |
 | execution | 1 |
 | machine_learning | 5 |
@@ -85,6 +86,16 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | Professional trading | Strategy improvement and rollback | `partial` | `research.strategy_versioning` |
 
 ## Entries
+
+### data
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `data.bar_contracts` | Point-in-time OHLCV and trade contracts with mandatory provenance | `implemented` | `app.marketdata.contracts` | `tests/test_marketdata_contracts.py` | OHLCV bars |
+| `data.bar_validation` | Gap, duplicate, ordering, range, volume and partial-dataset validation | `implemented` | `app.marketdata.validate` | `tests/test_marketdata_contracts.py` | OHLCV bars |
+| `data.bar_store` | Idempotent SQLite bar store with coverage and gap queries | `implemented` | `app.marketdata.store` | `tests/test_marketdata_pipeline.py` | OHLCV bars |
+| `data.feed_health` | Feed state machine with measured latency and staleness | `implemented` | `app.marketdata.feed` | `tests/test_marketdata_pipeline.py` | a live bar stream |
+| `data.provider_matrix` | Per-venue capability matrix with evidence and blocked states | `implemented` | `app.marketdata.providers` | `tests/test_marketdata_pipeline.py` | none |
 
 ### education
 

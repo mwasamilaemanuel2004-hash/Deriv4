@@ -943,6 +943,64 @@ CAPABILITIES: tuple[Capability, ...] = (
         "non-stationary tail makes it wrong without warning. A shape estimate at or above 1 "
         "is refused because the tail mean would not exist.",
     ),
+    Capability(
+        "data.bar_contracts",
+        "data",
+        "Point-in-time OHLCV and trade contracts with mandatory provenance",
+        Status.IMPLEMENTED,
+        "app.marketdata.contracts",
+        "tests/test_marketdata_contracts.py",
+        _OHLCV,
+        "A bar cannot be built without a named provider, a UTC close time aligned to its "
+        "timeframe, and OHLC that is internally possible. Fixtures are marked and excluded "
+        "from strategy evaluation.",
+    ),
+    Capability(
+        "data.bar_validation",
+        "data",
+        "Gap, duplicate, ordering, range, volume and partial-dataset validation",
+        Status.IMPLEMENTED,
+        "app.marketdata.validate",
+        "tests/test_marketdata_contracts.py",
+        _OHLCV,
+        "Findings are issues with codes; nothing is filled or corrected. Volume is flagged "
+        "with a robust z-score, or by a 10x-median rule when the robust scale is degenerate.",
+    ),
+    Capability(
+        "data.bar_store",
+        "data",
+        "Idempotent SQLite bar store with coverage and gap queries",
+        Status.IMPLEMENTED,
+        "app.marketdata.store",
+        "tests/test_marketdata_pipeline.py",
+        _OHLCV,
+        "Research-scale store, one process per file. Measured ~98k bars/s ingest and ~107k "
+        "bars/s query for 120k rows. Postgres migration is documented, not built.",
+    ),
+    Capability(
+        "data.feed_health",
+        "data",
+        "Feed state machine with measured latency and staleness",
+        Status.IMPLEMENTED,
+        "app.marketdata.feed",
+        "tests/test_marketdata_pipeline.py",
+        "a live bar stream",
+        "A feed is never CONNECTED before its first message, becomes STALE after two "
+        "timeframes of silence, and reports p50/p95 latency measured from bar close to "
+        "receipt. No streaming adapter is wired yet.",
+    ),
+    Capability(
+        "data.provider_matrix",
+        "data",
+        "Per-venue capability matrix with evidence and blocked states",
+        Status.IMPLEMENTED,
+        "app.marketdata.providers",
+        "tests/test_marketdata_pipeline.py",
+        "none",
+        "Only Deriv is VERIFIED from this host. Binance and Bybit are BLOCKED with the "
+        "status code as evidence. coverage_gaps() names the fields no verified provider "
+        "supplies: order book, trades, funding, open interest.",
+    ),
 )
 
 

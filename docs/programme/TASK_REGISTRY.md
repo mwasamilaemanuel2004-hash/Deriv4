@@ -108,8 +108,10 @@ Full status map: `docs/research/ADAPTIVE_INTELLIGENCE_MASTER_PROMPT.md`.
 
 | ID | Task | State | Depends on | Acceptance |
 |---|---|---|---|---|
-| MAI-01 | BT market feed (verified streaming source) | NOT_STARTED | a verified feed | briefs built from system data, not caller candles |
-| MAI-02 | BT terminal workspace in the UI | NOT_STARTED | MAI-01 | brief, evidence and refusals rendered with real states |
+| MAI-01 | Market data infrastructure core (bar contracts, validation, store, feed health, provider matrix) | DONE | - | refusals tested; perf measured | `app/marketdata/`, `docs/marketdata/MAI01_DATA_INFRASTRUCTURE.md` |
+| MAI-01b | Deriv streaming adapter and history backfill through `DataPipeline` | NOT_STARTED | MAI-01 | real provider rows in the store; feed health driven by live messages | - |
+| MAI-01c | Postgres bar store with partitioning and migration | NOT_STARTED | MAI-01 | same queries pass against Postgres at 10M rows | - |
+| MAI-02 | BT terminal workspace in the UI | NOT_STARTED | MAI-01b | brief, evidence and refusals rendered with real states |
 | MAI-03 | Universal RAG store (chunking, hybrid retrieval, citations) | NOT_STARTED | pgvector evaluation | no figure answered without a chunk id |
 | MAI-04 | Specialist quant agents (propose-only) | NOT_STARTED | MAI-03 | scored in the evaluation centre before acting |
 | MAI-05 | Strategy lab: registry, promotion gate, decay monitoring | NOT_STARTED | IQR-07 | promotion requires OOS, net, deflated evidence |
