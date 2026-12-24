@@ -644,6 +644,43 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="quant.research_models",
+        version="1.0",
+        purpose=(
+            "Estimate regimes, dynamic relationships, tail risk and the odds a result is "
+            "an artefact of search."
+        ),
+        owner_team="trading.quant",
+        module="app/quant/regimes_hmm.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=(
+            "tests/test_montecarlo_overfitting.py",
+            "tests/test_regimes_kalman_evt.py",
+        ),
+        required_data="returns, spreads or loss series with stated provenance",
+        input_contract="price, return or loss series long enough for the model in question",
+        output_contract=(
+            "state probabilities and transitions, filtered slope and intercept, VaR and "
+            "expected shortfall, or deflated Sharpe and PBO - each with its caveat"
+        ),
+        permissions=("quant.read",),
+        limitations=(
+            "One family entry covering five modules, each with its own limits: HMM needs the "
+            "state count from the caller and can land in a local optimum; Kalman takes its "
+            "variances from the caller rather than estimating them; EVT extrapolates beyond "
+            "the sample and refuses a shape at or above 1; PBO and the deflated Sharpe "
+            "correct selection bias and nothing else. Every module refuses samples too short "
+            "to support its answer. None of them decides that a strategy is profitable.",
+        ),
+        notes=(
+            "Recovery tests, not smoke tests: a two-regime series must yield the right "
+            "volatility order, a known hedge ratio must be recovered, a GPD sample must "
+            "return its shape, and two independent random walks must not look cointegrated. "
+            "The modules live in app/quant/{montecarlo,overfitting,regimes_hmm,kalman,evt}.py."
+        ),
+    ),
+    Skill(
         skill_id="quant.execution_costs",
         version="1.0",
         purpose=("Price a trade's fees, half-spread and market impact before anything is judged profitable."),

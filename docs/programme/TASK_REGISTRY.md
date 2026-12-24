@@ -88,11 +88,11 @@ documents come first; the rows below are the implementation order they define.
 | IQR-01 | Cost and slippage model | DONE | - | every later backtest reports net, not gross | `app/quant/costs.py`, `tests/test_costs.py` |
 | IQR-02 | Cointegration test (Engle-Granger) | DONE | - | recovers simulated cointegrated pairs, refuses spurious ones | `app/quant/cointegration.py`, `tests/test_cointegration.py` |
 | IQR-02b | Johansen test for more than two series | NOT_STARTED | IQR-02 | trace test recovers a known rank and refuses rank zero | - |
-| IQR-03 | Hidden Markov regime model | NOT_STARTED | - | OOS likelihood and label instability reported |
-| IQR-04 | Kalman filter | NOT_STARTED | IQR-02 | beats rolling-OLS hedge ratio OOS or is not used |
-| IQR-05 | Monte Carlo engine | NOT_STARTED | - | simulated drawdown distribution matches realised on holdout |
-| IQR-06 | Extreme value theory | NOT_STARTED | IQR-05 | tail-quantile breach counts within stated confidence |
-| IQR-07 | Deflated Sharpe and PBO | NOT_STARTED | IQR-05 | every parameter search reports both |
+| IQR-03 | Hidden Markov regime model | DONE | - | OOS likelihood and label instability reported | `app/quant/regimes_hmm.py`, `tests/test_regimes_kalman_evt.py` |
+| IQR-04 | Kalman filter | DONE | IQR-02 | beats rolling-OLS hedge ratio OOS or is not used | `app/quant/kalman.py`, `tests/test_regimes_kalman_evt.py` |
+| IQR-05 | Monte Carlo engine | DONE | - | simulated drawdown distribution matches realised on holdout | `app/quant/montecarlo.py`, `tests/test_montecarlo_overfitting.py` |
+| IQR-06 | Extreme value theory | DONE | IQR-05 | tail-quantile breach counts within stated confidence | `app/quant/evt.py`, `tests/test_regimes_kalman_evt.py` |
+| IQR-07 | Deflated Sharpe and PBO | DONE | IQR-05 | every parameter search reports both | `app/quant/overfitting.py`, `tests/test_montecarlo_overfitting.py` |
 | IQR-08 | Fractional Kelly under Hard Risk caps | NOT_STARTED | IQR-07 | survives a 20% edge haircut inside the drawdown limit |
 | IQR-09 | Knowledge base with citations (RAG) | NOT_STARTED | - | no figure answered without a chunk id; contradictions surfaced |
 | IQR-10 | Model registry with promotion gates | NOT_STARTED | IQR-07 | promotion requires OOS calibration and a drift check |
@@ -100,6 +100,26 @@ documents come first; the rows below are the implementation order they define.
 | IQR-12 | Alpha decay and strategy retirement | NOT_STARTED | IQR-10 | degradation pauses the strategy and records why |
 | IQR-13 | Execution quality per venue | BLOCKED_EXTERNAL | a venue that returns fills | implementation shortfall reported |
 | IQR-14 | Institutional specialist agents | NOT_STARTED | IQR-09 | registered propose-only, never execute |
+
+
+## P2c - adaptive trading intelligence directive (2026-12-23)
+
+Full status map: `docs/research/ADAPTIVE_INTELLIGENCE_MASTER_PROMPT.md`.
+
+| ID | Task | State | Depends on | Acceptance |
+|---|---|---|---|---|
+| MAI-01 | BT market feed (verified streaming source) | NOT_STARTED | a verified feed | briefs built from system data, not caller candles |
+| MAI-02 | BT terminal workspace in the UI | NOT_STARTED | MAI-01 | brief, evidence and refusals rendered with real states |
+| MAI-03 | Universal RAG store (chunking, hybrid retrieval, citations) | NOT_STARTED | pgvector evaluation | no figure answered without a chunk id |
+| MAI-04 | Specialist quant agents (propose-only) | NOT_STARTED | MAI-03 | scored in the evaluation centre before acting |
+| MAI-05 | Strategy lab: registry, promotion gate, decay monitoring | NOT_STARTED | IQR-07 | promotion requires OOS, net, deflated evidence |
+| MAI-06 | Correlation-aware exposure and fractional Kelly | NOT_STARTED | IQR-07 | Hard Risk prices correlated positions as one |
+| MAI-07 | Broker adapters for MT4/MT5/cTrader | BLOCKED_EXTERNAL | vendor SDK and test account | capability discovery reports UNAVAILABLE honestly |
+| MAI-08 | Measured latency and backpressure telemetry | NOT_STARTED | - | p50/p95 latency recorded per venue, not advertised |
+| MAI-09 | Data leakage and look-ahead test suite | NOT_STARTED | - | a leaking feature fails the suite |
+| MAI-10 | Self-maintenance jobs (health, freshness, drift, regression) | NOT_STARTED | MAI-05 | scheduled reports and draft PRs, never autonomous edits |
+| MAI-11 | Agent evaluation centre with identical datasets and costs | NOT_STARTED | MAI-05 | no agent labelled superior without comparative evidence |
+| MAI-12 | AES-256-GCM vault migration with re-encryption path | NOT_STARTED | Fernet audit | existing credentials readable throughout |
 
 ## Revised order of work
 

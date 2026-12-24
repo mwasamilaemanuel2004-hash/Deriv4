@@ -883,6 +883,66 @@ CAPABILITIES: tuple[Capability, ...] = (
         "with a constant; small samples need the MacKinnon response surface. Short samples "
         "and constant regressors are refused rather than tested. Johansen is not built.",
     ),
+    Capability(
+        "statistics.monte_carlo",
+        "research",
+        "Block-bootstrap Monte Carlo with drawdown, terminal and ruin distributions",
+        Status.IMPLEMENTED,
+        "app.quant.montecarlo",
+        "tests/test_montecarlo_overfitting.py",
+        "a return series of at least 30 observations",
+        "Resampling is blocked, not i.i.d., because i.i.d. shuffling erases the clustering "
+        "that produces drawdowns. Geometric paths are offered beside the bootstrap so the "
+        "assumption is explicit and its mean is checkable.",
+    ),
+    Capability(
+        "statistics.deflated_sharpe",
+        "research",
+        "Probabilistic and deflated Sharpe ratio, expected maximum and PBO",
+        Status.IMPLEMENTED,
+        "app.quant.overfitting",
+        "tests/test_montecarlo_overfitting.py",
+        "a return series, plus the number of trials for deflation; a matrix for PBO",
+        "These correct selection bias under multiple testing and nothing else. A high "
+        "deflated Sharpe is not evidence that the strategy will work; a low one is evidence "
+        "that the search produced the result.",
+    ),
+    Capability(
+        "statistics.regime_hmm",
+        "research",
+        "Gaussian hidden Markov regimes with transition matrix and filtered probabilities",
+        Status.IMPLEMENTED,
+        "app.quant.regimes_hmm",
+        "tests/test_regimes_kalman_evt.py",
+        "univariate or multivariate series, at least 100 observations",
+        "The state count is chosen by the caller and EM finds a local optimum, so seeds can "
+        "disagree. State labels follow the fit, not economics; the means must be inspected "
+        "before a label is attached.",
+    ),
+    Capability(
+        "statistics.kalman_filter",
+        "research",
+        "Kalman-filtered dynamic intercept and slope",
+        Status.IMPLEMENTED,
+        "app.quant.kalman",
+        "tests/test_regimes_kalman_evt.py",
+        "y and x series of at least 60 observations",
+        "Process and observation variances are caller-supplied rather than estimated, "
+        "because estimating them hides assumptions. It estimates a relationship; whether it "
+        "is stable or tradable is a separate question answered by the cointegration test.",
+    ),
+    Capability(
+        "risk.tail_evt",
+        "research",
+        "Generalised Pareto tail with VaR and expected shortfall",
+        Status.IMPLEMENTED,
+        "app.quant.evt",
+        "tests/test_regimes_kalman_evt.py",
+        "a loss series of at least 100 observations with at least 20 exceedances",
+        "The estimate extrapolates beyond the sample, so a wrong threshold or a "
+        "non-stationary tail makes it wrong without warning. A shape estimate at or above 1 "
+        "is refused because the tail mean would not exist.",
+    ),
 )
 
 

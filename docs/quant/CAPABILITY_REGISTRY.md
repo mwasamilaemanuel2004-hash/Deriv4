@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **81**
+Total capabilities: **86**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 37 |
+| `implemented` | 42 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -38,7 +38,7 @@ Total capabilities: **81**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
-| research | 10 |
+| research | 15 |
 | trading | 22 |
 | volatility | 6 |
 
@@ -183,6 +183,11 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `research.strategy_versioning` | Strategy improvement and rollback | `partial` | `app.intelligence.champion` | `tests/test_intelligence.py` | a validated evaluation to promote |
 | `costs.transaction_model` | Fees, half-spread and square-root market impact | `implemented` | `app.quant.costs` | `tests/test_costs.py` | venue fee schedule, quoted spread and a participation estimate |
 | `statistics.cointegration` | Engle-Granger cointegration with ADF, hedge ratio and half-life | `implemented` | `app.quant.cointegration` | `tests/test_cointegration.py` | two positive price series of at least 60 observations |
+| `statistics.monte_carlo` | Block-bootstrap Monte Carlo with drawdown, terminal and ruin distributions | `implemented` | `app.quant.montecarlo` | `tests/test_montecarlo_overfitting.py` | a return series of at least 30 observations |
+| `statistics.deflated_sharpe` | Probabilistic and deflated Sharpe ratio, expected maximum and PBO | `implemented` | `app.quant.overfitting` | `tests/test_montecarlo_overfitting.py` | a return series, plus the number of trials for deflation; a matrix for PBO |
+| `statistics.regime_hmm` | Gaussian hidden Markov regimes with transition matrix and filtered probabilities | `implemented` | `app.quant.regimes_hmm` | `tests/test_regimes_kalman_evt.py` | univariate or multivariate series, at least 100 observations |
+| `statistics.kalman_filter` | Kalman-filtered dynamic intercept and slope | `implemented` | `app.quant.kalman` | `tests/test_regimes_kalman_evt.py` | y and x series of at least 60 observations |
+| `risk.tail_evt` | Generalised Pareto tail with VaR and expected shortfall | `implemented` | `app.quant.evt` | `tests/test_regimes_kalman_evt.py` | a loss series of at least 100 observations with at least 20 exceedances |
 
 ### trading
 
