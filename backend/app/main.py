@@ -19,6 +19,7 @@ from app.api.alerts import router as alerts_router
 from app.api.appearance import router as appearance_router
 from app.api.auth_mfa import router as auth_mfa_router
 from app.api.backtesting import router as backtesting_router
+from app.api.bt import router as bt_router
 from app.api.capabilities import router as capabilities_router
 from app.api.capital import router as capital_router
 from app.api.connections import router as connections_router
@@ -141,6 +142,7 @@ app.include_router(quantum_router)
 app.include_router(research_router)
 app.include_router(validation_router)
 app.include_router(intelligence_router)
+app.include_router(bt_router)
 app.include_router(governance_router)
 app.include_router(quant_router)
 app.include_router(execution_router)

@@ -269,13 +269,16 @@ class SystemHealthSnapshot(Base):
 class BrokerConnection(Base):
     __tablename__ = "broker_connections"
     __table_args__ = (
-        UniqueConstraint("user_id", "provider", "environment", name="uq_broker_connection_owner"),
+        UniqueConstraint("user_id", "provider", "environment", "label", name="uq_broker_connection_owner"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(32), index=True)
     environment: Mapped[str] = mapped_column(String(8), default="demo")
+    #: Distinguishes two accounts at the same venue. Empty is the account without a name,
+    #: so an existing row keeps working after the migration.
+    label: Mapped[str] = mapped_column(String(32), default="")
     status: Mapped[str] = mapped_column(String(16), default="disconnected")
     encrypted_credentials: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)

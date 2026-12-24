@@ -644,6 +644,40 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="bt.chart_brief",
+        version="1.0",
+        purpose=(
+            "Answer a question about the market with numbers the reader can check, or refuse and say why."
+        ),
+        owner_team="trading.intelligence",
+        module="app/intelligence/bt/engine.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_bt_engine.py", "tests/test_api_bt.py"),
+        required_data="an OHLC series with a named provider, a retrieval time and at least 40 bars",
+        input_contract="a candle snapshot: symbol, timeframe, provider, retrieved_at, candles",
+        output_contract=(
+            "a report where every finding carries its evidence, its confidence and what "
+            "would invalidate it; or a refusal code"
+        ),
+        permissions=("intelligence.read",),
+        limitations=(
+            "BT has no market feed of its own yet. Every brief is built from candles the "
+            "caller supplies and stamped with the retrieval time the caller supplies, so "
+            "the brief is only as honest as that input. Stale-for-timeframe data, data "
+            "claiming to be from the future, unnamed and synthetic sources, and short "
+            "series are refused rather than analysed. Nothing here forecasts, ranks "
+            "instruments or places orders. Order book, funding, open interest and news "
+            "are not inputs, and the report says so in its limitations every time.",
+        ),
+        notes=(
+            "Built on app.markets.chart_reading and app.markets.behaviour, so BT and the "
+            "quant layers measure the same market the same way. Confidence never exceeds "
+            "the underlying chart read; conflicts lower it and are listed rather than "
+            "averaged."
+        ),
+    ),
+    Skill(
         skill_id="governance.delegated_autonomy",
         version="1.0",
         purpose=(

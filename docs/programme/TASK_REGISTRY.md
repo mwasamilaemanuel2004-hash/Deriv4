@@ -76,6 +76,36 @@ packaging.
 | PKG-01 | PWA manifest and service worker | NOT_STARTED | - | installs on Android, reconnects after offline | - |
 | PKG-02 | Windows installer | NOT_STARTED | - | a signed installer starts the app against the same backend | - |
 
+
+## P2b - institutional quantitative research (directive of 2026-12-23)
+
+Architecture, gap assessment, mathematics catalogue, RAG design, risk extensions and
+benchmark protocol live in `docs/research/INSTITUTIONAL_QUANT_PROGRAMME.md`. Those
+documents come first; the rows below are the implementation order they define.
+
+| ID | Task | State | Depends on | Acceptance |
+|---|---|---|---|---|
+| IQR-01 | Cost and slippage model | NOT_STARTED | spread data | every later backtest reports net, not gross |
+| IQR-02 | Cointegration test | NOT_STARTED | - | recovers simulated cointegrated pairs, refuses spurious ones |
+| IQR-03 | Hidden Markov regime model | NOT_STARTED | - | OOS likelihood and label instability reported |
+| IQR-04 | Kalman filter | NOT_STARTED | IQR-02 | beats rolling-OLS hedge ratio OOS or is not used |
+| IQR-05 | Monte Carlo engine | NOT_STARTED | - | simulated drawdown distribution matches realised on holdout |
+| IQR-06 | Extreme value theory | NOT_STARTED | IQR-05 | tail-quantile breach counts within stated confidence |
+| IQR-07 | Deflated Sharpe and PBO | NOT_STARTED | IQR-05 | every parameter search reports both |
+| IQR-08 | Fractional Kelly under Hard Risk caps | NOT_STARTED | IQR-07 | survives a 20% edge haircut inside the drawdown limit |
+| IQR-09 | Knowledge base with citations (RAG) | NOT_STARTED | - | no figure answered without a chunk id; contradictions surfaced |
+| IQR-10 | Model registry with promotion gates | NOT_STARTED | IQR-07 | promotion requires OOS calibration and a drift check |
+| IQR-11 | Correlation-aware exposure | NOT_STARTED | - | correlated positions priced as one exposure |
+| IQR-12 | Alpha decay and strategy retirement | NOT_STARTED | IQR-10 | degradation pauses the strategy and records why |
+| IQR-13 | Execution quality per venue | BLOCKED_EXTERNAL | a venue that returns fills | implementation shortfall reported |
+| IQR-14 | Institutional specialist agents | NOT_STARTED | IQR-09 | registered propose-only, never execute |
+
+## Revised order of work
+
+P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on
+caller-supplied candles), then IQR-01 and IQR-02, because every number measured afterwards
+depends on costs being net and on a spread test that is allowed to fail.
+
 ## Order of work
 
 P0 first because the security claims are the ones a user relies on. Then CON-03/CON-04

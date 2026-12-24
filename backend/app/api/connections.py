@@ -32,6 +32,7 @@ class ConnectIn(BaseModel):
     environment: str = Field(default="live", pattern="^(demo|live)$")
     credentials: dict[str, str] = Field(default_factory=dict)
     permission: str = Field(default="READ_ONLY", pattern="^(READ_ONLY|READ_TRADE|FULL_TRADING)$")
+    label: str = Field(default="", max_length=32, description="names the account when a venue has several")
 
 
 @router.get("/catalogue", response_model=list[dict[str, object]])
@@ -55,6 +56,7 @@ def store_connection(payload: ConnectIn, user: AccountWriter, db: DbSession) -> 
             credentials=payload.credentials,
             environment=payload.environment,
             permission=payload.permission,
+            label=payload.label,
         )
     except venues.UnknownVenue as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc
@@ -70,6 +72,7 @@ def verify_connection(
     user: AccountWriter,
     db: DbSession,
     base_url: str | None = Query(default=None, include_in_schema=False),
+    label: str = Query(default="", max_length=32),
 ) -> dict[str, object]:
     """Call the venue now and record the answer.
 
@@ -78,7 +81,12 @@ def verify_connection(
     """
     try:
         view = connections.verify(
-            db, user_id=user.id, venue=venue, environment=environment, base_url=base_url
+            db,
+            user_id=user.id,
+            venue=venue,
+            environment=environment,
+            label=label,
+            base_url=base_url,
         )
     except venues.UnknownVenue as exc:
         raise HTTPException(status_code=404, detail=exc.message) from exc
@@ -88,9 +96,15 @@ def verify_connection(
 
 
 @router.delete("/{venue}/{environment}", response_model=dict[str, object])
-def remove_connection(venue: str, environment: str, user: AccountWriter, db: DbSession) -> dict[str, object]:
+def remove_connection(
+    venue: str,
+    environment: str,
+    user: AccountWriter,
+    db: DbSession,
+    label: str = Query(default="", max_length=32),
+) -> dict[str, object]:
     try:
-        view = connections.disconnect(db, user_id=user.id, venue=venue, environment=environment)
+        view = connections.disconnect(db, user_id=user.id, venue=venue, environment=environment, label=label)
     except connections.ConnectionError as exc:
         raise HTTPException(status_code=404, detail={"code": exc.code, "message": exc.message}) from exc
     return view.as_dict()

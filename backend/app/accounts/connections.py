@@ -69,6 +69,8 @@ class ConnectionView:
     title: str
     division: str
     environment: str
+    label: str
+    connection_id: int
     status: str
     credential_hint: str
     account_id: str | None = None
@@ -97,6 +99,8 @@ class ConnectionView:
             "title": self.title,
             "division": self.division,
             "environment": self.environment,
+            "label": self.label,
+            "connection_id": self.connection_id,
             "status": self.status,
             "credential_hint": self.credential_hint,
             "account_id": self.account_id,
@@ -180,12 +184,22 @@ def _clean(credentials: Mapping[str, str], spec: venues.VenueSpec) -> dict[str, 
     return cleaned
 
 
-def _row(session: Session, user_id: int, venue: str, environment: str) -> BrokerConnection | None:
+def _clean_label(label: str) -> str:
+    cleaned = label.strip()
+    if len(cleaned) > 32:
+        raise ConnectionError("label_too_long", "a label is at most 32 characters")
+    return cleaned
+
+
+def _row(
+    session: Session, user_id: int, venue: str, environment: str, label: str = ""
+) -> BrokerConnection | None:
     return session.scalars(
         select(BrokerConnection).where(
             BrokerConnection.user_id == user_id,
             BrokerConnection.provider == venue,
             BrokerConnection.environment == environment,
+            BrokerConnection.label == label,
         )
     ).first()
 
@@ -228,6 +242,8 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         title=str(metadata.get("title") or (spec.title if spec else row.provider)),
         division=str(metadata.get("division") or (spec.division.value if spec else "")),
         environment=row.environment,
+        label=row.label,
+        connection_id=row.id,
         status=_derive(row, now),
         credential_hint=str(metadata.get("credential_hint") or ""),
         account_id=_optional_str(metadata.get("account_id")),
@@ -256,6 +272,7 @@ def connect(
     credentials: Mapping[str, str],
     environment: str = "live",
     permission: str = "READ_ONLY",
+    label: str = "",
     actor: str = "accounts.connections",
     now: datetime | None = None,
 ) -> ConnectionView:
@@ -280,10 +297,11 @@ def connect(
     if environment not in spec.environments:
         raise ConnectionError("environment_not_supported", f"{venue} has no {environment} environment")
     cleaned = _clean(credentials, spec)
+    name = _clean_label(label)
 
-    row = _row(session, user_id, venue, environment)
+    row = _row(session, user_id, venue, environment, name)
     if row is None:
-        row = BrokerConnection(user_id=user_id, provider=venue, environment=environment)
+        row = BrokerConnection(user_id=user_id, provider=venue, environment=environment, label=name)
         session.add(row)
     row.encrypted_credentials = encrypt_token(json.dumps(cleaned, sort_keys=True))
     row.status = STATUS_CONFIGURED
@@ -303,7 +321,7 @@ def connect(
         actor_user_id=user_id,
         resource_type="broker_connection",
         resource_id=row.id,
-        detail={"venue": venue, "environment": environment, "actor": actor},
+        detail={"venue": venue, "environment": environment, "label": name, "actor": actor},
         db=session,
     )
     return _view(row, moment)
@@ -315,6 +333,7 @@ def verify(
     user_id: int,
     venue: str,
     environment: str = "live",
+    label: str = "",
     base_url: str | None = None,
     actor: str = "accounts.connections",
     now: datetime | None = None,
@@ -327,7 +346,7 @@ def verify(
     """
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
-    row = _row(session, user_id, venue, environment)
+    row = _row(session, user_id, venue, environment, _clean_label(label))
     if row is None or not row.encrypted_credentials:
         raise ConnectionError("connection_missing", f"no {venue} credentials are stored")
 
@@ -429,12 +448,13 @@ def disconnect(
     user_id: int,
     venue: str,
     environment: str = "live",
+    label: str = "",
     actor: str = "accounts.connections",
     now: datetime | None = None,
 ) -> ConnectionView:
     """Forget a credential. The ciphertext is removed, not just hidden."""
     moment = now or datetime.now(UTC)
-    row = _row(session, user_id, venue, environment)
+    row = _row(session, user_id, venue, environment, _clean_label(label))
     if row is None:
         raise ConnectionError("connection_missing", f"no {venue} connection exists")
     row.encrypted_credentials = None
@@ -459,7 +479,7 @@ def disconnect(
         actor_user_id=user_id,
         resource_type="broker_connection",
         resource_id=row.id,
-        detail={"venue": venue, "environment": environment, "actor": actor},
+        detail={"venue": venue, "environment": environment, "label": row.label, "actor": actor},
         db=session,
     )
     session.refresh(row)

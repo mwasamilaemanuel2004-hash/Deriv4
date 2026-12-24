@@ -59,7 +59,7 @@ EXPERIMENTAL.
 
 | Area | What exists | What is missing |
 |---|---|---|
-| Connections | catalogue, credential vault, verify, balances, permissions | several accounts per provider (needs a migration), per-agent account binding, order placement beyond Deriv/Binance |
+| Connections | catalogue, credential vault, verify, balances, permissions, several accounts per provider via `label` (migration 0022) | per-agent account binding, order placement beyond Deriv/Binance |
 | Autonomy | `orchestration/delegation.py` and a preview endpoint | persistence of grants, an interface, revocation list in the database, audit rows per decision |
 | Connector reliability | retry, circuit breaker, latency percentiles in `integrations/reliability.py`, wired into venue transport | per-venue latency surfaced in the operations UI, failover between venues |
 | Research | evidence surface, edge evidence, knowledge base | scheduled research jobs |
@@ -82,8 +82,10 @@ can be connected, and none is presented as if it could.
 
 ## NOT IMPLEMENTED
 
-- BT (Bloomberg Terminal Intelligence) as a specialist agent. There is no BT code. The
-  terminal UI, its research pipeline and its agent contract do not exist yet.
+- BT's terminal interface. The BT *backend* now exists (`app/intelligence/bt/`: evidence
+  contracts, a brief engine that refuses stale, synthetic or short data, and
+  `/api/bt/status` plus `/api/bt/brief`), but there is no BT workspace in the frontend and
+  no market feed wired into it yet: a brief is built from candles the caller supplies.
 - A pretrained time-series model in production. No TFT/TCN/LSTM is trained, registered or
   evaluated on this repository's data.
 - Options analytics beyond the existing greeks calculator: no live chain, no volatility
