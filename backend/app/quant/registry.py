@@ -1053,6 +1053,30 @@ CAPABILITIES: tuple[Capability, ...] = (
         "the smaller of the risk budget and what capital can pay for. A TRADE verdict is a "
         "permission to ask Hard Risk, not an order; Mother Brain does not consult it yet.",
     ),
+    Capability(
+        "capital.dynamic_risk",
+        "capital",
+        "Risk budget scaled by regime, volatility, drawdown and data age, floored at 0.25x",
+        Status.IMPLEMENTED,
+        "app.capital.dynamic_risk",
+        "tests/test_execution_authorization.py",
+        "a capital position and a validated MarketCondition",
+        "Adjusts during good and bad conditions, but only downward from the class base: the "
+        "multiplier moves between 0.25x and 1.0x and a stale feed halts instead of shrinking. "
+        "Raising risk above the base is a Hard Risk limit change, not a market condition.",
+    ),
+    Capability(
+        "execution.authorization_gate",
+        "execution",
+        "Eligibility, dynamic risk and the kernel screen before any order row exists",
+        Status.IMPLEMENTED,
+        "app.execution.authorization",
+        "tests/test_execution_authorization.py",
+        "an OrderIntent plus a RiskContext, or an explicit request",
+        "Wired into ExecutionGateway as an optional authorizer: a refusal raises "
+        "authorization_denied before the order is written, and a test proves the venue "
+        "receives nothing and the ledger stays empty. Hard Risk still runs afterwards.",
+    ),
 )
 
 

@@ -143,7 +143,7 @@ Design note with measurements: `docs/execution/NATIVE_KERNEL.md`.
 | ID | Task | State | Depends on | Acceptance | Evidence |
 |---|---|---|---|---|---|
 | EXE-01 | C++ book-walk and pre-trade kernel with parity tests | DONE | - | native and reference agree on 200 random books; 48x on zero-copy batch | `backend/native/mw_kernel.cpp`, `tests/test_execution_native_kernel.py` |
-| EXE-02 | Wire the kernel into the order path before `gateway.submit` | NOT_STARTED | EXE-01 | a screen failure cannot reach the gateway; live stays disabled | - |
+| EXE-02 | Wire the kernel into the order path before `gateway.submit` | DONE | EXE-01 | a screen failure cannot reach the gateway; live stays disabled | `app/execution/authorization.py`, gateway gate test |
 | EXE-03 | Slippage estimates from `walk_batch_numpy` in the backtest cost model | NOT_STARTED | EXE-01, RSH-02 | cost model prices book depth, not an assumed spread | - |
 | EXE-04 | End-to-end latency measurement against a live venue | BLOCKED_EXTERNAL | MAI-01b, EXE-02 | p50/p95 measured, not advertised | - |
 
@@ -156,9 +156,18 @@ Design note: `docs/capital/CAPITAL_INTELLIGENCE.md`.
 |---|---|---|---|---|---|
 | CIS-01 | Nine capital classes, non-overlapping, with A/B levels | DONE | - | every named boundary lands in exactly one class | `app/capital/classes.py`, 25 tests |
 | CIS-02 | Micro-capital eligibility: floor, risk budget, cost multiple | DONE | CIS-01, micro planner | WAIT when edge < multiple of cost; NOT_FEASIBLE below lot | `app/capital/eligibility.py` |
-| CIS-03 | Mother Brain consults eligibility before authorising a trade | NOT_STARTED | CIS-02, MB contract | a NOT_FEASIBLE verdict cannot reach the gateway | - |
+| CIS-03 | Authorisation gate enforces eligibility before the gateway | DONE | CIS-02, EXE-02 | a NOT_FEASIBLE verdict cannot reach the gateway | `app/execution/authorization.py` |
 | CIS-04 | Persist class transitions with reasons and equity evidence | NOT_STARTED | CIS-01, audit log | a transition can be replayed from the record | - |
 | CIS-05 | Promotion measured net of fees, funding and slippage | NOT_STARTED | CIS-04, RSH-02 | promotion refuses gross-only evidence | - |
+
+## P2g - dynamic risk and the gate (2026-12-24)
+
+Design note: `docs/capital/DYNAMIC_RISK.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| CIS-03b | Feed a live MarketCondition from regime and volatility calculators | NOT_STARTED | CIS-03, IQR-03 | the multiplier is computed from measured state, not a default | - |
+| CIS-03c | Record the multiplier and reasons on the order audit event | NOT_STARTED | CIS-03, CIS-04 | any sized order can be explained from its record | - |
 
 ## Revised order of work
 

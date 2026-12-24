@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **95**
+Total capabilities: **97**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 51 |
+| `implemented` | 53 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -30,10 +30,10 @@ Total capabilities: **95**
 
 | Group | Count |
 | --- | --- |
-| capital | 2 |
+| capital | 3 |
 | data | 5 |
 | education | 3 |
-| execution | 2 |
+| execution | 3 |
 | machine_learning | 5 |
 | macro | 3 |
 | mathematics | 12 |
@@ -94,6 +94,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | --- | --- | --- | --- | --- | --- |
 | `capital.classification` | Nine non-overlapping capital classes with risk, concurrency and edge thresholds | `implemented` | `app.capital.classes` | `tests/test_capital_intelligence.py` | an equity figure in Decimal |
 | `capital.micro_eligibility` | TRADE / WAIT / NOT_FEASIBLE / BLOCKED with reasons for one proposed trade | `implemented` | `app.capital.eligibility` | `tests/test_capital_intelligence.py` | equity, price, stop, expected edge, venue rules |
+| `capital.dynamic_risk` | Risk budget scaled by regime, volatility, drawdown and data age, floored at 0.25x | `implemented` | `app.capital.dynamic_risk` | `tests/test_execution_authorization.py` | a capital position and a validated MarketCondition |
 
 ### data
 
@@ -119,6 +120,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | --- | --- | --- | --- | --- | --- |
 | `execution.live_orders` | Live order submission | `unavailable` | `none` | `none` | broker execution API and authorization |
 | `execution.native_kernel` | C++ book-walk and pre-trade kernel with a Python reference and parity tests | `implemented` | `app.execution.native_kernel` | `tests/test_execution_native_kernel.py` | a sorted book, or packed int64 arrays |
+| `execution.authorization_gate` | Eligibility, dynamic risk and the kernel screen before any order row exists | `implemented` | `app.execution.authorization` | `tests/test_execution_authorization.py` | an OrderIntent plus a RiskContext, or an explicit request |
 
 ### machine_learning
 

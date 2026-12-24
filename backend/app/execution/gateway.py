@@ -148,6 +148,7 @@ class ExecutionGateway:
         risk: RiskGuardian | None = None,
         builder: OrderBuilder | None = None,
         duplicate_window: timedelta = timedelta(seconds=60),
+        authorizer: object | None = None,
     ) -> None:
         self.router = ExecutionRouter(adapters)
         self.risk = risk or RiskGuardian()
@@ -156,6 +157,9 @@ class ExecutionGateway:
         self.quotes = quote_gate.QuoteLedger()
         self.builder = builder or OrderBuilder()
         self.duplicate_window = duplicate_window
+        # Optional standing authorization. When present, a refusal is raised before an order
+        # row exists, so a failed screen has nothing to reach a venue with.
+        self.authorizer = authorizer
 
     # -- submission ---------------------------------------------------------
 
@@ -177,6 +181,11 @@ class ExecutionGateway:
             if existing.user_id != user_id:
                 raise GatewayError("idempotency_conflict", "that key belongs to another user")
             return self._replay(session, existing)
+
+        if self.authorizer is not None:
+            decision = self.authorizer.from_intent(intent, risk_context)  # type: ignore[attr-defined]
+            if not decision.allowed:
+                raise GatewayError("authorization_denied", ",".join(decision.codes))
 
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
         session.add(order)

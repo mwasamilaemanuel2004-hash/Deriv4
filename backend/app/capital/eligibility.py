@@ -97,14 +97,24 @@ def _align_down(value: Decimal, step: Decimal) -> Decimal:
     return (value / step).to_integral_value(rounding=ROUND_DOWN) * step
 
 
-def assess(proposal: Proposal) -> Assessment:
-    """Compose the venue floor, the risk budget and the cost threshold into one verdict."""
+def assess(proposal: Proposal, *, risk_budget_override: Decimal | None = None) -> Assessment:
+    """Compose the venue floor, the risk budget and the cost threshold into one verdict.
+
+    ``risk_budget_override`` lets dynamic risk lower today's budget. It can never raise it
+    above the class budget: a larger budget is a Hard Risk change, not a market condition.
+    """
     try:
         position = classify(proposal.equity)
     except CapitalError as error:
         raise ProposalError(str(error)) from error
 
     risk_budget = position.risk_budget
+    if risk_budget_override is not None:
+        if not Decimal("0") < risk_budget_override <= position.risk_budget:
+            raise ProposalError(
+                "a risk budget override must be positive and no greater than the class budget"
+            )
+        risk_budget = risk_budget_override
     cost_bps = proposal.rules.round_trip_cost_bps
     edge_to_cost = None if cost_bps <= 0 else proposal.expected_edge_bps / cost_bps
 
