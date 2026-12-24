@@ -82,3 +82,22 @@ work above and should not be claimed.
 `tests/test_reliability_losses.py`: 20 tests, 13 subtests. Includes the "no fake cause" case,
 the forbidden-action sweep, the lower-level-cannot-raise-risk case, and an incident written to
 and read back from the existing registry.
+
+## 7. One command that checks everything added
+
+`backend/scripts/verify_session_capabilities.py` runs 16 module imports, 8 registry entries
+with their test files, and a real decision path through each engine (kernel book walk,
+classification, dynamic risk, eligibility TRADE and WAIT, the authorisation gate, loss
+diagnosis, and a refused risk increase).
+
+Latest run: **0 failures**, kernel backend `native`.
+
+```
+PASS  import app.capital.dynamic_risk
+PASS  registry execution.authorization_gate with its test file
+PASS  kernel walks the book
+PASS  eligibility says WAIT when the edge does not clear costs
+PASS  a normal loss is not a failure
+PASS  a lower level cannot raise risk
+modules: 16, capabilities: 8, failures: 0
+```
