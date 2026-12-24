@@ -644,6 +644,32 @@ SKILLS: tuple[Skill, ...] = (
         ),
     ),
     Skill(
+        skill_id="research.hypothesis_gate",
+        version="1.0",
+        purpose="Register a falsifiable trading idea, then let the evidence decide what it is worth.",
+        owner_team="trading.research",
+        module="app/research/hypotheses.py",
+        declared_state=OperationalState.TESTED,
+        markets=ALL_MARKETS,
+        tests=("tests/test_research_hypotheses.py",),
+        required_data="out-of-sample, cost-inclusive results with a deflated Sharpe and PBO",
+        input_contract="a hypothesis with prediction and falsification, then Evidence records",
+        output_contract="a Decision: supported, rejected or inconclusive, with reasons",
+        permissions=("research.read", "research.write"),
+        limitations=(
+            "The gate judges the evidence it is given; it does not run the experiment or "
+            "compute the Sharpe, PBO or deflated figures. SUPPORTED permits an experiment in "
+            "the strategy lab, not capital: promotion still needs the acceptance ladder and "
+            "Hard Risk. A single dataset can never support a hypothesis, by rule.",
+        ),
+        notes=(
+            "Pre-registration is enforced: the dataset hash, prediction and falsification "
+            "condition exist before evidence can be recorded, so a hypothesis cannot be "
+            "written to fit a result. A net Sharpe above the gross one is treated as a "
+            "calculation error and rejected."
+        ),
+    ),
+    Skill(
         skill_id="quant.research_models",
         version="1.0",
         purpose=(

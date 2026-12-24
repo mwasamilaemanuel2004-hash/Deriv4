@@ -123,6 +123,18 @@ Full status map: `docs/research/ADAPTIVE_INTELLIGENCE_MASTER_PROMPT.md`.
 | MAI-11 | Agent evaluation centre with identical datasets and costs | NOT_STARTED | MAI-05 | no agent labelled superior without comparative evidence |
 | MAI-12 | AES-256-GCM vault migration with re-encryption path | NOT_STARTED | Fernet audit | existing credentials readable throughout |
 
+
+## P2d - institutional research loop (2026-12-23)
+
+Index: `docs/research/INSTITUTIONAL_RESEARCH_ARCHITECTURE.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| RSH-01 | Hypothesis gate: pre-registration, evidence rules, decision | DONE | - | one dataset can never support; negative net edge rejected | `app/research/hypotheses.py`, `tests/test_research_hypotheses.py` |
+| RSH-02 | Experiment runner producing `Evidence` from a backtest run | NOT_STARTED | RSH-01, MAI-01b | net Sharpe, PBO and deflated probability filled from a real run | - |
+| RSH-03 | Strategy lab registry fed only by supported hypotheses | NOT_STARTED | RSH-02, IQR-07 | no strategy enters the lab without a SUPPORTED decision | - |
+| RSH-04 | Alpha decay monitor against a stored baseline | NOT_STARTED | RSH-03 | degradation pauses the strategy and records why | - |
+
 ## Revised order of work
 
 P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on

@@ -1001,6 +1001,19 @@ CAPABILITIES: tuple[Capability, ...] = (
         "status code as evidence. coverage_gaps() names the fields no verified provider "
         "supplies: order book, trades, funding, open interest.",
     ),
+    Capability(
+        "research.hypothesis_gate",
+        "research",
+        "Pre-registered hypotheses with an evidence gate that can refuse",
+        Status.IMPLEMENTED,
+        "app.research.hypotheses",
+        "tests/test_research_hypotheses.py",
+        "out-of-sample, cost-inclusive, deflated evidence from at least two datasets",
+        "A hypothesis must be registered with a prediction, a falsification condition and "
+        "the dataset hash before evidence is recorded. One dataset can never support it; a "
+        "negative net edge, PBO above 0.5 or an undeflated result is REJECTED. SUPPORTED "
+        "permits an experiment in the strategy lab, not capital.",
+    ),
 )
 
 
