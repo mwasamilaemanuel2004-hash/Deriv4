@@ -1028,6 +1028,31 @@ CAPABILITIES: tuple[Capability, ...] = (
         "and slower on one-call-per-book (0.3x), which is why the batch API exists. Not yet "
         "wired into the gateway (EXE-02).",
     ),
+    Capability(
+        "capital.classification",
+        "capital",
+        "Nine non-overlapping capital classes with risk, concurrency and edge thresholds",
+        Status.IMPLEMENTED,
+        "app.capital.classes",
+        "tests/test_capital_intelligence.py",
+        "an equity figure in Decimal",
+        "Replaces four overlapping legacy bands in which 10, 50 and 100 each matched two "
+        "bands. Risk per trade never exceeds 1% and is 0.5% in Class A, so a larger account "
+        "buys diversification rather than more risk. Every named boundary is tested, and a "
+        "sweep asserts no amount matches two classes.",
+    ),
+    Capability(
+        "capital.micro_eligibility",
+        "capital",
+        "TRADE / WAIT / NOT_FEASIBLE / BLOCKED with reasons for one proposed trade",
+        Status.IMPLEMENTED,
+        "app.capital.eligibility",
+        "tests/test_capital_intelligence.py",
+        "equity, price, stop, expected edge, venue rules",
+        "Composes the venue floor with the class risk budget and a cost multiple. Sized by "
+        "the smaller of the risk budget and what capital can pay for. A TRADE verdict is a "
+        "permission to ask Hard Risk, not an order; Mother Brain does not consult it yet.",
+    ),
 )
 
 

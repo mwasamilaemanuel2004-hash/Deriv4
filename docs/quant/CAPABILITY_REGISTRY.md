@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **93**
+Total capabilities: **95**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 49 |
+| `implemented` | 51 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -30,6 +30,7 @@ Total capabilities: **93**
 
 | Group | Count |
 | --- | --- |
+| capital | 2 |
 | data | 5 |
 | education | 3 |
 | execution | 2 |
@@ -86,6 +87,13 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | Professional trading | Strategy improvement and rollback | `partial` | `research.strategy_versioning` |
 
 ## Entries
+
+### capital
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `capital.classification` | Nine non-overlapping capital classes with risk, concurrency and edge thresholds | `implemented` | `app.capital.classes` | `tests/test_capital_intelligence.py` | an equity figure in Decimal |
+| `capital.micro_eligibility` | TRADE / WAIT / NOT_FEASIBLE / BLOCKED with reasons for one proposed trade | `implemented` | `app.capital.eligibility` | `tests/test_capital_intelligence.py` | equity, price, stop, expected edge, venue rules |
 
 ### data
 

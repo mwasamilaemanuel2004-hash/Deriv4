@@ -147,6 +147,19 @@ Design note with measurements: `docs/execution/NATIVE_KERNEL.md`.
 | EXE-03 | Slippage estimates from `walk_batch_numpy` in the backtest cost model | NOT_STARTED | EXE-01, RSH-02 | cost model prices book depth, not an assumed spread | - |
 | EXE-04 | End-to-end latency measurement against a live venue | BLOCKED_EXTERNAL | MAI-01b, EXE-02 | p50/p95 measured, not advertised | - |
 
+
+## P2f - capital intelligence (2026-12-24)
+
+Design note: `docs/capital/CAPITAL_INTELLIGENCE.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| CIS-01 | Nine capital classes, non-overlapping, with A/B levels | DONE | - | every named boundary lands in exactly one class | `app/capital/classes.py`, 25 tests |
+| CIS-02 | Micro-capital eligibility: floor, risk budget, cost multiple | DONE | CIS-01, micro planner | WAIT when edge < multiple of cost; NOT_FEASIBLE below lot | `app/capital/eligibility.py` |
+| CIS-03 | Mother Brain consults eligibility before authorising a trade | NOT_STARTED | CIS-02, MB contract | a NOT_FEASIBLE verdict cannot reach the gateway | - |
+| CIS-04 | Persist class transitions with reasons and equity evidence | NOT_STARTED | CIS-01, audit log | a transition can be replayed from the record | - |
+| CIS-05 | Promotion measured net of fees, funding and slippage | NOT_STARTED | CIS-04, RSH-02 | promotion refuses gross-only evidence | - |
+
 ## Revised order of work
 
 P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on
