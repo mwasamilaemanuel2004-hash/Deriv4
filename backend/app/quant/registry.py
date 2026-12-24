@@ -1077,6 +1077,31 @@ CAPABILITIES: tuple[Capability, ...] = (
         "authorization_denied before the order is written, and a test proves the venue "
         "receives nothing and the ledger stays empty. Hard Risk still runs afterwards.",
     ),
+    Capability(
+        "reliability.loss_diagnosis",
+        "reliability",
+        "Classify a closed trade: normal loss, regime mismatch, degradation, execution, "
+        "data, reasoning, risk breach, infrastructure, or undetermined",
+        Status.IMPLEMENTED,
+        "app.reliability.losses",
+        "tests/test_reliability_losses.py",
+        "a LossEvidence record with validated ranges",
+        "Fixed precedence; UNDETERMINED carries zero confidence rather than a plausible "
+        "cause. The response allowlist can never include raising risk, leverage or frequency, "
+        "and a sweep asserts the forbidden set is never chosen.",
+    ),
+    Capability(
+        "reliability.instruction_discipline",
+        "reliability",
+        "Seven-level instruction hierarchy where a lower level cannot widen a restriction",
+        Status.IMPLEMENTED,
+        "app.reliability.discipline",
+        "tests/test_reliability_losses.py",
+        "an instruction set including the security and legal rule",
+        "raise_risk, enable_live_trading and override_kill_switch are owner-only at any "
+        "level. Refusals report every violated condition and explain why, and an empty or "
+        "unsecured instruction set is a configuration error, not a pass.",
+    ),
 )
 
 

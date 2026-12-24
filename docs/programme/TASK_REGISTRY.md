@@ -169,6 +169,20 @@ Design note: `docs/capital/DYNAMIC_RISK.md`.
 | CIS-03b | Feed a live MarketCondition from regime and volatility calculators | NOT_STARTED | CIS-03, IQR-03 | the multiplier is computed from measured state, not a default | - |
 | CIS-03c | Record the multiplier and reasons on the order audit event | NOT_STARTED | CIS-03, CIS-04 | any sized order can be explained from its record | - |
 
+## P2h - AFIBD reliability (2026-12-24)
+
+Design note and honest coverage table: `docs/reliability/AFIBD.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| AFI-01 | Loss diagnostics with fixed precedence and no invented causes | DONE | - | an out-of-envelope loss with no fault is UNDETERMINED | `app/reliability/losses.py` |
+| AFI-02 | Instruction hierarchy and compliance checks | DONE | - | a lower level cannot raise risk or enable live | `app/reliability/discipline.py` |
+| AFI-03 | Record diagnoses in the existing incident registry | DONE | governance.incidents | one incident table, evidence in the detail | `test_reliability_losses.py` |
+| AFI-04 | Emit failure diagnostic events from agent inactivity and scheduler misses | NOT_STARTED | observability | a silent agent produces an incident | - |
+| AFI-05 | Notification transport with severity, dedupe and escalation | NOT_STARTED | AFI-03 | no duplicate spam for one incident | - |
+| AFI-06 | Persistent agent and strategy performance history | NOT_STARTED | strategy registry | a repeated failure restricts the agent | - |
+| AFI-07 | Connector verification run (read-only/demo) with status report | NOT_STARTED | MAI-01b | auth success is not reported as TRADE_READY | - |
+
 ## Revised order of work
 
 P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on

@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **97**
+Total capabilities: **99**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 53 |
+| `implemented` | 55 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -40,6 +40,7 @@ Total capabilities: **97**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
+| reliability | 2 |
 | research | 16 |
 | trading | 22 |
 | volatility | 6 |
@@ -190,6 +191,13 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `quantum.qaoa_qubo` | QAOA, QUBO and Ising formulation | `implemented` | `app.quantum.optimization` | `tests/test_quantum_optimization.py` | none |
 | `quantum.monte_carlo` | Quantum and quantum-inspired Monte Carlo | `partial` | `app.quantum.optimization: simulated_annealing_minimise` | `tests/test_quantum_optimization.py` | none |
 | `quantum.schrodinger_research` | Schroedinger-equation price-dynamics research | `not_implemented` | `none` | `none` | none |
+
+### reliability
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `reliability.loss_diagnosis` | Classify a closed trade: normal loss, regime mismatch, degradation, execution, data, reasoning, risk breach, infrastructure, or undetermined | `implemented` | `app.reliability.losses` | `tests/test_reliability_losses.py` | a LossEvidence record with validated ranges |
+| `reliability.instruction_discipline` | Seven-level instruction hierarchy where a lower level cannot widen a restriction | `implemented` | `app.reliability.discipline` | `tests/test_reliability_losses.py` | an instruction set including the security and legal rule |
 
 ### research
 
