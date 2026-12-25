@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **102**
+Total capabilities: **104**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 58 |
+| `implemented` | 60 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -36,6 +36,7 @@ Total capabilities: **102**
 | execution | 3 |
 | machine_learning | 5 |
 | macro | 3 |
+| marketdata | 2 |
 | mathematics | 12 |
 | options | 6 |
 | portfolio | 10 |
@@ -140,6 +141,13 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `macro.indicators` | Macroeconomic indicators, rates and the economic calendar | `unavailable` | `none` | `none` | macroeconomic releases and revisions |
 | `macro.cross_asset` | Cross-asset correlation and risk-on/risk-off | `data_required` | `app.quant.portfolio: portfolio_volatility` | `tests/test_quant_portfolio.py` | synchronised multi-asset history |
 | `actuarial.life_mortality` | Actuarial present value and mortality models | `not_implemented` | `none` | `none` | mortality tables and discount curves |
+
+### marketdata
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `marketdata.stream_contract` | Five venue adapters, a supervisor with honest status and a quality-checked pipeline | `implemented` | `app.marketdata.streams.base` | `tests/test_marketdata_streams.py` | a transport and a symbol list |
+| `marketdata.live_stream_verification` | Read-only live verification that parses a real message before claiming a feed | `implemented` | `app.marketdata.streams.providers` | `tests/test_marketdata_streams.py` | network access to the venue from the deployment host |
 
 ### mathematics
 

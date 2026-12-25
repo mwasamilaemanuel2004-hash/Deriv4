@@ -183,6 +183,17 @@ Design note and honest coverage table: `docs/reliability/AFIBD.md`.
 | AFI-06 | Agent and strategy scorecards | DONE (computation) | strategy registry | a repeated failure restricts the agent | `governance_ops`; storage not wired |
 | AFI-07 | Connector readiness contract | DONE; live run NOT_STARTED | MAI-01b | auth success is not reported as TRADE_READY | `readiness.ConnectorChecks` |
 
+## P2i - streaming (2026-12-24)
+
+Design note and live results: `docs/marketdata/STREAMING.md`.
+
+| ID | Task | State | Depends on | Acceptance | Evidence |
+|---|---|---|---|---|---|
+| MAI-01b | Provider-agnostic streaming with honest status | DONE | MAI-01 | a stopped stream cannot yield a stored tick | `app/marketdata/streams` |
+| MAI-01c | Live read-only verification of public streams | DONE (3/5) | MAI-01b | only a parsed message counts as verified | `scripts/verify_streams.py --live` |
+| MAI-01d | Authenticated account/order streams | NOT_STARTED | credentials | account state comes from the venue | - |
+| MAI-01e | Persistent tick sink and bar aggregation | NOT_STARTED | storage budget | ticks land in the existing store | - |
+
 ## Revised order of work
 
 P0 first. Then CON-03 and CON-04, then a real BT feed (so briefs stop depending on

@@ -56,11 +56,16 @@ MODULES = MODULES + (
     "app.reliability.watchdog",
     "app.reliability.governance_ops",
     "app.reliability.readiness",
+    "app.marketdata.streams.base",
+    "app.marketdata.streams.providers",
+    "app.marketdata.streams.pipeline",
 )
 CAPABILITIES = CAPABILITIES + (
     "reliability.component_watchdog",
     "reliability.connector_readiness",
     "reliability.safe_response",
+    "marketdata.stream_contract",
+    "marketdata.live_stream_verification",
 )
 
 failures: list[str] = []

@@ -1138,6 +1138,30 @@ CAPABILITIES: tuple[Capability, ...] = (
         "switch) can never appear in a plan. execute() raises rather than silently skipping a "
         "needed action, so a partial recovery is never reported as success.",
     ),
+    Capability(
+        "marketdata.stream_contract",
+        "marketdata",
+        "Five venue adapters, a supervisor with honest status and a quality-checked pipeline",
+        Status.IMPLEMENTED,
+        "app.marketdata.streams.base",
+        "tests/test_marketdata_streams.py",
+        "a transport and a symbol list",
+        "Status is observed, never configured: DISCONNECTED before open, DEGRADED after a bad "
+        "message, UNAVAILABLE when retries are spent. Six providers without a public stream are "
+        "declared UNAVAILABLE with their blocker instead of being omitted.",
+    ),
+    Capability(
+        "marketdata.live_stream_verification",
+        "marketdata",
+        "Read-only live verification that parses a real message before claiming a feed",
+        Status.IMPLEMENTED,
+        "app.marketdata.streams.providers",
+        "tests/test_marketdata_streams.py",
+        "network access to the venue from the deployment host",
+        "2026-12-24: OKX, Bybit and Coinbase verified live; Binance returned HTTP 451 and Deriv "
+        "HTTP 530 from this host, so both remain unverified here and are not reported as "
+        "connected. TCP reachability alone is never counted as verification.",
+    ),
 )
 
 
