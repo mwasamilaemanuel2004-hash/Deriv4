@@ -47,15 +47,26 @@ needed them.
 
 | Provider | Result | Evidence |
 |---|---|---|
-| OKX | **verified** | parsed a real `BTC-USDT` trade |
-| Bybit | **verified** | parsed a real `BTCUSDT` trade |
-| Coinbase | **verified** | parsed a real `BTC-USD` match |
-| Binance | failed | `HTTP 451` — the venue refused this host by region |
-| Deriv | failed | `HTTP 530` from the provider edge at check time |
+| OKX | **verified** | parsed a real `SOL-USDT` trade (multi-symbol subscription) |
+| Bybit | **verified** | parsed a real `BTCUSDT` trade (multi-symbol subscription) |
+| Coinbase | **verified** | parsed a real `BTC-USD` match (multi-symbol subscription) |
+| Binance | **verified** | parsed a real `BTCUSDT` trade via `data-stream.binance.vision` |
+| Deriv | failed | `HTTP 530` from three hosts: `ws.derivws.com`, `ws.binaryws.com`, `frontend.binaryws.com` |
 
-Binance and Deriv are implemented and dialect-tested but **not verified live** from this
-host. That is a deployment-network fact, not a code claim: run the same script from a
-permitted region and the report changes. Nothing in the codebase reports them as connected.
+**4 of 5 verified.** Binance was retried through the public market-data mirror after the
+primary stream answered `HTTP 451`; the mirror served data, so the adapter is verified even
+though the trading host is region-blocked from here. Deriv answered `HTTP 530` on every host
+tried, which is an egress/provider fact for this deployment, not a parser claim: the dialect is
+tested, and the code reports Deriv as disconnected.
+
+### All coins, not one pair
+
+`normalise(provider, symbol)` maps `BTC/USDT`, `btcusdt` and `BTC-USDT` to each venue's own
+spelling and refuses anything it cannot map, because a subscription to an unknown market yields
+silence that looks exactly like a quiet market. `discover(provider, getter)` reads the venue's
+own instrument directory (Binance `exchangeInfo`, OKX `instruments`, Bybit
+`instruments-info`, Coinbase `products`), filtering to tradable USDT/USD spot pairs. A failed
+directory call raises rather than returning an empty market.
 
 ## 5. Not done
 

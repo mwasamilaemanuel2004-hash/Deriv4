@@ -993,6 +993,35 @@ VENUES: dict[str, VenueSpec] = {
             "UNAVAILABLE rather than simulated."
         ),
     ),
+    "ibkr": VenueSpec(
+        venue="ibkr",
+        title="Interactive Brokers",
+        division=MarketDivision.STOCKS,
+        base_url="",
+        implemented=False,
+        category="broker",
+        required_method="TWS or IB Gateway plus the ib_insync client and an API-enabled account",
+        documentation="https://interactivebrokers.github.io/tws-api/",
+        blocker=(
+            "IBKR requires a running TWS or IB Gateway session and an account with API "
+            "permission. No gateway exists in this deployment, so the connection is "
+            "UNAVAILABLE and no balance is invented."
+        ),
+    ),
+    "dse": VenueSpec(
+        venue="dse",
+        title="Dar es Salaam Stock Exchange",
+        division=MarketDivision.STOCKS,
+        base_url="",
+        implemented=False,
+        category="exchange",
+        required_method="licensed market data and a broker-integrated trading interface",
+        documentation="https://www.dse.co.tz/",
+        blocker=(
+            "DSE data is licensed and there is no public streaming or account API. Access "
+            "would come through a licensed broker; until then this venue is UNAVAILABLE."
+        ),
+    ),
     "ctrader": VenueSpec(
         venue="ctrader",
         title="cTrader",

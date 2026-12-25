@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Protocol
 
 from app.marketdata.streams.base import (
     AuthStatus,
@@ -42,6 +43,82 @@ def _ms(value: object) -> datetime:
         return datetime.fromtimestamp(int(str(value)) / 1000, tz=UTC)
     except (TypeError, ValueError) as error:
         raise StreamError(f"bad timestamp {value!r}") from error
+
+
+class JsonGetter(Protocol):
+    """Read-only HTTP GET. Discovery uses it so no adapter owns a socket."""
+
+    def get(self, url: str) -> tuple[int, str]: ...
+
+
+_QUOTES = ("USDT", "USDC", "USD", "EUR", "GBP", "JPY", "BTC", "ETH")
+
+
+def normalise(provider: str, symbol: str) -> str:
+    """Turn BTC/USDT, btcusdt or BTC-USDT into the venue's own spelling.
+
+    A symbol this function cannot map is refused, because a subscription to an unknown
+    market silently yields nothing and looks exactly like a quiet market.
+    """
+    raw = symbol.strip().upper()
+    if provider == "deriv" and raw.startswith(("R_", "1HZ", "FRX", "OTC_")):
+        return symbol.strip()
+    separator = "/" if "/" in raw else ("-" if "-" in raw else None)
+    base, quote = raw.split(separator, 1) if separator else (None, None)
+    if base is None:
+        base, quote = raw, ""
+        for candidate in _QUOTES:
+            if raw.endswith(candidate) and len(raw) > len(candidate):
+                base, quote = raw[: -len(candidate)], candidate
+                break
+    if not base or not quote:
+        raise StreamError(f"cannot derive a base/quote pair from {symbol!r}")
+    if provider in ("okx", "coinbase"):
+        return f"{base}-{quote}"
+    if provider == "deriv":
+        return base if base.startswith(("R_", "1HZ", "frx")) else raw
+    return f"{base}{quote}"
+
+
+def discover(provider: str, getter: JsonGetter) -> tuple[str, ...]:
+    """Read the venue's own instrument list. Never a hard-coded coin list."""
+    urls = {
+        "binance": "https://api.binance.com/api/v3/exchangeInfo",
+        "okx": "https://www.okx.com/api/v5/public/instruments?instType=SPOT",
+        "bybit": "https://api.bybit.com/v5/market/instruments-info?category=spot",
+        "coinbase": "https://api.exchange.coinbase.com/products",
+    }
+    url = urls.get(provider)
+    if url is None:
+        raise StreamError(f"{provider} has no public instrument list")
+    status, body = getter.get(url)
+    if status != 200:
+        raise StreamError(f"{provider} instrument list returned HTTP {status}")
+    payload = json.loads(body)
+    if provider == "binance":
+        rows = payload.get("symbols", [])
+        return tuple(
+            str(row["symbol"])
+            for row in rows
+            if row.get("status") == "TRADING" and row.get("quoteAsset") == "USDT"
+        )
+    if provider == "okx":
+        return tuple(
+            str(row["instId"])
+            for row in payload.get("data", [])
+            if row.get("state") == "live" and str(row.get("quoteCcy")) == "USDT"
+        )
+    if provider == "bybit":
+        return tuple(
+            str(row["symbol"])
+            for row in payload.get("result", {}).get("list", [])
+            if row.get("status") == "Trading" and row.get("quoteCoin") == "USDT"
+        )
+    return tuple(
+        str(row["id"])
+        for row in payload
+        if row.get("quote_currency") == "USD" and not row.get("trading_disabled")
+    )
 
 
 class BinanceAdapter:

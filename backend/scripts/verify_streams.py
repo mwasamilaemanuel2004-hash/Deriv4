@@ -39,10 +39,10 @@ def probe(host: str, port: int, timeout: float = 5.0) -> tuple[bool, str]:
 
 
 LIVE = {
-    "binance": ("wss://stream.binance.com:9443/stream", ("BTCUSDT",)),
-    "okx": ("wss://ws.okx.com:8443/ws/v5/public", ("BTC-USDT",)),
-    "bybit": ("wss://stream.bybit.com/v5/public/spot", ("BTCUSDT",)),
-    "coinbase": ("wss://ws-feed.exchange.coinbase.com", ("BTC-USD",)),
+    "binance": ("wss://data-stream.binance.vision/ws", ("BTCUSDT",)),
+    "okx": ("wss://ws.okx.com:8443/ws/v5/public", ("BTC-USDT", "ETH-USDT", "SOL-USDT")),
+    "bybit": ("wss://stream.bybit.com/v5/public/spot", ("BTCUSDT", "ETHUSDT", "SOLUSDT")),
+    "coinbase": ("wss://ws-feed.exchange.coinbase.com", ("BTC-USD", "ETH-USD", "SOL-USD")),
     "deriv": ("wss://ws.derivws.com/websockets/v3?app_id=1089", ("R_100",)),
 }
 
@@ -62,15 +62,19 @@ def live_check(provider: str, timeout: float = 20.0) -> dict[str, object]:
     async def run() -> dict[str, object]:
         async with websockets.connect(url, open_timeout=timeout) as socket:
             subscription = adapter.subscription(symbols)  # type: ignore[attr-defined]
-            await socket.send(subscription if isinstance(subscription, str)
-                              else _json.dumps(subscription))
+            await socket.send(subscription if isinstance(subscription, str) else _json.dumps(subscription))
             for _ in range(40):
                 raw = await asyncio.wait_for(socket.recv(), timeout=timeout)
                 ticks = adapter.parse(raw)  # type: ignore[attr-defined]
                 if ticks:
                     tick = ticks[0]
-                    return {"provider": provider, "status": "verified", "symbol": tick.symbol,
-                            "price": str(tick.price), "at": tick.at.isoformat()}
+                    return {
+                        "provider": provider,
+                        "status": "verified",
+                        "symbol": tick.symbol,
+                        "price": str(tick.price),
+                        "at": tick.at.isoformat(),
+                    }
         return {"provider": provider, "status": "no_tick", "detail": "no trade in 40 messages"}
 
     try:
@@ -83,29 +87,44 @@ def main() -> int:
     rows: list[dict[str, object]] = []
     for provider, (host, port) in ENDPOINTS.items():
         ok, detail = probe(host, port)
-        rows.append({
-            "provider": provider,
-            "host": f"{host}:{port}",
-            "tcp_reachable": ok,
-            "detail": detail,
-            "status": "unverified_no_tick" if ok else "disconnected",
-            "note": "reachability is not data; no message was parsed",
-        })
+        rows.append(
+            {
+                "provider": provider,
+                "host": f"{host}:{port}",
+                "tcp_reachable": ok,
+                "detail": detail,
+                "status": "unverified_no_tick" if ok else "disconnected",
+                "note": "reachability is not data; no message was parsed",
+            }
+        )
     for provider, reason in BLOCKED.items():
-        rows.append({"provider": provider, "tcp_reachable": False, "detail": reason,
-                     "status": "unavailable", "note": "declared, not attempted"})
+        rows.append(
+            {
+                "provider": provider,
+                "tcp_reachable": False,
+                "detail": reason,
+                "status": "unavailable",
+                "note": "declared, not attempted",
+            }
+        )
 
     live_rows: list[dict[str, object]] = []
     if "--live" in sys.argv:
         for provider in LIVE:
             live_rows.append(live_check(provider))
         for row in live_rows:
-            print(f"{row['provider']:<16} live {row['status']:<10} "
-                  f"{row.get('symbol', '')} {row.get('price', '')} {row.get('detail', '')}")
+            print(
+                f"{row['provider']:<16} live {row['status']:<10} "
+                f"{row.get('symbol', '')} {row.get('price', '')} {row.get('detail', '')}"
+            )
     verified = sum(1 for row in live_rows if row.get("status") == "verified")
-    report = {"checked_at": datetime.now(UTC).isoformat(), "rows": rows, "live": live_rows,
-              "verified_streams": verified,
-              "claim": "only a parsed live message counts as verified"}
+    report = {
+        "checked_at": datetime.now(UTC).isoformat(),
+        "rows": rows,
+        "live": live_rows,
+        "verified_streams": verified,
+        "claim": "only a parsed live message counts as verified",
+    }
     Path("/tmp/stream_report.json").write_text(json.dumps(report, indent=2))
     for row in rows:
         print(f"{row['provider']:<16} {row['status']:<20} {row['detail']}")

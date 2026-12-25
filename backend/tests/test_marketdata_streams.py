@@ -35,6 +35,8 @@ from app.marketdata.streams.providers import (
     OkxAdapter,
     UnavailableAdapter,
     adapter_for,
+    discover,
+    normalise,
     registry,
 )
 
@@ -340,6 +342,108 @@ class PipelineTests(unittest.TestCase):
             last_tick_at=NOW - timedelta(seconds=30),
         )
         self.assertEqual(health.data_age_seconds(NOW), 30)
+
+
+class FakeGetter:
+    def __init__(self, status: int, body: str) -> None:
+        self.status = status
+        self.body = body
+        self.urls: list[str] = []
+
+    def get(self, url: str) -> tuple[int, str]:
+        self.urls.append(url)
+        return self.status, self.body
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_binance_directory_is_filtered_to_trading_usdt_pairs(self) -> None:
+        getter = FakeGetter(
+            200,
+            json.dumps(
+                {
+                    "symbols": [
+                        {"symbol": "BTCUSDT", "status": "TRADING", "quoteAsset": "USDT"},
+                        {"symbol": "ETHBTC", "status": "TRADING", "quoteAsset": "BTC"},
+                        {"symbol": "OLDUSDT", "status": "BREAK", "quoteAsset": "USDT"},
+                    ]
+                }
+            ),
+        )
+        self.assertEqual(discover("binance", getter), ("BTCUSDT",))
+
+    def test_okx_directory_uses_live_instruments(self) -> None:
+        getter = FakeGetter(
+            200,
+            json.dumps(
+                {
+                    "data": [
+                        {"instId": "BTC-USDT", "state": "live", "quoteCcy": "USDT"},
+                        {"instId": "ETH-USDT", "state": "suspend", "quoteCcy": "USDT"},
+                    ]
+                }
+            ),
+        )
+        self.assertEqual(discover("okx", getter), ("BTC-USDT",))
+
+    def test_bybit_directory_uses_trading_spot(self) -> None:
+        getter = FakeGetter(
+            200,
+            json.dumps(
+                {
+                    "result": {
+                        "list": [
+                            {"symbol": "BTCUSDT", "status": "Trading", "quoteCoin": "USDT"},
+                            {"symbol": "XRPUSDT", "status": "PreLaunch", "quoteCoin": "USDT"},
+                        ]
+                    }
+                }
+            ),
+        )
+        self.assertEqual(discover("bybit", getter), ("BTCUSDT",))
+
+    def test_coinbase_directory_excludes_disabled_products(self) -> None:
+        getter = FakeGetter(
+            200,
+            json.dumps(
+                [
+                    {"id": "BTC-USD", "quote_currency": "USD", "trading_disabled": False},
+                    {"id": "BAD-USD", "quote_currency": "USD", "trading_disabled": True},
+                ]
+            ),
+        )
+        self.assertEqual(discover("coinbase", getter), ("BTC-USD",))
+
+    def test_a_failed_directory_is_an_error_not_an_empty_market(self) -> None:
+        with self.assertRaises(StreamError):
+            discover("binance", FakeGetter(451, "blocked"))
+        with self.assertRaises(StreamError):
+            discover("deriv", FakeGetter(200, "[]"))
+
+    def test_symbols_are_normalised_per_venue(self) -> None:
+        cases = {
+            ("binance", "btc/usdt"): "BTCUSDT",
+            ("binance", "ETH-BTC"): "ETHBTC",
+            ("okx", "BTCUSDT"): "BTC-USDT",
+            ("coinbase", "sol/usd"): "SOL-USD",
+            ("bybit", "XRPUSDT"): "XRPUSDT",
+            ("deriv", "R_100"): "R_100",
+        }
+        for (provider, symbol), expected in cases.items():
+            with self.subTest(provider=provider, symbol=symbol):
+                self.assertEqual(normalise(provider, symbol), expected)
+
+    def test_an_unmappable_symbol_is_refused(self) -> None:
+        with self.assertRaises(StreamError):
+            normalise("binance", "???")
+        with self.assertRaises(StreamError):
+            normalise("binance", "/USDT")
+
+    def test_every_coin_subscription_carries_every_symbol(self) -> None:
+        coins = ("BTC/USDT", "ETH/USDT", "SOL/USDT", "XRP/USDT", "DOGE/USDT")
+        subscription = BinanceAdapter().subscription(tuple(normalise("binance", coin) for coin in coins))
+        params = subscription["params"]
+        self.assertEqual(len(params), 5)
+        self.assertIn("dogeusdt@trade", params)
 
 
 class AdapterRegistryTests(unittest.TestCase):
