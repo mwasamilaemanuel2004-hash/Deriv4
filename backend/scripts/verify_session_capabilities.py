@@ -52,6 +52,17 @@ CAPABILITIES = (
     "reliability.instruction_discipline",
 )
 
+MODULES = MODULES + (
+    "app.reliability.watchdog",
+    "app.reliability.governance_ops",
+    "app.reliability.readiness",
+)
+CAPABILITIES = CAPABILITIES + (
+    "reliability.component_watchdog",
+    "reliability.connector_readiness",
+    "reliability.safe_response",
+)
+
 failures: list[str] = []
 
 
@@ -178,6 +189,51 @@ def main() -> int:
         ProposedAction(kind="raise_risk", requested_by=ILevel.STRATEGY_CONFIGURATION), instructions
     )
     check("a lower level cannot raise risk", not refusal.allowed)
+
+    from app.reliability.watchdog import Component, ComponentReport, Notifier, evaluate
+
+    quiet = evaluate(
+        __import__("datetime").datetime(2026, 12, 24, 12, 0, tzinfo=__import__("datetime").UTC),
+        (
+            ComponentReport(
+                component=Component.AGENTS,
+                last_seen=__import__("datetime").datetime(
+                    2026, 12, 24, 11, 0, tzinfo=__import__("datetime").UTC
+                ),
+                heartbeat_seconds=60,
+            ),
+        ),
+    )
+    check("a silent agent produces a finding", len(quiet) == 1)
+    message = Notifier().notify(
+        quiet[0], __import__("datetime").datetime(2026, 12, 24, 12, 0, tzinfo=__import__("datetime").UTC)
+    )
+    check(
+        "the finding carries a six-question message",
+        message is not None and "WHAT HAPPENED" in str(message["body"]),
+    )
+
+    from app.reliability.readiness import REFUSED_ACTIONS, ConnectorChecks, ConnectorStatus, plan_response
+
+    checks = ConnectorChecks(dns=True, api_available=True, authenticated=True)
+    check(
+        "authentication alone is not trade ready",
+        checks.status(trading_enabled=True) is ConnectorStatus.READ_ONLY,
+    )
+    plan = plan_response(diagnosis_kind="execution_failure", execution_state_uncertain=True)
+    check(
+        "an uncertain fill is reconciled first and never retried",
+        plan.reconcile_before_new_order and not ({a.value for a in plan.actions} & REFUSED_ACTIONS),
+    )
+
+    from app.reliability.governance_ops import AgentScorecard, Lesson, LessonCategory
+
+    busy = AgentScorecard("a", 100, 10, 100, 100, 100, 100, 5, 0, 5, 5)
+    check("activity alone does not earn ACTIVE", busy.verdict() == "DISABLE")
+    check(
+        "a single loss cannot be approved for retraining",
+        not Lesson("i", LessonCategory.DATA, "x", "t", "d", 1).retraining_allowed,
+    )
 
     print()
     print(f"modules: {len(MODULES)}, capabilities: {len(CAPABILITIES)}, failures: {len(failures)}")

@@ -1102,6 +1102,42 @@ CAPABILITIES: tuple[Capability, ...] = (
         "level. Refusals report every violated condition and explain why, and an empty or "
         "unsecured instruction set is a configuration error, not a pass.",
     ),
+    Capability(
+        "reliability.component_watchdog",
+        "reliability",
+        "Silence, missed tasks, stale data, errors, latency, resources and drift become findings",
+        Status.IMPLEMENTED,
+        "app.reliability.watchdog",
+        "tests/test_reliability_extended.py",
+        "component reports with timezone-aware timestamps",
+        "Fifteen monitored components and twelve failure codes. Every finding carries observed "
+        "and expected behaviour, and notifications answer six questions with dedupe, grouping "
+        "and escalation; a repeat is stronger evidence, not a new alert.",
+    ),
+    Capability(
+        "reliability.connector_readiness",
+        "reliability",
+        "Fifteen independent connector checks; authentication is not trading readiness",
+        Status.IMPLEMENTED,
+        "app.reliability.readiness",
+        "tests/test_reliability_extended.py",
+        "a ConnectorChecks record from read-only or demo verification",
+        "TRADE_READY requires all fifteen checks plus an explicit deployment decision; auth "
+        "alone is READ_ONLY, no network is DISCONNECTED, and a degraded connector never "
+        "reports ready. No live order is sent to verify a connector.",
+    ),
+    Capability(
+        "reliability.safe_response",
+        "reliability",
+        "Automatic responses are downward only, and uncertain fills are reconciled first",
+        Status.IMPLEMENTED,
+        "app.reliability.readiness",
+        "tests/test_reliability_extended.py",
+        "a diagnosis kind and the actions the deployment actually offers",
+        "REFUSED_ACTIONS (increase risk, leverage, retry_order, enable live, override kill "
+        "switch) can never appear in a plan. execute() raises rather than silently skipping a "
+        "needed action, so a partial recovery is never reported as success.",
+    ),
 )
 
 

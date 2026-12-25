@@ -178,10 +178,10 @@ Design note and honest coverage table: `docs/reliability/AFIBD.md`.
 | AFI-01 | Loss diagnostics with fixed precedence and no invented causes | DONE | - | an out-of-envelope loss with no fault is UNDETERMINED | `app/reliability/losses.py` |
 | AFI-02 | Instruction hierarchy and compliance checks | DONE | - | a lower level cannot raise risk or enable live | `app/reliability/discipline.py` |
 | AFI-03 | Record diagnoses in the existing incident registry | DONE | governance.incidents | one incident table, evidence in the detail | `test_reliability_losses.py` |
-| AFI-04 | Emit failure diagnostic events from agent inactivity and scheduler misses | NOT_STARTED | observability | a silent agent produces an incident | - |
-| AFI-05 | Notification transport with severity, dedupe and escalation | NOT_STARTED | AFI-03 | no duplicate spam for one incident | - |
-| AFI-06 | Persistent agent and strategy performance history | NOT_STARTED | strategy registry | a repeated failure restricts the agent | - |
-| AFI-07 | Connector verification run (read-only/demo) with status report | NOT_STARTED | MAI-01b | auth success is not reported as TRADE_READY | - |
+| AFI-04 | Emit failure diagnostic events from agent inactivity and scheduler misses | DONE | observability | a silent agent produces a finding | `app/reliability/watchdog.py` |
+| AFI-05 | Notifications with severity, dedupe and escalation | DONE (format/routing) | AFI-03 | no duplicate spam for one incident | `watchdog.Notifier`; transport not wired |
+| AFI-06 | Agent and strategy scorecards | DONE (computation) | strategy registry | a repeated failure restricts the agent | `governance_ops`; storage not wired |
+| AFI-07 | Connector readiness contract | DONE; live run NOT_STARTED | MAI-01b | auth success is not reported as TRADE_READY | `readiness.ConnectorChecks` |
 
 ## Revised order of work
 

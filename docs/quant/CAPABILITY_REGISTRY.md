@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **99**
+Total capabilities: **102**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 55 |
+| `implemented` | 58 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -40,7 +40,7 @@ Total capabilities: **99**
 | options | 6 |
 | portfolio | 10 |
 | quantum | 3 |
-| reliability | 2 |
+| reliability | 5 |
 | research | 16 |
 | trading | 22 |
 | volatility | 6 |
@@ -198,6 +198,9 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | --- | --- | --- | --- | --- | --- |
 | `reliability.loss_diagnosis` | Classify a closed trade: normal loss, regime mismatch, degradation, execution, data, reasoning, risk breach, infrastructure, or undetermined | `implemented` | `app.reliability.losses` | `tests/test_reliability_losses.py` | a LossEvidence record with validated ranges |
 | `reliability.instruction_discipline` | Seven-level instruction hierarchy where a lower level cannot widen a restriction | `implemented` | `app.reliability.discipline` | `tests/test_reliability_losses.py` | an instruction set including the security and legal rule |
+| `reliability.component_watchdog` | Silence, missed tasks, stale data, errors, latency, resources and drift become findings | `implemented` | `app.reliability.watchdog` | `tests/test_reliability_extended.py` | component reports with timezone-aware timestamps |
+| `reliability.connector_readiness` | Fifteen independent connector checks; authentication is not trading readiness | `implemented` | `app.reliability.readiness` | `tests/test_reliability_extended.py` | a ConnectorChecks record from read-only or demo verification |
+| `reliability.safe_response` | Automatic responses are downward only, and uncertain fills are reconciled first | `implemented` | `app.reliability.readiness` | `tests/test_reliability_extended.py` | a diagnosis kind and the actions the deployment actually offers |
 
 ### research
 

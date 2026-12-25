@@ -58,24 +58,36 @@ one incident table and one emergency-stop flag. There is no second Mother Brain,
 monitoring stack. The diagnosis payload (`as_dict`) is stored as the incident detail, so the
 evidence, alternatives and chosen actions travel with the incident.
 
-## 5. What is not done, stated plainly
+## 5. Coverage after the completion pass
 
-| Part of AFIBD | State |
-|---|---|
-| P1 failure detection across 15 components | partial: gate and gateway refusals emit codes; agent inactivity and scheduler misses are not wired |
-| P2 loss diagnostics | **done** (this module) |
-| P3 response classification | **done**, with the forbidden-action invariant |
-| P4 incident records | **done** via the existing registry; automated recovery not implemented |
-| P5 instruction adherence | **done** for the check; persistent operational memory not wired |
-| P6 anti-AI-mistake | partial: evidence-first and deterministic checks exist (`assess`, kernel, gate); contradiction detection is recorded, not adjudicated |
-| P7 learning from mistakes | not started: no reproducible-test-per-incident artefact yet |
-| P8 connector verification | partial: statuses exist (`READ_ONLY`, `UNVERIFIED`); no live verification run |
-| P9 notifications | not started: severity mapping exists, transport does not |
-| P10 agent performance history | not started |
-| P11 safe automatic response | policy defined; only `MONITOR` and `OBSERVATION_MODE` are safe to automate today |
+| Part of AFIBD | State | Where |
+|---|---|---|
+| P1 failure detection | **done for 15 components, 12 codes** | `watchdog.evaluate` |
+| P2 loss diagnostics | **done** | `losses.diagnose` |
+| P3 response classification | **done**, forbidden-action invariant | `losses`, `readiness.plan_response` |
+| P4 incident reports | **done**, 15-field report + completeness | `governance_ops.IncidentReport` |
+| P5 instruction adherence | **done** (check + hierarchy) | `discipline` |
+| P6 anti-AI-mistake | **done for contradictions**; confidence separation partial | `readiness.adjudicate` |
+| P7 learning from mistakes | **done**: no lesson without a test, no retraining under 20 trades | `governance_ops.Lesson` |
+| P8 connector readiness | **done as a contract**: 15 checks, auth is not readiness | `readiness.ConnectorChecks` |
+| P9 notifications | **done**: six questions, dedupe, grouping, escalation | `watchdog.Notifier` |
+| P10 accountability | **done**: agent and strategy scorecards, activity is not merit | `governance_ops` |
+| P11 safe automatic response | **done**: downward-only plans, refuse partial success | `readiness.plan_response`, `execute` |
 
-Acceptance criteria 1, 2, 3, 4, 5, 8, 12 have reproducible tests. 6, 7, 9, 10, 11 require the
-work above and should not be claimed.
+### What is still not verifiable, and why
+
+* **Live connector verification (P8 in practice).** The contract exists and refuses to call
+  authentication readiness, but no read-only verification run has been made against Deriv,
+  Binance, OKX, Bybit, Coinbase, MT5, OANDA or IBKR. Without credentials and a demo
+  environment this cannot be claimed.
+* **Automated recovery execution (P4/P11 in production).** `execute()` is implemented and
+  refuses to report a partial recovery, but no worker consumes the plans yet.
+* **Notification transport (P9 delivery).** Formatting, dedupe and escalation are tested; there
+  is no email, chat or webhook sender wired.
+* **Agent performance persistence (P10 storage).** Scorecards are computed, not yet stored.
+
+Acceptance criteria 1, 2, 3, 4, 5, 7, 8, 9, 10, 11, 12 now have reproducible tests. 6 (live
+connector identification) is contract-only until a read-only verification run exists.
 
 ## 6. Evidence
 
@@ -101,3 +113,8 @@ PASS  a normal loss is not a failure
 PASS  a lower level cannot raise risk
 modules: 16, capabilities: 8, failures: 0
 ```
+
+Extended evidence: `tests/test_reliability_extended.py`, **32 tests and 9 subtests**, covering
+the watchdog (silence, missed tasks, stale data, errors, latency, resources, drift), the
+six-question message, dedupe/escalation, incident completeness, lessons, scorecards,
+contradiction adjudication, connector readiness and safe response.
