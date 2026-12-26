@@ -46,7 +46,9 @@ class TestCommandUnit:
         assert self.run_command("health").data["state"] == "ok"
 
     def test_capabilities_are_filterable(self) -> None:
-        outcome = self.run_command("capabilities", )
+        outcome = self.run_command(
+            "capabilities",
+        )
         assert outcome.data["total"] > 0
         assert "by_status" in outcome.data
 
@@ -90,8 +92,9 @@ class TestCommandApi:
     def setup_class(cls) -> None:
         support.fresh_database()
         cls.client = TestClient(app)
-        response = cls.client.post("/api/auth/register",
-                                   json={"email": "cmds@example.com", "password": PASSWORD})
+        response = cls.client.post(
+            "/api/auth/register", json={"email": "cmds@example.com", "password": PASSWORD}
+        )
         cls.token = str(response.json()["access_token"])
         cls.user_id = int(response.json()["user"]["id"])
 
@@ -111,8 +114,7 @@ class TestCommandApi:
         assert response.json()["data"]["commands"] > 10
 
     def test_unknown_command_is_404(self) -> None:
-        assert self.client.post("/api/commands/nope", json={},
-                                headers=self.headers()).status_code == 404
+        assert self.client.post("/api/commands/nope", json={}, headers=self.headers()).status_code == 404
 
     def test_restart_is_403_for_a_trader_and_never_succeeds(self) -> None:
         response = self.client.post("/api/commands/restart", json={}, headers=self.headers())
@@ -120,8 +122,9 @@ class TestCommandApi:
         assert "system.operate" in response.json()["detail"]
 
     def test_unexpected_arguments_are_422(self) -> None:
-        response = self.client.post("/api/commands/status", json={"args": {"force": "yes"}},
-                                    headers=self.headers())
+        response = self.client.post(
+            "/api/commands/status", json={"args": {"force": "yes"}}, headers=self.headers()
+        )
         assert response.status_code == 422
 
     def test_an_admin_sees_restart_refused_not_performed(self) -> None:
