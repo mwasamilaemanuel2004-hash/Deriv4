@@ -1,0 +1,11 @@
+{
+  "name": "MWASA AI / ESMH.TRADE",
+  "short_name": "MWASA AI",
+  "description": "Multi-market trading intelligence, tracking and operations terminal.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d10",
+  "theme_color": "#0b0d10",
+  "orientation": "portrait-primary",
+  "icons": []
+}

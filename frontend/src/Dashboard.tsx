@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, Gauge, Link2, LogOut, RefreshCw, Shield,
-  ShieldAlert, Trash2, TrendingUp, Wallet,
-} from "lucide-react";
+import { Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, Gauge, Link2, LogOut, RefreshCw, Shield, ShieldAlert, Trash2, TrendingUp, Wallet, Building2 } from "lucide-react";
 import {
   api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
   type User,
@@ -20,6 +17,7 @@ import { SecurityPanel } from "./SecurityPanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { StocksPanel } from "./StocksPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -286,6 +284,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <div className="sidebar-label">WORKSPACE</div>
         <a className="nav-item active" href="#overview"><Activity size={17} /> Overview</a>
         <a className="nav-item" href="#connections"><Link2 size={17} /> Connections</a>
+        <a className="nav-item" href="#stocks"><Building2 size={17} /> Stocks</a>
         <a className="nav-item" href="#history"><TrendingUp size={17} /> Trade history</a>
         <a className="nav-item" href="#operations"><Gauge size={17} /> Operations</a>
         <a className="nav-item" href="#system"><Activity size={17} /> System status</a>
@@ -420,6 +419,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           )}
         </section>
         <ConnectionsPanel />
+        <StocksPanel />
         <ResearchPanel />
         <ValidationPanel />
         <OperationsPanel />
