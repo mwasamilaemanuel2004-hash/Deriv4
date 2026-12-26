@@ -36,6 +36,7 @@ def review(account_type: str = "demo", daily_profit: str = "0", **overrides: obj
         "daily_profit_target": Decimal("10"),
         "daily_loss_limit": Decimal("5"),
         "demo_automation_enabled": True,
+        "live_execution_enabled": False,
     }
     settings.update(overrides)
     return review_trade(**settings)  # type: ignore[arg-type]
@@ -77,6 +78,27 @@ class AgentTeamTests(unittest.TestCase):
 
         self.assertEqual(decision, "signal")
         self.assertEqual(reports[-1].status, "signal")
+
+    def test_live_execution_enters_only_when_enabled_and_goals_set(self) -> None:
+        decision, reports = review(account_type="live", live_execution_enabled=True)
+        self.assertEqual(decision, "enter")
+        self.assertEqual(reports[-1].status, "pass")
+
+    def test_live_execution_without_goals_waits(self) -> None:
+        decision, reports = review(
+            account_type="live",
+            live_execution_enabled=True,
+            daily_profit_target=None,
+            daily_loss_limit=None,
+        )
+        self.assertEqual(decision, "wait")
+        self.assertEqual(reports[3].status, "block")
+        self.assertIn("Set both a daily profit target", reports[3].summary)
+
+    def test_live_execution_disabled_keeps_signal_only(self) -> None:
+        decision, reports = review(account_type="live")
+        self.assertEqual(decision, "signal")
+        self.assertIn("enable live agent execution", reports[-1].summary)
 
     def test_daily_loss_limit_blocks_demo_cycle(self) -> None:
         decision, reports = review(daily_profit="-5")

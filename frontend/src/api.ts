@@ -89,6 +89,7 @@ export interface AgentSettings {
   daily_profit_target: string | null;
   daily_loss_limit: string | null;
   demo_automation_enabled: boolean;
+  live_execution_enabled: boolean;
 }
 
 export interface AgentRun {

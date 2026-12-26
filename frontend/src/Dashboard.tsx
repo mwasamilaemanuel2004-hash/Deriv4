@@ -39,6 +39,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [profitTarget, setProfitTarget] = useState("1");
   const [dailyLossLimit, setDailyLossLimit] = useState("1");
   const [demoAgentsEnabled, setDemoAgentsEnabled] = useState(false);
+  const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -90,6 +91,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         setProfitTarget(settings.daily_profit_target ?? "1");
         setDailyLossLimit(settings.daily_loss_limit ?? "1");
         setDemoAgentsEnabled(settings.demo_automation_enabled);
+        setLiveAgentsEnabled(settings.live_execution_enabled);
       })
       .catch((reason: unknown) => {
         setError(reason instanceof Error ? reason.message : "Could not load agent settings.");
@@ -204,6 +206,41 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     }
   }
 
+  async function runLiveAutomation() {
+    if (!account || account.account_type !== "live") return;
+    const confirmed = window.confirm(
+      `Run the LIVE agent cycle on ${symbol} with ${formatMoney(stake, account.currency)} of real funds? Every risk gate must pass, and the trade can lose the full stake.`,
+    );
+    if (!confirmed) return;
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const nextRun = await api<AgentRun>("/agents/live-cycle", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol,
+          contract_type: contractType,
+          stake,
+          duration: Number(duration),
+          duration_unit: durationUnit,
+        }),
+      });
+      setAgentRun(nextRun);
+      setAnalysis(nextRun.analysis);
+      setNotice(
+        nextRun.executed
+          ? `Live agent team entered contract #${nextRun.trade_id} with real funds.`
+          : "Live agent team signalled but did not enter; review its report below.",
+      );
+      await refresh(true);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Live agent cycle was held.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveAgentSettings(event: React.FormEvent) {
     event.preventDefault();
     setError("");
@@ -215,11 +252,13 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           daily_profit_target: profitTarget,
           daily_loss_limit: dailyLossLimit,
           demo_automation_enabled: demoAgentsEnabled,
+          live_execution_enabled: liveAgentsEnabled,
         }),
       });
       setProfitTarget(saved.daily_profit_target ?? profitTarget);
       setDailyLossLimit(saved.daily_loss_limit ?? dailyLossLimit);
       setDemoAgentsEnabled(saved.demo_automation_enabled);
+      setLiveAgentsEnabled(saved.live_execution_enabled);
       setNotice("Agent team limits saved. Profit targets are goals, not guaranteed returns.");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Agent settings could not be saved.");
@@ -317,7 +356,10 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               {account.account_type === "demo" ? (
                 <label className="agent-toggle"><input type="checkbox" checked={demoAgentsEnabled} onChange={(event) => setDemoAgentsEnabled(event.target.checked)} /> Allow demo agent entries</label>
               ) : (
-                <div className="agent-live-policy"><ShieldAlert size={15} /> Live agents analyze and signal only; orders stay manual.</div>
+                <>
+                  <label className="agent-toggle"><input type="checkbox" checked={liveAgentsEnabled} onChange={(event) => setLiveAgentsEnabled(event.target.checked)} /> Allow live agent entries with real funds</label>
+                  <div className="agent-live-policy"><ShieldAlert size={15} /> Live entries use the connected account balance. Every gate must pass, the profit target and loss stop must be set, and each cycle asks for confirmation. Turn this off to return to signal-only mode.</div>
+                </>
               )}
               <button className="button subtle" disabled={busy}>{busy ? "Saving..." : "Save agent limits"}</button>
             </form>
@@ -328,6 +370,11 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               {account.account_type === "demo" && (
                 <button type="button" className="button primary" disabled={busy || marketsLoading || !demoAgentsEnabled} onClick={() => void runDemoAutomation()}>
                   <Shield size={15} /> Run demo agent cycle
+                </button>
+              )}
+              {account.account_type === "live" && (
+                <button type="button" className="button primary" disabled={busy || marketsLoading || !liveAgentsEnabled || !profitTarget || !dailyLossLimit} onClick={() => void runLiveAutomation()}>
+                  <Shield size={15} /> Run live agent cycle
                 </button>
               )}
             </div>
