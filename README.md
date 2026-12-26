@@ -74,42 +74,70 @@ execution for their account, and every live cycle asks for confirmation. `GET /a
 7. **Kill switch.** Set `EXECUTION_HALT=true` and restart the API to stop every order immediately;
    `/api/system/status` and the readiness checklist both report it.
 
-## Venues and egress
+## Venues: demo and live
 
-`GET /api/venues` (dashboard panel "Venues and egress") lists every venue Deriv4 knows about, the
-credentials each one needs, and whether this host can reach it. `?probe=true` re-tests reachability
-(cached five minutes); the dashboard calls it from the *Probe egress* button, so loading the page never
-waits on eight TLS handshakes.
+Every venue is registered twice — a demo environment and a live one — each with its own host, its own
+credentials and its own egress status. `GET /api/venues` (dashboard panel "Venues: demo and live") is the
+source of truth; *Probe egress* re-tests reachability (cached five minutes).
 
-| Venue | Market data | Order routing | Credentials | Egress from this deployment |
-| --- | --- | --- | --- | --- |
-| Deriv | WebSocket JSON | **implemented** | `DERIV_APP_ID` + per-account token | edge-blocked (HTTP 530, Cloudflare) |
-| Binance | REST public | read-only adapter (`/api/venues/binance/ticker`) | `BINANCE_API_KEY`, `BINANCE_API_SECRET` (not used yet) | reachable (`data-api.binance.vision`) |
-| Bybit | REST v5 + WS | not implemented | `BYBIT_API_KEY`, `BYBIT_API_SECRET` | denied (HTTP 403) |
-| OANDA | REST v20 | not implemented | `OANDA_ACCOUNT_ID`, `OANDA_API_TOKEN` | reachable (405 needs auth) |
-| FXCM | FIX 4.4 | not implemented | `FXCM_USERNAME`, `FXCM_PASSWORD`, `FXCM_FIX_HOST` | unreachable (REST host retired) |
-| Interactive Brokers | Web API / TWS | not implemented | `IBKR_ACCOUNT_ID`, `IBKR_OAUTH_CREDENTIALS` | reachable (401 needs a session) |
-| cTrader | Open API gRPC | not implemented | `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCOUNT_ID` | reachable (400 on the gRPC port) |
-| MT5 (Exness and others) | MT5 terminal protocol | not implemented | `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` | host reachable; MT5 has no HTTP API |
+| Venue | Demo | Live | Order routing |
+| --- | --- | --- | --- |
+| Deriv | virtual accounts on `ws.derivws.com` | real accounts on the same socket | **implemented** |
+| Binance Spot | `testnet.binance.vision` | `api.binance.com` | **implemented** (demo + live) |
+| OANDA | `api-fxpractice.oanda.com` | `api-fxtrade.oanda.com` | **implemented** (demo + live) |
+| Bybit | `api-demo.bybit.com` | `api.bybit.com` | registry only |
+| FXCM | FIX demo session | FIX live session | registry only (REST host retired) |
+| Interactive Brokers | `api.ibkr.com` paper account | `api.ibkr.com` live account | registry only (needs gateway) |
+| cTrader | `demo.ctraderapi.com:5035` | `live.ctraderapi.com:5035` | registry only (needs protobuf client) |
+| MT5 / Exness | broker demo server | broker live server | registry only (no HTTP API) |
 
-Only Deriv routes orders. A row that says "not implemented" is a capability record, not a stub that
-silently drops orders: `/api/venues/{id}/ticker` answers `501` for those venues.
+### Ordering through a venue
 
-Egress checklist for your own host:
+```sh
+# demo is the default target; live requires the venue in VENUE_LIVE_ENABLED
+curl -X POST https://host/api/venues/binance/demo/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"symbol":"BTCUSDT","side":"BUY","quote_amount":"50"}'
+
+curl -X POST https://host/api/venues/oanda/demo/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"instrument":"EUR_USD","units":-60}'
+
+curl https://host/api/venues/oanda/demo/account      # which account is actually wired
+```
+
+Every venue order passes the same gates as a Deriv order — kill switch (`EXECUTION_HALT`), hourly cap
+(`MAX_ORDERS_PER_HOUR` per venue and environment), stake caps (`MIN_CRYPTO_TRADE_STAKE`,
+`MAX_TRADE_STAKE`; OANDA sizes are priced to notional first), the per-user execution lock, and an
+`order_audit` row whose `source` is `<venue>-<mode>` (`binance-demo`, `oanda-live`, …). Two extra switches
+apply:
+
+| Variable | Meaning |
+| --- | --- |
+| `VENUE_ORDERS_ENABLED` | Master switch. `false` (default) makes every venue order answer `409`. |
+| `VENUE_LIVE_ENABLED` | Comma separated venue ids allowed to place **live** orders, e.g. `binance,oanda`. Empty means demo only. |
+
+Credentials are per environment and never shared: `BINANCE_API_KEY`/`BINANCE_API_SECRET` are the testnet
+pair, `BINANCE_LIVE_API_KEY`/`BINANCE_LIVE_API_SECRET` the live pair; `OANDA_ACCOUNT_ID`/`OANDA_API_TOKEN`
+are practice, `OANDA_LIVE_ACCOUNT_ID`/`OANDA_LIVE_API_TOKEN` are live. Keys live in the environment, not in
+the database.
+
+### Egress
 
 ```sh
 ./scripts/check_egress.sh    # same probes as the API, plus the firewall allowlist
 ```
 
-Allow `ws.derivws.com`, `data-api.binance.vision` and `api.binance.com`, `api.bybit.com`,
-`api-fxpractice.oanda.com` and `api-fxtrade.oanda.com`, `api.ibkr.com`, `live.ctraderapi.com:5035` and
-`demo.ctraderapi.com:5035`, plus your MT5 broker hostnames. A `451` (Binance), `403` (Bybit) or `530`
-(Deriv) means the request reached the venue and your datacentre range was refused: change region or
-route, not firewall rules. MT5 needs a Windows terminal running the `MetaTrader5` package, or a vetted
-broker bridge, next to the API — plain HTTP egress is not enough.
+Allow `ws.derivws.com`; `testnet.binance.vision`, `data-api.binance.vision`, `api.binance.com`;
+`api-fxpractice.oanda.com`, `api-fxtrade.oanda.com`; `api.bybit.com`, `api-demo.bybit.com`; `api.ibkr.com`;
+`live.ctraderapi.com:5035`, `demo.ctraderapi.com:5035`; plus your MT5 broker hostnames.
 
-Adding order routing for another venue is a reviewed change: registry entry, fake-server tests, and the
-same execution lock, audit trail, stake caps and kill switch as Deriv. See `AGENTS.md`.
+A `451` (Binance), `403` (Bybit) or `530` (Deriv) means the request reached the venue and your datacentre
+range was refused: change region or route, not firewall rules. MT5 needs a Windows terminal running the
+`MetaTrader5` package, or a vetted broker bridge, next to the API — plain HTTP egress is not enough.
+
+Adding order routing for a venue that says "registry only" is a reviewed change: registry entry,
+fake-server tests that verify the signing or token path, and the same lock, audit, caps and kill switch.
 
 ## Safety and quant tooling
 
@@ -183,7 +211,9 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `GET /api/accounts`, `POST /api/accounts/{id}/activate`, `DELETE /api/accounts/{id}`
 - `GET /api/audit/orders?limit=50`, `GET /api/system/status`
 - `GET /api/system/retention`, `POST /api/system/retention/purge`, `GET /api/system/live-readiness`
-- `GET /api/venues?probe=`, `GET /api/venues/{venue_id}/ticker?symbol=` (Binance only today)
+- `GET /api/venues?probe=`, `GET /api/venues/{venue_id}/ticker?symbol=` (Binance read-only)
+- `GET /api/venues/{venue_id}/{demo|live}/account`
+- `POST /api/venues/binance/{demo|live}/orders`, `POST /api/venues/oanda/{demo|live}/orders`
 - `POST /api/quant/backtest`, `GET /api/quant/symbols`, `GET /api/quant/calibration`,
   `POST /api/quant/calibration/backfill`
 - `POST /api/trades`, `GET /api/trades?limit=50`

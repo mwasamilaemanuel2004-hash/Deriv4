@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 from typing_extensions import Annotated
@@ -206,6 +206,7 @@ class LiveReadinessOut(BaseModel):
 
 class VenueProbeOut(BaseModel):
     venue: str
+    mode: Literal["demo", "live"] = "live"
     reachability: Literal[
         "reachable", "auth_required", "denied", "region_blocked", "edge_blocked", "unreachable"
     ]
@@ -213,6 +214,18 @@ class VenueProbeOut(BaseModel):
     latency_ms: int
     detail: str
     probe_url: str
+
+
+class VenueEnvOut(BaseModel):
+    mode: Literal["demo", "live"]
+    host: str
+    probe_url: str
+    credentials: list[str]
+    credentials_present: bool
+    order_ready: bool
+    orders_allowed: bool
+    notes: str
+    probe: VenueProbeOut | None = None
 
 
 class VenueOut(BaseModel):
@@ -223,11 +236,10 @@ class VenueOut(BaseModel):
     trading: str
     auth: str
     docs: str
-    credentials: list[str]
     notes: str
     read_only_ready: bool
     trade_path: str
-    probe: VenueProbeOut | None = None
+    environments: list[VenueEnvOut]
 
 
 class VenueTickerOut(BaseModel):
@@ -238,6 +250,26 @@ class VenueTickerOut(BaseModel):
     high_price: str | None = None
     low_price: str | None = None
     quote_volume: str | None = None
+
+
+class VenueOrderOut(BaseModel):
+    venue: str
+    mode: Literal["demo", "live"]
+    accepted: bool
+    stake: Decimal
+    currency: str
+    order: dict[str, Any]
+
+
+class BinanceOrderIn(BaseModel):
+    symbol: str = Field(min_length=3, max_length=24)
+    side: Literal["BUY", "SELL"]
+    quote_amount: Decimal = Field(gt=0)
+
+
+class OandaOrderIn(BaseModel):
+    instrument: str = Field(min_length=3, max_length=16)
+    units: int
 
 
 class BacktestRequest(BaseModel):

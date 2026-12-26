@@ -659,37 +659,52 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           <div className="panel-heading">
             <div>
               <div className="eyebrow">CONNECTIVITY</div>
-              <h2>Venues and egress</h2>
-              <p>Deriv is the only venue wired for order routing. The rest are capability records: what each one needs, and whether this host can reach it.</p>
+              <h2>Venues: demo and live</h2>
+              <p>Every venue is registered twice. Deriv, Binance and OANDA can place demo orders today; live needs the venue allowlisted by the operator.</p>
             </div>
             <button type="button" className="button subtle" disabled={venuesBusy} onClick={() => void loadVenues(true)}>
               {venuesBusy ? "Probing..." : "Probe egress"}
             </button>
           </div>
           {venues && (
-            <div className="table-wrap"><table><thead><tr><th>Venue</th><th>Markets</th><th>Trading path</th><th>Credentials</th><th>Egress</th></tr></thead><tbody>
-              {venues.map((venue) => (
-                <tr key={venue.id}>
-                  <td><strong>{venue.name}</strong><small>{venue.asset_classes.join(", ")}</small></td>
-                  <td><small>{venue.market_data}</small></td>
-                  <td><span className={`trade-status ${venue.trade_path === "implemented" ? "submitted" : "rejected"}`}>{venue.trade_path}</span></td>
-                  <td><small>{venue.credentials.join(", ")}</small></td>
-                  <td>
-                    {venue.probe ? (
-                      <span className={`venue-probe ${venue.probe.reachability}`} title={venue.probe.detail}>
-                        {venue.probe.reachability.replace("_", " ")}
-                        <small>{venue.probe.http_status ?? "—"} · {venue.probe.latency_ms}ms</small>
-                      </span>
-                    ) : (
-                      <small>not probed</small>
-                    )}
-                  </td>
-                </tr>
-              ))}
+            <div className="table-wrap"><table><thead><tr><th>Venue</th><th>Env</th><th>Host</th><th>Orders</th><th>Credentials</th><th>Egress</th></tr></thead><tbody>
+              {venues.map((venue) =>
+                venue.environments.map((env, index) => (
+                  <tr key={`${venue.id}-${env.mode}`} className={env.mode === "live" ? "venue-row live" : "venue-row"}>
+                    <td>{index === 0 ? <><strong>{venue.name}</strong><small>{venue.asset_classes.join(", ")}</small></> : null}</td>
+                    <td><span className={`env-badge ${env.mode}`}>{env.mode}</span></td>
+                    <td><small>{env.host}</small></td>
+                    <td>
+                      {env.orders_allowed && env.order_ready ? (
+                        <span className="trade-status submitted">enabled</span>
+                      ) : env.order_ready ? (
+                        <span className="trade-status rejected" title={env.notes}>off</span>
+                      ) : (
+                        <small>not wired</small>
+                      )}
+                    </td>
+                    <td><small>{env.credentials_present ? "loaded" : env.credentials.join(", ")}</small></td>
+                    <td>
+                      {env.probe ? (
+                        <span className={`venue-probe ${env.probe.reachability}`} title={env.probe.detail}>
+                          {env.probe.reachability.replace("_", " ")}
+                          <small>{env.probe.http_status ?? "—"} · {env.probe.latency_ms}ms</small>
+                        </span>
+                      ) : (
+                        <small>not probed</small>
+                      )}
+                    </td>
+                  </tr>
+                )),
+              )}
             </tbody></table></div>
           )}
           {!venues && <div className="empty-state"><strong>Venue list unavailable</strong><span>Sign in again or reload the page.</span></div>}
-          <p className="venue-footnote">A 451 or 403 means the request reached the venue and your datacentre range was refused: change region, not firewall rules. Run <code>scripts/check_egress.sh</code> on the API host for the same view from the shell.</p>
+          <p className="venue-footnote">
+            Demo orders need <code>VENUE_ORDERS_ENABLED=true</code>; live orders additionally need the venue in
+            <code>VENUE_LIVE_ENABLED</code>. A 451 or 403 means the request reached the venue and your datacentre range was refused.
+            Run <code>scripts/check_egress.sh</code> on the API host for the same view from the shell.
+          </p>
         </section>
 
         <section className="panel history-panel" id="history">

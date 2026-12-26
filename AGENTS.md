@@ -69,13 +69,15 @@ Keep these controls intact when you change anything:
 21. `GET /api/system/live-readiness` is the single place that lists what is missing before a real-money
     order can be placed (account, toggle, goals, caps, TLS, store, kill switch). Keep it honest: it must
     never report ready for a check the execution path would still reject.
-22. One venue routes orders today: Deriv. Every other venue in `app/venues.py` is a capability record and
-    must stay that way until it ships with (a) a registry entry, (b) fake-server tests, and (c) the same
-    execution lock, audit row, stake caps and kill switch. Never add a venue path that skips them, and
-    never claim a venue is supported while its `trade_path` still says "not implemented".
-23. Market data from a venue without credentials must stay read-only (`app/binance.py`). No API key may be
+22. Every venue is registered twice (`demo` and `live`) in `app/venues.py` even when only one environment
+    exists in practice. Never let a call default to live: `mode` is always an explicit argument backed by
+    separate credentials (`*_LIVE_*`) and a `VENUE_LIVE_ENABLED` allowlist entry.
+23. Venue orders reuse the Deriv gates: kill switch, hourly cap per `<venue>-<mode>`, stake caps (priced to
+    notional first for OANDA), per-user execution lock and an `order_audit` row. A new venue path that skips
+    any of them is a bug, not a feature.
+24. Market data from a venue without credentials must stay read-only (`app/binance.py`). No API key may be
     stored outside `TOKEN_ENCRYPTION_KEY` encryption, even for a read-only call.
-24. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
+25. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
     stored ticks reach `MIN_SAMPLES`, and `symbol_calibration` shrinks small samples toward the global
     prior (`prior_weight`). Do not remove either guard to make a number look better.
 
@@ -98,6 +100,9 @@ instead of shipping it.
 | `backend/app/live_setup.py` | Live-trading readiness checks behind `/api/system/live-readiness` |
 | `backend/app/venues.py` | Venue registry (Deriv, Binance, Bybit, OANDA, FXCM, IBKR, cTrader, MT5) + egress probe |
 | `backend/app/binance.py` | Read-only Binance public market data |
+| `backend/app/binance_spot.py` | Binance Spot signed client (testnet and live) |
+| `backend/app/oanda.py` | OANDA v20 client (practice and live) |
+| `backend/app/venue_http.py` | Shared venue HTTP transport with cold-start retry |
 | `scripts/check_egress.sh` | Venue reachability check + firewall allowlist |
 | `scripts/backup.sh` | `pg_dump` helper for the Postgres volume (keeps `TOKEN_ENCRYPTION_KEY` warning) |
 | `backend/app/ticks.py` | Tick persistence (`tick_samples`) and coverage reporting |

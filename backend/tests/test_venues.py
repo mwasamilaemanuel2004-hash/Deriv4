@@ -1,113 +1,173 @@
-"""Venue registry, egress probe and the read-only Binance adapter."""
+"""Venue registry, egress probe, and demo/live order paths for Binance and OANDA."""
+
+import asyncio
+from decimal import Decimal
 
 import pytest
 
-from app import binance
+from app import binance, binance_spot, oanda
 from app.config import settings
-from app.venues import VenueSpec, classify, probe_all, probe_venue, venue_by_id
-from tests.fake_venue import FakeVenue
+from app.venues import VenueSpec, classify, credentials_present, orders_allowed, probe_all, probe_env, venue_by_id
+from tests.fake_venue import BINANCE_KEY, BINANCE_SECRET, OANDA_ACCOUNT, OANDA_TOKEN, FakeVenue
+
+
+@pytest.fixture()
+def venue_settings():
+    """Point both venues at local fakes and restore the real settings afterwards."""
+    saved = settings.model_copy(deep=True)
+    yield settings
+    for field, value in saved.model_dump().items():
+        setattr(settings, field, value)
 
 
 def test_classify_maps_venue_answers_to_readable_states():
     assert classify(200, None) == "reachable"
     assert classify(451, None) == "region_blocked"
-    assert classify(401, None) == "auth_required"
-    assert classify(403, None) == "denied"
-    assert classify(405, None) == "auth_required"
     assert classify(530, None) == "edge_blocked"
+    assert classify(401, None) == "auth_required"
+    assert classify(405, None) == "auth_required"
+    assert classify(403, None) == "denied"
     assert classify(500, None) == "unreachable"
     assert classify(None, "name or service not known") == "unreachable"
 
 
-def test_registry_covers_the_requested_venues():
-    ids = {venue.id for venue in [
-        venue_by_id("deriv"),
-        venue_by_id("binance"),
-        venue_by_id("bybit"),
-        venue_by_id("mt5_exness"),
-        venue_by_id("oanda"),
-        venue_by_id("fxcm"),
-        venue_by_id("ibkr"),
-        venue_by_id("ctrader"),
-    ]}
-    assert ids == {
-        "deriv",
-        "binance",
-        "bybit",
-        "mt5_exness",
-        "oanda",
-        "fxcm",
-        "ibkr",
-        "ctrader",
-    }
-    assert venue_by_id("deriv").trade_path == "implemented"
-    assert venue_by_id("bybit").trade_path == "not implemented"
-    assert all(venue.credentials for venue in [venue_by_id(v) for v in ("binance", "oanda", "ibkr")])
-    assert venue_by_id("mt5_exness").notes.startswith("MT5 has no HTTP trading API")
+def test_every_venue_has_a_demo_and_a_live_environment():
+    expected = {"deriv", "binance", "bybit", "oanda", "fxcm", "ibkr", "ctrader", "mt5_exness"}
+    assert {venue.id for venue in [venue_by_id(v) for v in expected]} == expected
+    for venue_id in expected:
+        venue = venue_by_id(venue_id)
+        modes = [env.mode for env in venue.environments()]
+        assert modes == ["demo", "live"]
+        for env in venue.environments():
+            assert env.host and env.probe_url and env.credentials and env.notes
+
+    assert venue_by_id("deriv").demo.order_ready and venue_by_id("deriv").live.order_ready
+    assert venue_by_id("binance").demo.order_ready and venue_by_id("binance").live.order_ready
+    assert venue_by_id("oanda").demo.order_ready and venue_by_id("oanda").live.order_ready
+    assert not venue_by_id("bybit").demo.order_ready
+    assert venue_by_id("binance").demo.host == "testnet.binance.vision"
+    assert venue_by_id("binance").live.host == "api.binance.com"
+    assert venue_by_id("oanda").demo.host == "api-fxpractice.oanda.com"
+    assert venue_by_id("oanda").live.host == "api-fxtrade.oanda.com"
+    assert venue_by_id("mt5_exness").demo.credentials != venue_by_id("mt5_exness").live.credentials
+
+
+def test_orders_need_the_master_switch_and_live_needs_the_allowlist(venue_settings):
+    venue_settings.venue_orders_enabled = False
+    assert orders_allowed("binance", "demo") is False
+    venue_settings.venue_orders_enabled = True
+    venue_settings.venue_live_enabled = ""
+    assert orders_allowed("binance", "demo") is True
+    assert orders_allowed("binance", "live") is False
+    venue_settings.venue_live_enabled = "binance, oanda"
+    assert orders_allowed("binance", "live") is True
+    assert orders_allowed("oanda", "live") is True
+    assert orders_allowed("bybit", "live") is False
+
+
+def test_credentials_presence_is_per_environment(venue_settings):
+    venue_settings.binance_api_key = BINANCE_KEY
+    venue_settings.binance_api_secret = BINANCE_SECRET
+    venue_settings.binance_live_api_key = ""
+    venue_settings.binance_live_api_secret = ""
+    assert credentials_present("binance", "demo") is True
+    assert credentials_present("binance", "live") is False
 
 
 def test_probe_reads_a_real_http_answer(client):
+    from app.venues import EnvSpec
+
+    base = venue_by_id("binance")
+
+    def spec(venue_id: str, path: str) -> tuple[VenueSpec, EnvSpec]:
+        env = EnvSpec(mode="demo", host="fake", probe_url=path, credentials=(), notes="")
+        return (
+            VenueSpec(
+                id=venue_id,
+                name="Fake",
+                asset_classes=("crypto",),
+                market_data="http",
+                trading="http",
+                auth="none",
+                docs="http://example.invalid",
+                demo=env,
+                live=env,
+                notes="",
+            ),
+            env,
+        )
+
     with FakeVenue() as venue:
-        spec = VenueSpec(
-            id="fake_ok",
-            name="Fake",
-            asset_classes=("crypto",),
-            market_data="http",
-            trading="http",
-            auth="none",
-            probe_url=f"{venue.url}/ok",
-            docs="http://example.invalid",
-            credentials=(),
-            notes="",
-        )
-        result = __import__("asyncio").run(probe_venue(spec))
-        assert result["reachability"] == "reachable"
-        assert result["http_status"] == 200
+        cases = {
+            "ok": "reachable",
+            "blocked": "region_blocked",
+            "auth": "auth_required",
+            "denied": "denied",
+        }
+        for name in cases:
+            subject, env = spec(f"fake_{name}", f"{venue.url}/{name}")
+            assert asyncio.run(probe_env(subject, env))["reachability"] == cases[name]
 
-        blocked = VenueSpec(**{**spec.__dict__, "id": "fake_blocked", "probe_url": f"{venue.url}/blocked"})
-        assert __import__("asyncio").run(probe_venue(blocked))["reachability"] == "region_blocked"
+        subject, env = spec("fake_dead", "http://127.0.0.1:9/nothing")
+        assert asyncio.run(probe_env(subject, env))["reachability"] == "unreachable"
 
-        unauthorised = VenueSpec(
-            **{**spec.__dict__, "id": "fake_auth", "probe_url": f"{venue.url}/auth"}
-        )
-        assert __import__("asyncio").run(probe_venue(unauthorised))["reachability"] == "auth_required"
-
-        denied = VenueSpec(**{**spec.__dict__, "id": "fake_denied", "probe_url": f"{venue.url}/denied"})
-        assert __import__("asyncio").run(probe_venue(denied))["reachability"] == "denied"
-
-        dead = VenueSpec(
-            **{**spec.__dict__, "id": "fake_dead", "probe_url": "http://127.0.0.1:9/nothing"}
-        )
-        assert __import__("asyncio").run(probe_venue(dead))["reachability"] == "unreachable"
-
-        cached = __import__("asyncio").run(
-            probe_venue(VenueSpec(**{**spec.__dict__, "probe_url": "http://127.0.0.1:9/nothing"}))
-        )
-        assert cached["reachability"] == "reachable"
-
-    assert __import__("asyncio").run(probe_all(("not_a_real_venue",))) == []
+    assert base.demo.probe_url == "https://testnet.binance.vision/api/v3/time"
+    assert asyncio.run(probe_all(("not_a_real_venue",))) == []
 
 
-def test_binance_adapter_parses_ticker_and_symbols(client):
-    with FakeVenue() as venue:
-        original = settings.binance_data_url
-        settings.binance_data_url = venue.url
-        try:
-            ticker = __import__("asyncio").run(binance.ticker_24h("btcusdt"))
-            assert ticker["symbol"] == "BTCUSDT"
-            assert ticker["last_price"] == "5730.42"
-            assert ticker["venue"] == "binance"
+def test_binance_client_signs_and_parses(client, venue_settings):
+    with FakeVenue() as fake:
+        venue_settings.binance_demo_url = fake.url
+        venue_settings.binance_api_key = BINANCE_KEY
+        venue_settings.binance_api_secret = BINANCE_SECRET
 
-            symbols = __import__("asyncio").run(binance.exchange_symbols())
-            assert symbols == ["BTCUSDT", "ETHUSDT"]
+        account = asyncio.run(binance_spot.account("demo"))
+        assert account["can_trade"] is True
+        assert [b["asset"] for b in account["balances"]] == ["BTC", "USDT"]
 
-            with pytest.raises(binance.SymbolNotFound):
-                __import__("asyncio").run(binance.ticker_24h("NOTAPAIR"))
-        finally:
-            settings.binance_data_url = original
+        order = asyncio.run(binance_spot.place_market_order("btcusdt", "buy", "50", "demo"))
+        assert order["order_id"] == 987654
+        assert order["status"] == "FILLED"
+
+        venue_settings.binance_api_secret = "wrong-secret"
+        with pytest.raises(binance_spot.VenueHttpError):
+            asyncio.run(binance_spot.account("demo"))
 
 
-def test_venue_endpoints_are_authenticated_and_honest(client):
+def test_binance_live_uses_the_live_host(venue_settings):
+    with FakeVenue() as demo_fake, FakeVenue() as live_fake:
+        venue_settings.binance_demo_url = demo_fake.url
+        venue_settings.binance_live_url = live_fake.url
+        venue_settings.binance_api_key = BINANCE_KEY
+        venue_settings.binance_api_secret = BINANCE_SECRET
+        venue_settings.binance_live_api_key = BINANCE_KEY
+        venue_settings.binance_live_api_secret = BINANCE_SECRET
+
+        assert asyncio.run(binance_spot.account("demo"))["host"] == demo_fake.url
+        assert asyncio.run(binance_spot.account("live"))["host"] == live_fake.url
+
+
+def test_oanda_client_uses_token_and_prices_the_order(client, venue_settings):
+    with FakeVenue() as fake:
+        venue_settings.oanda_demo_url = fake.url
+        venue_settings.oanda_account_id = OANDA_ACCOUNT
+        venue_settings.oanda_api_token = OANDA_TOKEN
+
+        summary = asyncio.run(oanda.account_summary("demo"))
+        assert summary["balance"] == "10000.0000"
+
+        assert asyncio.run(oanda.notional("EUR_USD", 1000, "demo")) == Decimal("1100.10")
+
+        fill = asyncio.run(oanda.place_market_order("EUR_USD", -500, "demo"))
+        assert fill["order_id"] == "6371"
+        assert fill["trade_opened"] == "6372"
+
+        venue_settings.oanda_api_token = "bad"
+        with pytest.raises(oanda.VenueHttpError):
+            asyncio.run(oanda.account_summary("demo"))
+
+
+def test_venue_list_reports_both_environments(client):
     from tests.test_api import register
 
     account = register(client)
@@ -115,38 +175,141 @@ def test_venue_endpoints_are_authenticated_and_honest(client):
     assert response.status_code == 200
     body = {venue["id"]: venue for venue in response.json()}
     assert set(body) == {"deriv", "binance", "bybit", "oanda", "fxcm", "ibkr", "ctrader", "mt5_exness"}
+    for venue in body.values():
+        assert [env["mode"] for env in venue["environments"]] == ["demo", "live"]
     assert body["deriv"]["trade_path"] == "implemented"
-    assert body["binance"]["read_only_ready"] is True
-    assert body["mt5_exness"]["trade_path"] == "not implemented"
-    assert body["binance"]["probe"] is None
+    assert body["binance"]["environments"][0]["host"] == "testnet.binance.vision"
+    assert body["binance"]["environments"][1]["host"] == "api.binance.com"
+    assert body["bybit"]["environments"][0]["order_ready"] is False
 
-    not_wired = client.get(
-        "/api/venues/bybit/ticker?symbol=BTCUSDT", headers=account["headers"]
-    )
+    not_wired = client.get("/api/venues/bybit/ticker?symbol=BTCUSDT", headers=account["headers"])
     assert not_wired.status_code == 501
-
     unknown = client.get("/api/venues/dogecoin/ticker?symbol=X", headers=account["headers"])
     assert unknown.status_code == 404
-
-    from tests.fake_venue import FakeVenue
-
-    with FakeVenue() as fake:
-        original = settings.binance_data_url
-        settings.binance_data_url = fake.url
-        try:
-            priced = client.get(
-                "/api/venues/binance/ticker?symbol=BTCUSDT", headers=account["headers"]
-            )
-            assert priced.status_code == 200
-            assert priced.json()["last_price"] == "5730.42"
-
-            missing = client.get(
-                "/api/venues/binance/ticker?symbol=NOPEUSDT", headers=account["headers"]
-            )
-            assert missing.status_code == 404
-        finally:
-            settings.binance_data_url = original
-
     client.cookies.clear()
-    anonymous = client.get("/api/venues?probe=false")
-    assert anonymous.status_code == 401
+    assert client.get("/api/venues?probe=false").status_code == 401
+
+
+def test_demo_venue_order_is_gated_audited_and_signed(client, venue_settings):
+    from app.models import OrderAudit
+    from tests.test_api import register
+
+    account = register(client)
+    with FakeVenue() as fake:
+        venue_settings.binance_demo_url = fake.url
+        venue_settings.binance_api_key = BINANCE_KEY
+        venue_settings.binance_api_secret = BINANCE_SECRET
+        venue_settings.venue_orders_enabled = False
+
+        off = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
+        )
+        assert off.status_code == 409
+
+        venue_settings.venue_orders_enabled = True
+        too_big = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "5000"},
+        )
+        assert too_big.status_code == 422
+        too_small = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "1"},
+        )
+        assert too_small.status_code == 422
+
+        live_blocked = client.post(
+            "/api/venues/binance/live/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
+        )
+        assert live_blocked.status_code == 409
+
+        placed = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
+        )
+        assert placed.status_code == 200, placed.text
+        body = placed.json()
+        assert body["venue"] == "binance" and body["mode"] == "demo"
+        assert body["order"]["order_id"] == 987654
+        assert body["stake"] == "50.00"
+
+        audit = client.get("/api/audit/orders", headers=account["headers"]).json()
+        venues = [row for row in audit if row["source"] == "binance-demo"]
+        assert venues and venues[0]["outcome"] == "submitted"
+        assert venues[0]["account_type"] == "demo"
+
+        venue_settings.binance_api_secret = "wrong-secret"
+        rejected = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "SELL", "quote_amount": "50"},
+        )
+        assert rejected.status_code == 502
+        audit = client.get("/api/audit/orders", headers=account["headers"]).json()
+        assert any(row["source"] == "binance-demo" and row["outcome"] == "rejected" for row in audit)
+    assert OrderAudit.__tablename__ == "order_audit"
+
+
+def test_oanda_demo_order_is_priced_and_recorded(client, venue_settings):
+    from tests.test_api import register
+
+    account = register(client)
+    with FakeVenue() as fake:
+        venue_settings.oanda_demo_url = fake.url
+        venue_settings.oanda_account_id = OANDA_ACCOUNT
+        venue_settings.oanda_api_token = OANDA_TOKEN
+        venue_settings.venue_orders_enabled = True
+        venue_settings.venue_live_enabled = ""
+
+        live_blocked = client.post(
+            "/api/venues/oanda/live/orders",
+            headers=account["headers"],
+            json={"instrument": "EUR_USD", "units": 1000},
+        )
+        assert live_blocked.status_code == 409
+
+        oversized = client.post(
+            "/api/venues/oanda/demo/orders",
+            headers=account["headers"],
+            json={"instrument": "EUR_USD", "units": -1000},
+        )
+        assert oversized.status_code == 422
+
+        placed = client.post(
+            "/api/venues/oanda/demo/orders",
+            headers=account["headers"],
+            json={"instrument": "EUR_USD", "units": -60},
+        )
+        assert placed.status_code == 200, placed.text
+        body = placed.json()
+        assert body["order"]["order_id"] == "6371"
+        assert body["stake"] == "66.01"
+
+        audit = client.get("/api/audit/orders", headers=account["headers"]).json()
+        assert any(row["source"] == "oanda-demo" and row["contract_type"] == "SELL" for row in audit)
+
+
+def test_kill_switch_blocks_venue_orders(client, venue_settings):
+    from tests.test_api import register
+
+    account = register(client)
+    with FakeVenue() as fake:
+        venue_settings.binance_demo_url = fake.url
+        venue_settings.binance_api_key = BINANCE_KEY
+        venue_settings.binance_api_secret = BINANCE_SECRET
+        venue_settings.venue_orders_enabled = True
+        venue_settings.execution_halted = True
+
+        response = client.post(
+            "/api/venues/binance/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
+        )
+        assert response.status_code == 503

@@ -319,3 +319,17 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
   font-size: 0.78rem;
   opacity: 0.7;
 }
+
+.env-badge {
+  display: inline-block;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.env-badge.demo { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+.env-badge.live { background: rgba(239, 68, 68, 0.16); color: #ef4444; }
+
+.venue-row.live td:first-child { border-left: 2px solid rgba(239, 68, 68, 0.5); }

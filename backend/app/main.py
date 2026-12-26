@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 import jwt
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response, status
 from sqlalchemy import distinct, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -16,7 +16,7 @@ from app.backtest import run_walk_forward
 from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
-from app import binance
+from app import binance, binance_spot, oanda
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -26,7 +26,16 @@ from app.calibration import (
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.live_setup import build_readiness
-from app.venues import VENUES, cached_probe, probe_all, venue_by_id
+from app.venue_http import VenueHttpError
+from app.venues import (
+    VENUES,
+    cached_probe,
+    credentials_present,
+    env_credentials,
+    orders_allowed,
+    probe_all,
+    venue_by_id,
+)
 from app.locks import user_execution_lock
 from app.models import (
     AgentRun,
@@ -51,7 +60,11 @@ from app.schemas import (
     BacktestFoldOut,
     BacktestOut,
     BacktestRequest,
+    BinanceOrderIn,
     LiveReadinessOut,
+    OandaOrderIn,
+    VenueOrderOut,
+    VenueEnvOut,
     VenueOut,
     VenueTickerOut,
     MarketOut,
@@ -393,17 +406,22 @@ def quant_calibration_backfill(user: CurrentUser, db: DbSession) -> dict[str, in
 
 @app.get("/api/venues", response_model=list[VenueOut])
 async def list_venues(user: CurrentUser, probe: bool = False) -> list[VenueOut]:
-    """Every venue Deriv4 knows about, with credentials, docs and egress status.
+    """Every venue Deriv4 knows about, in both environments, with credentials and egress status.
 
     `probe=true` re-tests reachability (cached for five minutes); the default only reports cached results
-    so loading the dashboard never waits on eight TLS handshakes.
+    so loading the dashboard never waits on a burst of TLS handshakes.
     """
     if probe:
         results = await probe_all()
     else:
-        cached = [await cached_probe(venue.id) for venue in VENUES]
-        results = [result for result in cached if result is not None]
-    probes = {result["venue"]: result for result in results}
+        cached = []
+        for venue in VENUES:
+            for env in venue.environments():
+                result = await cached_probe(venue.id, env.mode)
+                if result is not None:
+                    cached.append(result)
+        results = cached
+    probes = {(result["venue"], result["mode"]): result for result in results}
     return [
         VenueOut(
             id=venue.id,
@@ -413,14 +431,233 @@ async def list_venues(user: CurrentUser, probe: bool = False) -> list[VenueOut]:
             trading=venue.trading,
             auth=venue.auth,
             docs=venue.docs,
-            credentials=list(venue.credentials),
             notes=venue.notes,
             read_only_ready=venue.read_only_ready,
             trade_path=venue.trade_path,
-            probe=probes.get(venue.id),
+            environments=[
+                VenueEnvOut(
+                    mode=env.mode,
+                    host=env.host,
+                    probe_url=env.probe_url,
+                    credentials=list(env.credentials),
+                    credentials_present=credentials_present(venue.id, env.mode),
+                    order_ready=env.order_ready,
+                    orders_allowed=orders_allowed(venue.id, env.mode),
+                    notes=env.notes,
+                    probe=probes.get((venue.id, env.mode)),
+                )
+                for env in venue.environments()
+            ],
         )
         for venue in VENUES
     ]
+
+
+def venue_config_guard(venue_id: str, mode: str) -> None:
+    """Switch, allowlist, kill switch and credentials: all checked before any venue call."""
+    if not settings.venue_orders_enabled:
+        raise HTTPException(
+            status_code=409,
+            detail="Venue order routing is off. Set VENUE_ORDERS_ENABLED=true to allow demo orders.",
+        )
+    if not orders_allowed(venue_id, mode):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Live order routing for {venue_id} is not enabled. Demo works out of the box; "
+                "live needs the venue listed in VENUE_LIVE_ENABLED."
+            ),
+        )
+    ensure_execution_allowed()
+    if not credentials_present(venue_id, mode):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Missing credentials for {venue_id} {mode}: "
+                f"{', '.join(env_credentials(venue_id, mode))}."
+            ),
+        )
+
+
+def venue_size_guard(stake: Decimal) -> None:
+    """Stake caps are shared with Deriv, so a venue order cannot outsize a Deriv one."""
+    if stake < settings.min_crypto_trade_stake:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Minimum venue order size is {settings.min_crypto_trade_stake}.",
+        )
+    if stake > settings.max_trade_stake:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Venue order exceeds the configured maximum of {settings.max_trade_stake}.",
+        )
+
+
+def venue_order_guard(venue_id: str, mode: str, stake: Decimal) -> None:
+    venue_config_guard(venue_id, mode)
+    venue_size_guard(stake)
+
+
+def venue_orders_last_hour(db: Session, user_id: int, source: str) -> int:
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    return int(
+        db.scalar(
+            select(func.count(OrderAudit.id)).where(
+                OrderAudit.user_id == user_id,
+                OrderAudit.source == source,
+                OrderAudit.outcome == "submitted",
+                OrderAudit.created_at >= cutoff,
+            )
+        )
+        or 0
+    )
+
+
+def record_venue_attempt(
+    db: Session,
+    user: User,
+    *,
+    venue_id: str,
+    mode: str,
+    symbol: str,
+    contract_type: str,
+    stake: Decimal,
+    currency: str,
+    outcome: str,
+    reason: str | None = None,
+) -> None:
+    db.add(
+        OrderAudit(
+            user_id=user.id,
+            trade_id=None,
+            source=f"{venue_id}-{mode}",
+            account_type=mode,
+            symbol=symbol[:32],
+            contract_type=contract_type[:16],
+            stake=stake,
+            currency=currency,
+            outcome=outcome,
+            reason=(reason or "")[:512] or None,
+        )
+    )
+    db.commit()
+
+
+async def venue_order(
+    db: Session,
+    user: User,
+    *,
+    venue_id: str,
+    mode: str,
+    symbol: str,
+    contract_type: str,
+    stake: Decimal,
+    place,
+) -> VenueOrderOut:
+    venue_order_guard(venue_id, mode, stake)
+    source = f"{venue_id}-{mode}"
+    if venue_orders_last_hour(db, user.id, source) >= settings.max_orders_per_hour:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Hourly cap reached for {source} ({settings.max_orders_per_hour} per hour).",
+        )
+    async with user_execution_lock(user.id):
+        try:
+            order = await place()
+        except (VenueHttpError, binance_spot.BinanceSpotError, oanda.OandaError) as exc:
+            record_venue_attempt(
+                db,
+                user,
+                venue_id=venue_id,
+                mode=mode,
+                symbol=symbol,
+                contract_type=contract_type,
+                stake=stake,
+                currency="USD",
+                outcome="rejected",
+                reason=str(exc),
+            )
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        record_venue_attempt(
+            db,
+            user,
+            venue_id=venue_id,
+            mode=mode,
+            symbol=symbol,
+            contract_type=contract_type,
+            stake=stake,
+            currency="USD",
+            outcome="submitted",
+        )
+    return VenueOrderOut(
+        venue=venue_id, mode=mode, accepted=True, stake=stake, currency="USD", order=order
+    )
+
+
+VenueMode = Annotated[Literal["demo", "live"], Path()]
+
+
+@app.get("/api/venues/{venue_id}/{mode}/account")
+async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> dict:
+    """Balances for a venue environment, so an operator can confirm which account is wired."""
+    if venue_id == "binance":
+        return await binance_spot.account(mode)
+    if venue_id == "oanda":
+        return await oanda.account_summary(mode)
+    raise HTTPException(
+        status_code=501, detail=f"Account lookup is not wired for {venue_id} yet; see /api/venues."
+    )
+
+
+@app.post("/api/venues/binance/{mode}/orders", response_model=VenueOrderOut)
+async def binance_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await binance_spot.place_market_order(
+            body.symbol, body.side, str(stake), mode=mode
+        )
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="binance",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        place=place,
+    )
+
+
+@app.post("/api/venues/oanda/{mode}/orders", response_model=VenueOrderOut)
+async def oanda_venue_order(
+    mode: VenueMode, body: OandaOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    if body.units == 0:
+        raise HTTPException(status_code=422, detail="units must be non-zero.")
+    venue_config_guard("oanda", mode)
+    try:
+        stake = await oanda.notional(body.instrument.upper(), body.units, mode)
+    except (VenueHttpError, oanda.OandaError) as exc:
+        raise HTTPException(status_code=502, detail=f"Could not price the order: {exc}") from exc
+
+    async def place() -> dict:
+        return await oanda.place_market_order(body.instrument.upper(), body.units, mode)
+
+    venue_size_guard(stake)
+    return await venue_order(
+        db,
+        user,
+        venue_id="oanda",
+        mode=mode,
+        symbol=body.instrument.upper(),
+        contract_type="BUY" if body.units > 0 else "SELL",
+        stake=stake,
+        place=place,
+    )
 
 
 @app.get("/api/venues/{venue_id}/ticker", response_model=VenueTickerOut)

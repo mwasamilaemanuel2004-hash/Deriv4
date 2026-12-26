@@ -47,6 +47,21 @@ services:
       TICK_RETENTION_DAYS: ${TICK_RETENTION_DAYS:-30}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
       RETENTION_INTERVAL_HOURS: ${RETENTION_INTERVAL_HOURS:-6}
+      VENUE_ORDERS_ENABLED: ${VENUE_ORDERS_ENABLED:-false}
+      VENUE_LIVE_ENABLED: ${VENUE_LIVE_ENABLED:-}
+      BINANCE_DATA_URL: ${BINANCE_DATA_URL:-https://data-api.binance.vision}
+      BINANCE_DEMO_URL: ${BINANCE_DEMO_URL:-https://testnet.binance.vision}
+      BINANCE_LIVE_URL: ${BINANCE_LIVE_URL:-https://api.binance.com}
+      BINANCE_API_KEY: ${BINANCE_API_KEY:-}
+      BINANCE_API_SECRET: ${BINANCE_API_SECRET:-}
+      BINANCE_LIVE_API_KEY: ${BINANCE_LIVE_API_KEY:-}
+      BINANCE_LIVE_API_SECRET: ${BINANCE_LIVE_API_SECRET:-}
+      OANDA_DEMO_URL: ${OANDA_DEMO_URL:-https://api-fxpractice.oanda.com}
+      OANDA_LIVE_URL: ${OANDA_LIVE_URL:-https://api-fxtrade.oanda.com}
+      OANDA_ACCOUNT_ID: ${OANDA_ACCOUNT_ID:-}
+      OANDA_API_TOKEN: ${OANDA_API_TOKEN:-}
+      OANDA_LIVE_ACCOUNT_ID: ${OANDA_LIVE_ACCOUNT_ID:-}
+      OANDA_LIVE_API_TOKEN: ${OANDA_LIVE_API_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
