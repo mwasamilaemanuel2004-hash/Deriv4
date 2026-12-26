@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Activity, ArrowRight, ShieldCheck } from "lucide-react";
-import { api, type User } from "./api";
+import { api, logout, type User } from "./api";
 import { Dashboard } from "./Dashboard";
 
 interface AuthResponse {
@@ -8,7 +8,7 @@ interface AuthResponse {
   user: User;
 }
 
-function AuthPanel({ onLogin }: { onLogin: (data: AuthResponse) => void }) {
+export function AuthPanel({ onLogin }: { onLogin: (data: AuthResponse) => void }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -67,24 +67,21 @@ function AuthPanel({ onLogin }: { onLogin: (data: AuthResponse) => void }) {
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem("deriv4_token")));
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (!localStorage.getItem("deriv4_token")) return;
     api<User>("/auth/me")
       .then(setUser)
-      .catch(() => localStorage.removeItem("deriv4_token"))
+      .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
 
   function signIn(data: AuthResponse) {
-    localStorage.setItem("deriv4_token", data.access_token);
     setUser(data.user);
   }
 
   function signOut() {
-    localStorage.removeItem("deriv4_token");
-    setUser(null);
+    void logout().finally(() => setUser(null));
   }
 
   if (loading) return <div className="loading-screen"><span className="spinner" /> Loading workspace...</div>;

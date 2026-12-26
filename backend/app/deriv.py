@@ -57,9 +57,41 @@ class DerivConnection:
         response = await self.call({"authorize": token})
         return response["authorize"]
 
-    async def active_symbols(self, landing_company: str = "svg") -> list[dict[str, Any]]:
-        response = await self.call({"active_symbols": "brief", "landing_company": landing_company})
+    async def active_symbols(self, landing_company: str | None = None) -> list[dict[str, Any]]:
+        request: dict[str, Any] = {"active_symbols": "brief", "product_type": "basic"}
+        if landing_company:
+            request["landing_company"] = landing_company
+        response = await self.call(request)
         return response.get("active_symbols", [])
+
+    async def all_active_symbols(self, landing_companies: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+        """Union of every catalogue visible to this app, not one landing company.
+
+        The request without `landing_company` returns what Deriv resolves for the app itself; the
+        configured companies are then merged in and any company Deriv rejects is skipped. Symbols are
+        deduplicated, preferring an entry whose exchange is open, so no pair or coin is dropped just
+        because it belongs to a different landing company.
+        """
+        merged: dict[str, dict[str, Any]] = {}
+
+        def absorb(entries: list[dict[str, Any]]) -> None:
+            for entry in entries:
+                symbol = str(entry.get("symbol") or "")
+                if not symbol:
+                    continue
+                current = merged.get(symbol)
+                if current is None or (
+                    bool(entry.get("exchange_is_open")) and not bool(current.get("exchange_is_open"))
+                ):
+                    merged[symbol] = entry
+
+        absorb(await self.active_symbols())
+        for company in landing_companies:
+            try:
+                absorb(await self.active_symbols(company))
+            except DerivAPIError:
+                continue
+        return sorted(merged.values(), key=lambda item: (str(item.get("market")), str(item.get("symbol"))))
 
     async def ticks_history(
         self,

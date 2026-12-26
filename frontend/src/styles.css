@@ -181,3 +181,55 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
   .connection-pill { max-width: 177px; overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
   .page-footer { flex-direction: column; line-height: 1.5; }
 }
+
+.trade-status.rejected, .trade-status.blocked { color: #ffaaaa; background: #3d292c; border-color: #684448; }
+.trade-status.submitted { color: var(--lime); }
+.account-switcher { background: #161d1f; border: 1px solid #33403c; border-radius: 8px; color: #dfe7e2; font: 11px "DM Mono", monospace; padding: 6px 8px; margin-right: 10px; }
+.quant-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 14px; }
+.backtest-card { display: flex; flex-direction: column; gap: 2px; border: 1px solid #3b4a42; border-radius: 8px; background: #1b2422; padding: 9px 12px; }
+.backtest-card span { color: #8fa39a; font: 9px "DM Mono", monospace; letter-spacing: 0.06em; }
+.backtest-card strong { color: #c3e89b; font-size: 13px; }
+.backtest-card small { color: #8fa39a; font: 10px "DM Mono", monospace; }
+.audit-panel td { font-size: 11px; }
+.audit-panel td small { display: block; color: #7d8b86; font: 9px "DM Mono", monospace; }
+
+.auto-horizon .checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+}
+
+.horizon-scan {
+  margin-top: 0.75rem;
+  border: 1px solid var(--border, #1f2937);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+  font-size: 0.8rem;
+}
+
+.horizon-scan > span {
+  display: block;
+  margin-bottom: 0.4rem;
+  letter-spacing: 0.08em;
+  opacity: 0.7;
+}
+
+.horizon-scan table,
+.backtest-card.calibration table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.horizon-scan th,
+.horizon-scan td,
+.backtest-card.calibration th,
+.backtest-card.calibration td {
+  text-align: left;
+  padding: 0.25rem 0.4rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.horizon-scan tr.selected td {
+  font-weight: 600;
+}

@@ -1,7 +1,17 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -17,9 +27,10 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
+    token_version: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    account: Mapped["TradingAccount | None"] = relationship(
-        back_populates="user", cascade="all, delete-orphan", uselist=False
+    accounts: Mapped[list["TradingAccount"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
     trades: Mapped[list["Trade"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
@@ -28,16 +39,17 @@ class User(Base):
 
 class TradingAccount(Base):
     __tablename__ = "trading_accounts"
-    __table_args__ = (UniqueConstraint("user_id", name="uq_trading_accounts_user_id"),)
+    __table_args__ = (UniqueConstraint("user_id", "login_id", name="uq_trading_accounts_user_login"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     account_type: Mapped[str] = mapped_column(String(8))
     login_id: Mapped[str] = mapped_column(String(32))
     currency: Mapped[str] = mapped_column(String(16))
     encrypted_token: Mapped[str] = mapped_column(String(1024))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    user: Mapped[User] = relationship(back_populates="account")
+    user: Mapped[User] = relationship(back_populates="accounts")
     trades: Mapped[list["Trade"]] = relationship(back_populates="account")
 
 
@@ -91,3 +103,48 @@ class AgentSettings(Base):
     demo_automation_enabled: Mapped[bool] = mapped_column(default=False)
     live_execution_enabled: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class OrderAudit(Base):
+    """Append-only record of every order attempt, including ones that never reached Deriv."""
+
+    __tablename__ = "order_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    trade_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source: Mapped[str] = mapped_column(String(24))
+    account_type: Mapped[str] = mapped_column(String(8))
+    symbol: Mapped[str] = mapped_column(String(32))
+    contract_type: Mapped[str] = mapped_column(String(16))
+    stake: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    currency: Mapped[str] = mapped_column(String(16))
+    outcome: Mapped[str] = mapped_column(String(16), index=True)
+    reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
+class SymbolCalibration(Base):
+    """Settled outcomes per symbol, feeding the Beta prior used for win probability."""
+
+    __tablename__ = "symbol_calibration"
+    __table_args__ = (UniqueConstraint("symbol", name="uq_symbol_calibration_symbol"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32))
+    wins: Mapped[int] = mapped_column(Integer, default=0)
+    trials: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class TickSample(Base):
+    """Stored Deriv ticks, used by the walk-forward backtest harness."""
+
+    __tablename__ = "tick_samples"
+    __table_args__ = (UniqueConstraint("symbol", "epoch", name="uq_tick_samples_symbol_epoch"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    epoch: Mapped[int] = mapped_column(Integer)
+    quote: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

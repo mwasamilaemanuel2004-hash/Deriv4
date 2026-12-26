@@ -1,6 +1,7 @@
 from bisect import bisect_left
-from decimal import Decimal
-from math import sqrt
+from decimal import ROUND_HALF_UP, Decimal
+from math import log, sqrt
+from statistics import pstdev
 from typing import Literal
 
 from app.schemas import AgentReport, TradeAnalysisOut
@@ -14,6 +15,9 @@ def estimate_win_probability(
     contract_type: Literal["CALL", "PUT"],
     duration: int,
     duration_unit: Literal["t", "s", "m", "h", "d"],
+    prior_weight: int = 20,
+    prior_wins: int = 0,
+    prior_losses: int = 0,
 ) -> tuple[Decimal, int, int, int]:
     if duration_unit == "t":
         horizon = duration
@@ -50,10 +54,43 @@ def estimate_win_probability(
     if observations == 0:
         return Decimal("0.5"), 0, 0, 0
 
-    probability = Decimal(successes) / Decimal(observations)
+    # Beta shrinkage: the flat prior (prior_weight/2 each side) keeps small samples near 0.5, and the
+    # per-symbol prior adds settled history so a market with a real edge converges faster.
+    alpha = Decimal(prior_weight) / 2 + Decimal(prior_wins)
+    beta = Decimal(prior_weight) / 2 + Decimal(prior_losses)
+    probability = (Decimal(successes) + alpha) / (Decimal(observations) + alpha + beta)
     standard_error = sqrt(float(probability * (1 - probability)) / observations)
     precision = max(0, min(99, round(100 * (1 - 1.96 * standard_error))))
     return probability, observations, successes, precision
+
+
+def volatility_regime(
+    ticks: list[tuple[int, float]],
+    lookback: int = 120,
+) -> tuple[Literal["calm", "normal", "volatile"], Decimal]:
+    """Compare recent realised volatility with the full window.
+
+    Ratio bands keep the label stable and cheap to explain: a recent stretch running at 1.5x the
+    window's own volatility is "volatile", 0.6x or less is "calm".
+    """
+    if len(ticks) < 3:
+        return "normal", Decimal("0")
+    returns = [
+        log(later / earlier)
+        for (_, earlier), (_, later) in zip(ticks, ticks[1:])
+        if earlier > 0 and later > 0
+    ]
+    if len(returns) < 3:
+        return "normal", Decimal("0")
+    baseline = pstdev(returns)
+    recent = pstdev(returns[-min(lookback, len(returns)):])
+    if baseline == 0:
+        return "normal", Decimal("0")
+    ratio = recent / baseline
+    regime: Literal["calm", "normal", "volatile"] = (
+        "volatile" if ratio >= 1.5 else "calm" if ratio <= 0.6 else "normal"
+    )
+    return regime, Decimal(str(round(recent, 8)))
 
 
 def review_trade(
@@ -70,6 +107,8 @@ def review_trade(
     daily_loss_limit: Decimal | None,
     demo_automation_enabled: bool,
     live_execution_enabled: bool,
+    orders_last_hour: int = 0,
+    max_orders_per_hour: int | None = None,
 ) -> tuple[Literal["enter", "signal", "wait"], list[AgentReport]]:
     market_open = analysis.exchange_is_open
     market_status: AgentStatus = "pass" if market_open else "block"
@@ -85,11 +124,15 @@ def review_trade(
         summary=market_summary,
     )
 
+    thin_volatile_sample = (
+        analysis.volatility_regime == "volatile" and analysis.sample_size < 60
+    )
     quant_pass = (
         analysis.sample_size >= 100
         and analysis.probability >= Decimal("0.58")
         and analysis.ev > 0
         and analysis.confidence >= 55
+        and not thin_volatile_sample
     )
     quant = AgentReport(
         name="Quant Analyst",
@@ -97,8 +140,10 @@ def review_trade(
         status="pass" if quant_pass else "block",
         summary=(
             f"p={analysis.probability:.3f}, EV={analysis.ev}, "
-            f"confidence={analysis.confidence}%, n={analysis.sample_size}; "
-            "these historical tick statistics are heuristic, not a forecast guarantee."
+            f"confidence={analysis.confidence}%, n={analysis.sample_size}, "
+            f"regime={analysis.volatility_regime}"
+            + (", volatile regime with a thin sample" if thin_volatile_sample else "")
+            + "; these calibrated tick statistics are heuristic, not a forecast guarantee."
         ),
     )
 
@@ -117,6 +162,10 @@ def review_trade(
         risk_reasons.append("daily profit target has been reached")
     if daily_loss_limit is not None and daily_profit <= -daily_loss_limit:
         risk_reasons.append("daily loss limit has been reached")
+    if max_orders_per_hour is not None and orders_last_hour >= max_orders_per_hour:
+        risk_reasons.append(
+            f"hourly order cap reached ({orders_last_hour} of {max_orders_per_hour} in the last hour)"
+        )
     if account_type == "demo" and not demo_automation_enabled:
         risk_reasons.append("demo agent trading is disabled in settings")
     risk_pass = not risk_reasons
@@ -177,3 +226,47 @@ def review_trade(
         summary=execution_summary,
     )
     return decision, [market, quant, risk, goal_manager, execution]
+
+
+HORIZON_CANDIDATES: tuple[tuple[int, Literal["t"]], ...] = ((1, "t"), (3, "t"), (5, "t"), (10, "t"))
+
+
+def horizon_scan(
+    ticks: list[tuple[int, float]],
+    contract_type: Literal["CALL", "PUT"],
+    payout_ratio: Decimal,
+    prior_wins: int = 0,
+    prior_losses: int = 0,
+    candidates: tuple[tuple[int, Literal["t"]], ...] = HORIZON_CANDIDATES,
+) -> list[dict[str, object]]:
+    """Expected value per candidate horizon, so the desk picks a duration instead of assuming one.
+
+    `payout_ratio` is payout per unit stake from the proposal. EV is expressed per unit stake so
+    horizons with different payouts stay comparable.
+    """
+    scan: list[dict[str, object]] = []
+    for duration, unit in candidates:
+        probability, observations, successes, confidence = estimate_win_probability(
+            ticks,
+            contract_type,
+            duration,
+            unit,
+            prior_wins=prior_wins,
+            prior_losses=prior_losses,
+        )
+        if observations == 0:
+            continue
+        ev = (probability * payout_ratio) - Decimal("1")
+        scan.append(
+            {
+                "duration": duration,
+                "duration_unit": unit,
+                "probability": probability,
+                "ev": ev,
+                "sample_size": observations,
+                "wins": successes,
+                "confidence": confidence,
+            }
+        )
+    scan.sort(key=lambda option: (option["ev"], option["confidence"]), reverse=True)
+    return scan

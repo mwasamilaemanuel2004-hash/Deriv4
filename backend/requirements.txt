@@ -8,3 +8,4 @@ pwdlib[argon2]>=0.2,<1
 PyJWT>=2.9,<3
 cryptography>=43,<46
 websockets>=13,<16
+redis>=5,<6

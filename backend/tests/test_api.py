@@ -150,8 +150,10 @@ def test_markets_listing_includes_closed_and_crypto_symbols(client):
     assert response.status_code == 200
     markets = response.json()
     by_symbol = {market["symbol"]: market for market in markets}
-    assert set(by_symbol) == {"R_100", "cryBTCUSD", "CLOSEDIDX"}
-    assert by_symbol["CLOSEDIDX"]["exchange_is_open"] is False
+    # The catalogue is the union across landing companies, so every pair the fake server exposes is
+    # listed. CLOSEDIDX is closed on the default catalogue but open for malta: the open entry wins.
+    assert {"R_100", "cryBTCUSD", "CLOSEDIDX"} <= set(by_symbol)
+    assert by_symbol["CLOSEDIDX"]["exchange_is_open"] is True
     assert by_symbol["cryBTCUSD"]["market"] == "cryptocurrency"
     names = [(market["market_name"], market["submarket_name"], market["display_name"]) for market in markets]
     assert names == sorted(names)

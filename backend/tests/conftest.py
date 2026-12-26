@@ -64,3 +64,14 @@ def account(client):
     assert response.status_code == 201
     headers = {"Authorization": f"Bearer {response.json()['access_token']}"}
     return {"email": email, "headers": headers}
+
+
+@pytest.fixture(autouse=True)
+def reset_shared_state(client):
+    from app.store import store
+
+    store.reset()
+    client.cookies.clear()
+    yield
+    store.reset()
+    client.cookies.clear()
