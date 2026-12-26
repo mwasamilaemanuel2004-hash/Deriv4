@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **107**
+Total capabilities: **109**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 63 |
+| `implemented` | 65 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -39,6 +39,7 @@ Total capabilities: **107**
 | marketdata | 2 |
 | mathematics | 12 |
 | options | 6 |
+| platform | 2 |
 | portfolio | 10 |
 | quantum | 3 |
 | reliability | 5 |
@@ -177,6 +178,13 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `options.max_pain_put_call` | Max pain and put/call ratio | `implemented` | `app.quant.options: max_pain, put_call_ratio` | `tests/test_quant_options.py` | option chain with strikes, expiries and quotes |
 | `options.american_exercise` | American options and early exercise | `not_implemented` | `none` | `none` | option chain with strikes, expiries and quotes |
 | `options.vol_selling_hedging` | Volatility selling and hedging | `partial` | `app.quant.options; app.quant.stochastic: black_scholes` | `tests/test_quant_options.py` | option chain with strikes, expiries and quotes |
+
+### platform
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `commands.registry` | Allowlisted command registry with per-command permission and honest refusals | `implemented` | `app.commands.registry` | `tests/test_commands.py` | none |
+| `commands.environment_inventory` | Host inventory produced by executing each tool, not by trusting a config file | `implemented` | `app.environment.probe` | `scripts/environment_inventory.py` | none |
 
 ### portfolio
 

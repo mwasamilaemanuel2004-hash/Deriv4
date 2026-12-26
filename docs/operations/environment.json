@@ -1,0 +1,135 @@
+{
+  "checked_at": "2026-12-26T08:00:51.637419+00:00",
+  "cpu_count": 4,
+  "machine": "x86_64",
+  "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+  "python_modules": {
+    "MetaTrader5": false,
+    "ccxt": false,
+    "ib_insync": false,
+    "playwright": false,
+    "torch": false
+  },
+  "python_runtime": "3.13.15",
+  "tools": [
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/python3",
+      "name": "python",
+      "status": "present",
+      "version": "Python 3.13.15"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/node",
+      "name": "node",
+      "status": "present",
+      "version": "v24.22.3"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/npm",
+      "name": "npm",
+      "status": "present",
+      "version": "12.2.2"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/docker",
+      "name": "docker",
+      "status": "present",
+      "version": "Docker version 29.10.1, build c48360f"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/docker",
+      "name": "docker_compose",
+      "status": "present",
+      "version": "Docker Compose version v5.8.1"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/git",
+      "name": "git",
+      "status": "present",
+      "version": "git version 2.47.3"
+    },
+    {
+      "detail": "java is not on PATH",
+      "executable": null,
+      "name": "java",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "gradle is not on PATH",
+      "executable": null,
+      "name": "gradle",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "sdkmanager is not on PATH",
+      "executable": null,
+      "name": "android_sdk",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "adb is not on PATH",
+      "executable": null,
+      "name": "adb",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "psql is not on PATH",
+      "executable": null,
+      "name": "psql",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "sqlite3 is not on PATH",
+      "executable": null,
+      "name": "sqlite3",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/chromium",
+      "name": "chromium",
+      "status": "present",
+      "version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)"
+    },
+    {
+      "detail": "google-chrome is not on PATH",
+      "executable": null,
+      "name": "google_chrome",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/make",
+      "name": "make",
+      "status": "present",
+      "version": "GNU Make 4.4.1"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/gcc",
+      "name": "gcc",
+      "status": "present",
+      "version": "gcc (Debian 14.2.0-19) 14.2.0"
+    },
+    {
+      "detail": "ffmpeg is not on PATH",
+      "executable": null,
+      "name": "ffmpeg",
+      "status": "absent",
+      "version": null
+    }
+  ]
+}

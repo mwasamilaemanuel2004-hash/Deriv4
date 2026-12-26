@@ -1197,6 +1197,30 @@ CAPABILITIES: tuple[Capability, ...] = (
         "No source is marked available until a feed exists; fetch() fails over only to usable "
         "sources and otherwise raises DataUnavailable naming every source and its status.",
     ),
+    Capability(
+        "commands.registry",
+        "platform",
+        "Allowlisted command registry with per-command permission and honest refusals",
+        Status.IMPLEMENTED,
+        "app.commands.registry",
+        "tests/test_commands.py",
+        "none",
+        "Read-only commands assemble data from the live registries. State-changing commands "
+        "(restart, shutdown, deploy, kill-switch, order-submit) are declared disabled with the "
+        "reason and refuse, because a handler that cannot act must not report success.",
+    ),
+    Capability(
+        "commands.environment_inventory",
+        "platform",
+        "Host inventory produced by executing each tool, not by trusting a config file",
+        Status.IMPLEMENTED,
+        "app.environment.probe",
+        "scripts/environment_inventory.py",
+        "none",
+        "A tool is present only when it ran and printed a version. The report names absent "
+        "tools, which is what turns MT5, IBKR, Android and container work into explicit "
+        "external dependencies instead of silent gaps.",
+    ),
 )
 
 
