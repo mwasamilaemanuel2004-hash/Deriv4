@@ -6,7 +6,7 @@ import {
 import {
   api, ApiError, type Account, type AccountSummary, type AgentRun, type AgentSettings,
   type BacktestResult, type CalibrationRow, type LiveReadiness, type Market, type OrderAuditEntry,
-  type Trade, type TradeAnalysis, type User,
+  type Trade, type TradeAnalysis, type User, type Venue,
 } from "./api";
 import { groupMarkets } from "./markets";
 
@@ -49,6 +49,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [demoAgentsEnabled, setDemoAgentsEnabled] = useState(false);
   const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(false);
   const [readiness, setReadiness] = useState<LiveReadiness | null>(null);
+  const [venues, setVenues] = useState<Venue[] | null>(null);
+  const [venuesBusy, setVenuesBusy] = useState(false);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -275,6 +277,21 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   useEffect(() => {
     if (account?.account_type === "live") void loadReadiness();
   }, [account, loadReadiness]);
+
+  const loadVenues = useCallback(async (probe: boolean) => {
+    setVenuesBusy(true);
+    try {
+      setVenues(await api<Venue[]>(`/venues?probe=${probe ? "true" : "false"}`));
+    } catch {
+      setVenues(null);
+    } finally {
+      setVenuesBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadVenues(false);
+  }, [loadVenues]);
 
   async function runLiveAutomation() {
     if (!account || account.account_type !== "live") return;
@@ -636,6 +653,43 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               {audit.map((entry) => <tr key={entry.id}><td>{new Date(entry.created_at).toLocaleTimeString()}</td><td>{entry.source}</td><td><strong>{entry.symbol}</strong><small>{entry.account_type}</small></td><td>{formatMoney(entry.stake, entry.currency)}</td><td><span className={`trade-status ${entry.outcome}`}>{entry.outcome}</span></td><td>{entry.reason ?? "—"}</td></tr>)}
             </tbody></table></div>
           )}
+        </section>
+
+        <section className="panel venues-panel" id="venues">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">CONNECTIVITY</div>
+              <h2>Venues and egress</h2>
+              <p>Deriv is the only venue wired for order routing. The rest are capability records: what each one needs, and whether this host can reach it.</p>
+            </div>
+            <button type="button" className="button subtle" disabled={venuesBusy} onClick={() => void loadVenues(true)}>
+              {venuesBusy ? "Probing..." : "Probe egress"}
+            </button>
+          </div>
+          {venues && (
+            <div className="table-wrap"><table><thead><tr><th>Venue</th><th>Markets</th><th>Trading path</th><th>Credentials</th><th>Egress</th></tr></thead><tbody>
+              {venues.map((venue) => (
+                <tr key={venue.id}>
+                  <td><strong>{venue.name}</strong><small>{venue.asset_classes.join(", ")}</small></td>
+                  <td><small>{venue.market_data}</small></td>
+                  <td><span className={`trade-status ${venue.trade_path === "implemented" ? "submitted" : "rejected"}`}>{venue.trade_path}</span></td>
+                  <td><small>{venue.credentials.join(", ")}</small></td>
+                  <td>
+                    {venue.probe ? (
+                      <span className={`venue-probe ${venue.probe.reachability}`} title={venue.probe.detail}>
+                        {venue.probe.reachability.replace("_", " ")}
+                        <small>{venue.probe.http_status ?? "—"} · {venue.probe.latency_ms}ms</small>
+                      </span>
+                    ) : (
+                      <small>not probed</small>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody></table></div>
+          )}
+          {!venues && <div className="empty-state"><strong>Venue list unavailable</strong><span>Sign in again or reload the page.</span></div>}
+          <p className="venue-footnote">A 451 or 403 means the request reached the venue and your datacentre range was refused: change region, not firewall rules. Run <code>scripts/check_egress.sh</code> on the API host for the same view from the shell.</p>
         </section>
 
         <section className="panel history-panel" id="history">

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 60
     jwt_refresh_days: int = Field(default=30, ge=1)
     cookie_secure: bool = False
+    binance_data_url: str = "https://data-api.binance.vision"
     rate_limit_per_minute: int = Field(default=120, ge=0)
     execution_halted: bool = False
     store_ticks: bool = True

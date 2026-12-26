@@ -92,6 +92,38 @@ export interface LiveReadiness {
   checks: ReadinessCheck[];
 }
 
+export type Reachability =
+  | "reachable"
+  | "auth_required"
+  | "denied"
+  | "region_blocked"
+  | "edge_blocked"
+  | "unreachable";
+
+export interface VenueProbe {
+  venue: string;
+  reachability: Reachability;
+  http_status: number | null;
+  latency_ms: number;
+  detail: string;
+  probe_url: string;
+}
+
+export interface Venue {
+  id: string;
+  name: string;
+  asset_classes: string[];
+  market_data: string;
+  trading: string;
+  auth: string;
+  docs: string;
+  credentials: string[];
+  notes: string;
+  read_only_ready: boolean;
+  trade_path: string;
+  probe: VenueProbe | null;
+}
+
 export interface Market {
   symbol: string;
   display_name: string;
