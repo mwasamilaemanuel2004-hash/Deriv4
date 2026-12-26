@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 import jwt
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
-from sqlalchemy import func, inspect, select, text
+from sqlalchemy import distinct, func, inspect, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -24,8 +24,17 @@ from app.calibration import (
 )
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
+from app.live_setup import build_readiness
 from app.locks import user_execution_lock
-from app.models import AgentRun, AgentSettings, OrderAudit, Trade, TradingAccount, User
+from app.models import (
+    AgentRun,
+    AgentSettings,
+    OrderAudit,
+    TickSample,
+    Trade,
+    TradingAccount,
+    User,
+)
 from app.ratelimit import RateLimitMiddleware
 from app.schemas import (
     AccountConnect,
@@ -40,6 +49,7 @@ from app.schemas import (
     BacktestFoldOut,
     BacktestOut,
     BacktestRequest,
+    LiveReadinessOut,
     MarketOut,
     Credentials,
     RefreshRequest,
@@ -375,6 +385,36 @@ def quant_calibration(
 @app.post("/api/quant/calibration/backfill")
 def quant_calibration_backfill(user: CurrentUser, db: DbSession) -> dict[str, int]:
     return {"symbols_updated": backfill_from_trades(db)}
+
+
+@app.get("/api/system/live-readiness", response_model=LiveReadinessOut)
+def live_readiness(user: CurrentUser, db: DbSession) -> LiveReadinessOut:
+    """Everything that must be true before a real-money order can be placed, in one place."""
+    accounts = user_accounts(db, user)
+    active = next((account for account in accounts if account.is_active), None) or (accounts[-1] if accounts else None)
+    agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
+    ticks = db.scalar(select(func.count()).select_from(TickSample)) or 0
+    symbols = db.scalar(select(func.count(distinct(TickSample.symbol)))) or 0
+    readiness = build_readiness(
+        account_type=active.account_type if active else None,
+        live_execution_enabled=bool(agent_settings and agent_settings.live_execution_enabled),
+        daily_profit_target=agent_settings.daily_profit_target if agent_settings else None,
+        daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
+        stored_ticks=int(ticks),
+        stored_symbols=int(symbols),
+    )
+    return LiveReadinessOut(
+        ready=readiness.ready,
+        checks=[
+            {
+                "id": check.id,
+                "label": check.label,
+                "status": check.status,
+                "detail": check.detail,
+            }
+            for check in readiness.checks
+        ],
+    )
 
 
 @app.get("/api/system/retention")

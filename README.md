@@ -43,10 +43,35 @@ The database schema is created when the API starts. PostgreSQL data is kept in t
 | `MARKETS_CIRCUIT_FAILURES` / `MARKETS_ERROR_CACHE_SECONDS` | Circuit breaker for Deriv market reads: fail fast with 503 + `Retry-After` instead of a 502 storm |
 | `REDIS_URL` | Shared store for rate limits, market cache and breaker state across API workers (unset = in-process) |
 | `JWT_EXPIRE_MINUTES` / `JWT_REFRESH_DAYS` | Session cookie lifetime (60 min) and refresh cookie lifetime (30 days) |
-| `COOKIE_SECURE` | Set `true` when Deriv4 is served over HTTPS |
+| `COOKIE_SECURE` | Set `true` when Deriv4 is served over HTTPS (required for live use) |
+| `WEB_PUBLIC_PORT` | Host port the TLS terminator reaches the web container on (default `12000`) |
 | `TICK_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` / `RETENTION_INTERVAL_HOURS` | Retention for ticks (30 days) and audit rows (365 days), purged every 6 hours; `0` hours disables the job |
 
 The web container exposes port `8080` on the host and proxies API requests internally. For a public deployment, place it behind HTTPS, restrict host access, use unique production secrets, and configure encrypted backups for both the database and `TOKEN_ENCRYPTION_KEY`.
+
+## Live trading setup
+
+Live trading is opt-in three times over: the operator enables the environment, the user enables live
+execution for their account, and every live cycle asks for confirmation. `GET /api/system/live-readiness`
+(rendered as a checklist on the agent desk) reports exactly which of these is still missing.
+
+1. **Deriv app id and token.** Create the API token inside app id `DERIV_APP_ID` (default `1089`) with
+   `read` and `trade` scopes, and connect the **live** account from the dashboard. Demo and live accounts
+   can be connected side by side; the active one decides where orders go.
+2. **Environment.** `.env` needs `JWT_SECRET` (32+ random chars), `TOKEN_ENCRYPTION_KEY` (Fernet key),
+   `POSTGRES_PASSWORD`, `REDIS_URL`, and `EXECUTION_HALT=false`. `COOKIE_SECURE=true` is required as soon
+   as the app is served over HTTPS, otherwise session cookies are rejected by the browser.
+3. **HTTPS in front.** The web container serves HTTP on port `80`; map it to whatever port your TLS
+   terminator or work host uses (`WEB_PUBLIC_PORT`, default `12000`) and keep the proxy passing
+   `Set-Cookie` untouched. Session cookies are `HttpOnly; Secure; SameSite=Lax`.
+4. **Per-user activation.** On the agent desk set a daily profit target and loss stop, then tick
+   "Allow live agent entries with real funds" and save. Until then the desk runs in signal-only mode.
+5. **Caps.** `MAX_TRADE_STAKE`, `MIN_TRADE_STAKE`, `MIN_CRYPTO_TRADE_STAKE`, `MAX_ORDERS_PER_HOUR`, the 2%
+   balance cap and the 5% open-exposure cap all apply to live orders. Tighten them before going live.
+6. **Backups.** `scripts/backup.sh` dumps Postgres into `backups/`; keep `TOKEN_ENCRYPTION_KEY` with the
+   dumps or the stored Deriv tokens become unreadable. Restore command is printed by the script.
+7. **Kill switch.** Set `EXECUTION_HALT=true` and restart the API to stop every order immediately;
+   `/api/system/status` and the readiness checklist both report it.
 
 ## Safety and quant tooling
 
@@ -119,7 +144,7 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `POST /api/account`, `GET /api/account`, `DELETE /api/account`
 - `GET /api/accounts`, `POST /api/accounts/{id}/activate`, `DELETE /api/accounts/{id}`
 - `GET /api/audit/orders?limit=50`, `GET /api/system/status`
-- `GET /api/system/retention`, `POST /api/system/retention/purge`
+- `GET /api/system/retention`, `POST /api/system/retention/purge`, `GET /api/system/live-readiness`
 - `POST /api/quant/backtest`, `GET /api/quant/symbols`, `GET /api/quant/calibration`,
   `POST /api/quant/calibration/backfill`
 - `POST /api/trades`, `GET /api/trades?limit=50`

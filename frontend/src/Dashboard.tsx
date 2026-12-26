@@ -5,8 +5,8 @@ import {
 } from "lucide-react";
 import {
   api, ApiError, type Account, type AccountSummary, type AgentRun, type AgentSettings,
-  type BacktestResult, type CalibrationRow, type Market, type OrderAuditEntry, type Trade,
-  type TradeAnalysis, type User,
+  type BacktestResult, type CalibrationRow, type LiveReadiness, type Market, type OrderAuditEntry,
+  type Trade, type TradeAnalysis, type User,
 } from "./api";
 import { groupMarkets } from "./markets";
 
@@ -48,6 +48,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [dailyLossLimit, setDailyLossLimit] = useState("1");
   const [demoAgentsEnabled, setDemoAgentsEnabled] = useState(false);
   const [liveAgentsEnabled, setLiveAgentsEnabled] = useState(false);
+  const [readiness, setReadiness] = useState<LiveReadiness | null>(null);
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -263,6 +264,18 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     }
   }
 
+  const loadReadiness = useCallback(async () => {
+    try {
+      setReadiness(await api<LiveReadiness>("/system/live-readiness"));
+    } catch {
+      setReadiness(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (account?.account_type === "live") void loadReadiness();
+  }, [account, loadReadiness]);
+
   async function runLiveAutomation() {
     if (!account || account.account_type !== "live") return;
     const confirmed = window.confirm(
@@ -421,6 +434,31 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               )}
               <button className="button subtle" disabled={busy}>{busy ? "Saving..." : "Save agent limits"}</button>
             </form>
+            {account.account_type === "live" && readiness && (
+              <div className={`readiness-card ${readiness.ready ? "ready" : "blocked"}`}>
+                <div className="readiness-heading">
+                  <strong>
+                    {readiness.ready
+                      ? "Live trading setup is complete"
+                      : "Live trading is not ready yet"}
+                  </strong>
+                  <button type="button" className="button subtle small" disabled={busy} onClick={() => void loadReadiness()}>
+                    Re-check
+                  </button>
+                </div>
+                <ul>
+                  {readiness.checks.map((check) => (
+                    <li key={check.id} className={check.status}>
+                      <span className="readiness-dot" aria-hidden="true" />
+                      <div>
+                        <strong>{check.label}</strong>
+                        <span>{check.detail}</span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="analysis-actions">
               <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
                 <TrendingUp size={15} /> Run agent team scan
