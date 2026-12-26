@@ -102,6 +102,9 @@ instead of shipping it.
 | `backend/app/binance.py` | Read-only Binance public market data |
 | `backend/app/binance_spot.py` | Binance Spot signed client (testnet and live) |
 | `backend/app/oanda.py` | OANDA v20 client (practice and live) |
+| `backend/app/bybit.py` | Bybit v5 client, header-signed (demo and live) |
+| `backend/app/mt5_bridge.py` | MT5 client for the Windows bridge contract (demo and live) |
+| `integrations/mt5_bridge/` | Reference bridge to run beside a MetaTrader 5 terminal |
 | `backend/app/venue_http.py` | Shared venue HTTP transport with cold-start retry |
 | `scripts/check_egress.sh` | Venue reachability check + firewall allowlist |
 | `scripts/backup.sh` | `pg_dump` helper for the Postgres volume (keeps `TOKEN_ENCRYPTION_KEY` warning) |

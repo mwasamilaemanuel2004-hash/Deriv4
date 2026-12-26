@@ -54,11 +54,16 @@ def request_json(
     *,
     headers: dict[str, str] | None = None,
     payload: dict[str, Any] | None = None,
+    body_text: str | None = None,
     timeout: float = DEFAULT_TIMEOUT,
 ) -> Any:
-    body = json.dumps(payload).encode() if payload is not None else None
+    """`body_text` lets a caller send exactly the bytes it signed (venues such as Bybit sign the raw body)."""
+    if body_text is not None:
+        body = body_text.encode()
+    else:
+        body = json.dumps(payload).encode() if payload is not None else None
     full_headers = {"User-Agent": "deriv4-venue", "Accept": "application/json"}
-    if payload is not None:
+    if payload is not None or body_text is not None:
         full_headers["Content-Type"] = "application/json"
     full_headers.update(headers or {})
     try:
