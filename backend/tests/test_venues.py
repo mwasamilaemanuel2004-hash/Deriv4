@@ -5,10 +5,21 @@ from decimal import Decimal
 
 import pytest
 
-from app import binance, binance_spot, oanda
+from app import binance, binance_spot, bybit, mt5_bridge, oanda
 from app.config import settings
+from app.venue_http import VenueHttpError
 from app.venues import VenueSpec, classify, credentials_present, orders_allowed, probe_all, probe_env, venue_by_id
-from tests.fake_venue import BINANCE_KEY, BINANCE_SECRET, OANDA_ACCOUNT, OANDA_TOKEN, FakeVenue
+from tests.fake_venue import (
+    BINANCE_KEY,
+    BINANCE_SECRET,
+    BRIDGE_SECRET,
+    BYBIT_KEY,
+    BYBIT_SECRET,
+    OANDA_ACCOUNT,
+    OANDA_TOKEN,
+    FakeBridge,
+    FakeVenue,
+)
 
 
 @pytest.fixture()
@@ -44,7 +55,7 @@ def test_every_venue_has_a_demo_and_a_live_environment():
     assert venue_by_id("deriv").demo.order_ready and venue_by_id("deriv").live.order_ready
     assert venue_by_id("binance").demo.order_ready and venue_by_id("binance").live.order_ready
     assert venue_by_id("oanda").demo.order_ready and venue_by_id("oanda").live.order_ready
-    assert not venue_by_id("bybit").demo.order_ready
+    assert venue_by_id("bybit").demo.order_ready
     assert venue_by_id("binance").demo.host == "testnet.binance.vision"
     assert venue_by_id("binance").live.host == "api.binance.com"
     assert venue_by_id("oanda").demo.host == "api-fxpractice.oanda.com"
@@ -180,7 +191,8 @@ def test_venue_list_reports_both_environments(client):
     assert body["deriv"]["trade_path"] == "implemented"
     assert body["binance"]["environments"][0]["host"] == "testnet.binance.vision"
     assert body["binance"]["environments"][1]["host"] == "api.binance.com"
-    assert body["bybit"]["environments"][0]["order_ready"] is False
+    assert body["bybit"]["environments"][0]["order_ready"] is True
+    assert body["ibkr"]["environments"][0]["order_ready"] is False
 
     not_wired = client.get("/api/venues/bybit/ticker?symbol=BTCUSDT", headers=account["headers"])
     assert not_wired.status_code == 501
@@ -313,3 +325,151 @@ def test_kill_switch_blocks_venue_orders(client, venue_settings):
             json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
         )
         assert response.status_code == 503
+
+
+def test_every_venue_in_the_table_that_ships_an_adapter_is_order_ready():
+    for venue_id in ("deriv", "binance", "bybit", "oanda", "mt5_exness"):
+        venue = venue_by_id(venue_id)
+        assert venue.demo.order_ready and venue.live.order_ready, venue_id
+    for venue_id in ("fxcm", "ibkr", "ctrader"):
+        venue = venue_by_id(venue_id)
+        assert not venue.demo.order_ready and not venue.live.order_ready, venue_id
+        assert venue.trade_path == "not implemented"
+
+
+def test_bybit_client_signs_headers_and_parses_wallet(client, venue_settings):
+    with FakeVenue() as fake:
+        venue_settings.bybit_demo_url = fake.url
+        venue_settings.bybit_demo_api_key = BYBIT_KEY
+        venue_settings.bybit_demo_api_secret = BYBIT_SECRET
+
+        account = asyncio.run(bybit.account("demo"))
+        assert account["balances"] == [
+            {"asset": "USDT", "wallet_balance": "250.5", "available": None, "equity": "250.5"}
+        ]
+
+        order = asyncio.run(bybit.place_market_order("btcusdt", "buy", "50", "demo"))
+        assert order["order_id"] == "bybit-order-1"
+
+        venue_settings.bybit_demo_api_secret = "wrong"
+        with pytest.raises((bybit.BybitError, VenueHttpError)):
+            asyncio.run(bybit.account("demo"))
+
+
+def test_bybit_live_uses_the_live_host(venue_settings):
+    with FakeVenue() as demo_fake, FakeVenue() as live_fake:
+        venue_settings.bybit_demo_url = demo_fake.url
+        venue_settings.bybit_live_url = live_fake.url
+        venue_settings.bybit_demo_api_key = BYBIT_KEY
+        venue_settings.bybit_demo_api_secret = BYBIT_SECRET
+        venue_settings.bybit_api_key = BYBIT_KEY
+        venue_settings.bybit_api_secret = BYBIT_SECRET
+
+        assert asyncio.run(bybit.account("demo"))["host"] == demo_fake.url
+        assert asyncio.run(bybit.account("live"))["host"] == live_fake.url
+
+
+def test_mt5_bridge_signs_the_body_and_prices_the_order(client, venue_settings):
+    with FakeBridge() as bridge:
+        venue_settings.mt5_demo_bridge_url = bridge.url
+        venue_settings.mt5_bridge_secret = BRIDGE_SECRET
+
+        account = asyncio.run(mt5_bridge.account("demo"))
+        assert account["login"] == 51234567
+        assert account["balance"] == 10000.0
+
+        assert asyncio.run(mt5_bridge.notional("EURUSD", Decimal("0.01"), "demo")) == Decimal("1100.10")
+
+        fill = asyncio.run(
+            mt5_bridge.place_market_order("EURUSD", "BUY", Decimal("0.01"), "demo")
+        )
+        assert fill["ticket"] == 987654
+
+        venue_settings.mt5_bridge_secret = "wrong"
+        with pytest.raises((mt5_bridge.Mt5BridgeError, VenueHttpError)):
+            asyncio.run(mt5_bridge.account("demo"))
+
+
+def test_bybit_demo_order_is_gated_and_audited(client, venue_settings):
+    from tests.test_api import register
+
+    account = register(client)
+    with FakeVenue() as fake:
+        venue_settings.bybit_demo_url = fake.url
+        venue_settings.bybit_demo_api_key = BYBIT_KEY
+        venue_settings.bybit_demo_api_secret = BYBIT_SECRET
+        venue_settings.venue_orders_enabled = True
+        venue_settings.venue_live_enabled = ""
+
+        live_blocked = client.post(
+            "/api/venues/bybit/live/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "BUY", "quote_amount": "50"},
+        )
+        assert live_blocked.status_code == 409
+
+        placed = client.post(
+            "/api/venues/bybit/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "BTCUSDT", "side": "SELL", "quote_amount": "50"},
+        )
+        assert placed.status_code == 200, placed.text
+        assert placed.json()["order"]["order_id"] == "bybit-order-1"
+
+        audit = client.get("/api/audit/orders", headers=account["headers"]).json()
+        assert any(row["source"] == "bybit-demo" and row["outcome"] == "submitted" for row in audit)
+
+
+def test_mt5_demo_order_is_priced_gated_and_audited(client, venue_settings):
+    from tests.test_api import register
+
+    account = register(client)
+    with FakeBridge() as bridge:
+        venue_settings.mt5_demo_bridge_url = bridge.url
+        venue_settings.mt5_bridge_secret = BRIDGE_SECRET
+        venue_settings.venue_orders_enabled = True
+        venue_settings.venue_live_enabled = ""
+
+        missing_bridge = client.post(
+            "/api/venues/mt5_exness/live/orders",
+            headers=account["headers"],
+            json={"symbol": "EURUSD", "side": "BUY", "volume": "0.01"},
+        )
+        assert missing_bridge.status_code in (409, 502)
+
+        oversized = client.post(
+            "/api/venues/mt5_exness/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "EURUSD", "side": "BUY", "volume": "1"},
+        )
+        assert oversized.status_code == 422
+
+        placed = client.post(
+            "/api/venues/mt5_exness/demo/orders",
+            headers=account["headers"],
+            json={"symbol": "EURUSD", "side": "BUY", "volume": "0.0002"},
+        )
+        assert placed.status_code == 200, placed.text
+        body = placed.json()
+        assert body["order"]["ticket"] == 987654
+        assert Decimal(body["stake"]) == Decimal("22.00")
+
+        audit = client.get("/api/audit/orders", headers=account["headers"]).json()
+        assert any(row["source"] == "mt5_exness-demo" for row in audit)
+
+
+def test_mt5_orders_refuse_when_the_bridge_is_not_configured(client, venue_settings):
+    from tests.test_api import register
+
+    account = register(client)
+    venue_settings.venue_orders_enabled = True
+    venue_settings.mt5_demo_bridge_url = ""
+    venue_settings.mt5_bridge_secret = BRIDGE_SECRET
+
+    response = client.post(
+        "/api/venues/mt5_exness/demo/orders",
+        headers=account["headers"],
+        json={"symbol": "EURUSD", "side": "BUY", "volume": "0.01"},
+    )
+    assert response.status_code == 409
+    assert "MT5_DEMO_BRIDGE_URL" in response.text

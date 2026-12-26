@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     oanda_api_token: str = ""
     oanda_live_account_id: str = ""
     oanda_live_api_token: str = ""
+    bybit_demo_url: str = "https://api-demo.bybit.com"
+    bybit_live_url: str = "https://api.bybit.com"
+    bybit_demo_api_key: str = ""
+    bybit_demo_api_secret: str = ""
+    bybit_api_key: str = ""
+    bybit_api_secret: str = ""
+    mt5_demo_bridge_url: str = ""
+    mt5_live_bridge_url: str = ""
+    mt5_bridge_secret: str = ""
     rate_limit_per_minute: int = Field(default=120, ge=0)
     execution_halted: bool = False
     store_ticks: bool = True

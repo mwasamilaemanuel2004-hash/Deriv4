@@ -60,7 +60,6 @@ class VenueSpec:
         return (self.demo, self.live)
 
 
-_MISSING_APIS = "No HTTP API: needs a terminal or a bridge, so Deriv4 cannot talk to it directly."
 
 VENUES: tuple[VenueSpec, ...] = (
     VenueSpec(
@@ -133,6 +132,7 @@ VENUES: tuple[VenueSpec, ...] = (
             probe_url="https://api-demo.bybit.com/v5/market/time",
             credentials=("BYBIT_DEMO_API_KEY", "BYBIT_DEMO_API_SECRET"),
             notes="Bybit runs a separate demo host for demo-trading accounts.",
+            order_ready=True,
         ),
         live=EnvSpec(
             mode="live",
@@ -140,8 +140,10 @@ VENUES: tuple[VenueSpec, ...] = (
             probe_url="https://api.bybit.com/v5/market/time",
             credentials=("BYBIT_API_KEY", "BYBIT_API_SECRET"),
             notes="Cloudflare answers 403 for this sandbox's datacentre range.",
+            order_ready=True,
         ),
-        notes="Adapter not written yet; the registry only records what it needs.",
+        notes="Signed v5 client; egress from this region is refused, so verify from your own host.",
+        trade_path="implemented (demo + live)",
     ),
     VenueSpec(
         id="oanda",
@@ -254,17 +256,23 @@ VENUES: tuple[VenueSpec, ...] = (
             mode="demo",
             host="broker demo server",
             probe_url="https://api.exness.com",
-            credentials=("MT5_DEMO_LOGIN", "MT5_DEMO_PASSWORD", "MT5_SERVER"),
-            notes=f"Demo accounts sit on the broker's demo server. {_MISSING_APIS}",
+            credentials=("MT5_DEMO_BRIDGE_URL", "MT5_BRIDGE_SECRET"),
+            notes="Demo accounts sit on the broker's demo server; reach them through the bridge.",
+            order_ready=True,
         ),
         live=EnvSpec(
             mode="live",
             host="broker live server",
             probe_url="https://api.exness.com",
-            credentials=("MT5_LOGIN", "MT5_PASSWORD", "MT5_SERVER"),
-            notes=f"Live accounts use the live server. {_MISSING_APIS}",
+            credentials=("MT5_LIVE_BRIDGE_URL", "MT5_BRIDGE_SECRET"),
+            notes="Live accounts use the live server; reach them through the bridge.",
+            order_ready=True,
         ),
-        notes="Not wired: MT5 needs a Windows terminal or a vetted bridge, not HTTP calls.",
+        notes=(
+            "MT5 has no HTTP API. Deriv4 talks to integrations/mt5_bridge, which you run next to a Windows "
+            "terminal: separate demo and live bridge URLs, one shared HMAC secret."
+        ),
+        trade_path="implemented via bridge (demo + live)",
     ),
 )
 

@@ -85,11 +85,11 @@ source of truth; *Probe egress* re-tests reachability (cached five minutes).
 | Deriv | virtual accounts on `ws.derivws.com` | real accounts on the same socket | **implemented** |
 | Binance Spot | `testnet.binance.vision` | `api.binance.com` | **implemented** (demo + live) |
 | OANDA | `api-fxpractice.oanda.com` | `api-fxtrade.oanda.com` | **implemented** (demo + live) |
-| Bybit | `api-demo.bybit.com` | `api.bybit.com` | registry only |
+| Bybit | `api-demo.bybit.com` | `api.bybit.com` | **implemented** (demo + live, HMAC v5) |
 | FXCM | FIX demo session | FIX live session | registry only (REST host retired) |
 | Interactive Brokers | `api.ibkr.com` paper account | `api.ibkr.com` live account | registry only (needs gateway) |
 | cTrader | `demo.ctraderapi.com:5035` | `live.ctraderapi.com:5035` | registry only (needs protobuf client) |
-| MT5 / Exness | broker demo server | broker live server | registry only (no HTTP API) |
+| MT5 / Exness | broker demo server | broker live server | **implemented via `integrations/mt5_bridge`** |
 
 ### Ordering through a venue
 
@@ -103,8 +103,21 @@ curl -X POST https://host/api/venues/oanda/demo/orders \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
   -d '{"instrument":"EUR_USD","units":-60}'
 
+curl -X POST https://host/api/venues/bybit/demo/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"symbol":"BTCUSDT","side":"SELL","quote_amount":"50"}'
+
+curl -X POST https://host/api/venues/mt5_exness/demo/orders \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"symbol":"EURUSD","side":"BUY","volume":"0.0002"}'
+
 curl https://host/api/venues/oanda/demo/account      # which account is actually wired
 ```
+
+MT5 has no HTTP API, so Deriv4 talks to a small bridge you run next to a Windows terminal — one bridge per
+terminal (demo and live), HMAC-signed bodies, `integrations/mt5_bridge/README.md` has the exact steps. OANDA
+and MT5 orders are priced to notional before the stake cap runs, so `MAX_TRADE_STAKE` means the same thing
+on every venue.
 
 Every venue order passes the same gates as a Deriv order — kill switch (`EXECUTION_HALT`), hourly cap
 (`MAX_ORDERS_PER_HOUR` per venue and environment), stake caps (`MIN_CRYPTO_TRADE_STAKE`,
@@ -138,6 +151,17 @@ range was refused: change region or route, not firewall rules. MT5 needs a Windo
 
 Adding order routing for a venue that says "registry only" is a reviewed change: registry entry,
 fake-server tests that verify the signing or token path, and the same lock, audit, caps and kill switch.
+
+### What each remaining venue still needs
+
+| Venue | Blocker |
+| --- | --- |
+| FXCM | FIX 4.4 session (their REST host was retired). Needs a FIX engine plus the session certificates, then a FIX adapter that maps to the same `venue_order` guard. |
+| Interactive Brokers | Client Portal Gateway running beside the API, OAuth 1.0a credentials, and a daily 2FA session. Needs a gateway container and a re-auth flow before orders are safe. |
+| cTrader | Open API is protobuf over gRPC with OAuth token refresh and per-broker account ids. Needs the official protobuf schema compiled into a client. |
+
+Those three are registered with their demo and live hosts and credentials, so nothing has to be guessed
+later; they answer `501` until an adapter ships.
 
 ## Safety and quant tooling
 
@@ -213,7 +237,7 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `GET /api/system/retention`, `POST /api/system/retention/purge`, `GET /api/system/live-readiness`
 - `GET /api/venues?probe=`, `GET /api/venues/{venue_id}/ticker?symbol=` (Binance read-only)
 - `GET /api/venues/{venue_id}/{demo|live}/account`
-- `POST /api/venues/binance/{demo|live}/orders`, `POST /api/venues/oanda/{demo|live}/orders`
+- `POST /api/venues/{binance|bybit|oanda|mt5_exness}/{demo|live}/orders`
 - `POST /api/quant/backtest`, `GET /api/quant/symbols`, `GET /api/quant/calibration`,
   `POST /api/quant/calibration/backfill`
 - `POST /api/trades`, `GET /api/trades?limit=50`

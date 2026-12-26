@@ -13,6 +13,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 BINANCE_KEY = "test-key"
+BYBIT_KEY = "bybit-test-key"
+BYBIT_SECRET = "bybit-test-secret"
+BRIDGE_SECRET = "bridge-test-secret"
 BINANCE_SECRET = "test-secret"
 OANDA_TOKEN = "oanda-test-token"
 OANDA_ACCOUNT = "101-001-1234567-001"
@@ -97,6 +100,33 @@ class _Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path, query = parsed.path, parse_qs(parsed.query)
 
+        if path == "/v5/market/time":
+            return self._send(200, {"retCode": 0, "retMsg": "OK", "result": {"timeSecond": "1730000000"}})
+        if path == "/v5/account/wallet-balance":
+            if not self._bybit_signed("GET", parsed.query, b""):
+                return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
+            return self._send(
+                200,
+                {
+                    "retCode": 0,
+                    "retMsg": "OK",
+                    "result": {
+                        "list": [
+                            {
+                                "accountType": "UNIFIED",
+                                "coin": [
+                                    {"coin": "USDT", "walletBalance": "250.5", "equity": "250.5"},
+                                    {"coin": "BTC", "walletBalance": "0", "equity": "0"},
+                                ],
+                            }
+                        ]
+                    },
+                },
+            )
+        if path == "/v5/order/realtime":
+            if not self._bybit_signed("GET", parsed.query, b""):
+                return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
+            return self._send(200, {"retCode": 0, "retMsg": "OK", "result": {"list": []}})
         if path == "/api/v3/time":
             return self._send(200, {"serverTime": 1730000000000})
         if path == "/api/v3/ping":
@@ -161,6 +191,22 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"code": -1106, "msg": "quoteOrderQty required"})
             return self._send(200, ORDER_FILLED)
 
+        if parsed.path == "/v5/order/create":
+            if not self._bybit_signed("POST", "", raw):
+                return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
+            if body.get("category") != "spot" or body.get("orderType") != "Market":
+                return self._send(
+                    200, {"retCode": 10001, "retMsg": "unsupported order", "result": {}}
+                )
+            return self._send(
+                200,
+                {
+                    "retCode": 0,
+                    "retMsg": "OK",
+                    "result": {"orderId": "bybit-order-1", "orderLinkId": "deriv4-1"},
+                },
+            )
+
         if parsed.path.endswith("/orders"):
             if not self._oanda_authed():
                 return self._send(401, {"errorMessage": "bad token"})
@@ -179,6 +225,22 @@ class _Handler(BaseHTTPRequestHandler):
         payload, signature = raw_query.rsplit("&signature=", 1)
         expected = hmac.new(
             self.expected_secret.encode(), payload.encode(), hashlib.sha256
+        ).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    def _bybit_signed(self, method: str, query: str, raw: bytes) -> bool:
+        if self.headers.get("X-BAPI-API-KEY") != BYBIT_KEY:
+            return False
+        timestamp = self.headers.get("X-BAPI-TIMESTAMP", "")
+        recv_window = self.headers.get("X-BAPI-RECV-WINDOW", "")
+        signature = self.headers.get("X-BAPI-SIGN", "")
+        if not timestamp or not recv_window or not signature:
+            return False
+        payload = query if method == "GET" else raw.decode()
+        expected = hmac.new(
+            BYBIT_SECRET.encode(),
+            f"{timestamp}{BYBIT_KEY}{recv_window}{payload}".encode(),
+            hashlib.sha256,
         ).hexdigest()
         return hmac.compare_digest(expected, signature)
 
@@ -211,6 +273,83 @@ class FakeVenue:
         return f"http://{host}:{port}"
 
     def __enter__(self) -> "FakeVenue":
+        self.thread.start()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class _BridgeHandler(BaseHTTPRequestHandler):
+    """Stands in for integrations/mt5_bridge: same HMAC-over-body contract."""
+
+    expected_secret = BRIDGE_SECRET
+
+    def do_POST(self):  # noqa: N802 - http.server API
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        signature = self.headers.get("X-Bridge-Signature", "")
+        expected = hmac.new(self.expected_secret.encode(), raw, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, signature):
+            return self._send(401, {"ok": False, "error": "bad signature"})
+
+        body = json.loads(raw or b"{}")
+        action = urlparse(self.path).path.strip("/")
+        if action == "account":
+            return self._send(
+                200,
+                {
+                    "ok": True,
+                    "login": 51234567,
+                    "server": "Exness-Demo",
+                    "balance": 10000.0,
+                    "equity": 10000.0,
+                    "currency": "USD",
+                },
+            )
+        if action == "quote":
+            if body.get("symbol") != "EURUSD":
+                return self._send(200, {"ok": False, "error": "unknown symbol"})
+            return self._send(
+                200,
+                {"ok": True, "symbol": "EURUSD", "bid": 1.1, "ask": 1.1002, "contract_size": 100000,
+                 "digits": 5},
+            )
+        if action == "order":
+            if body.get("side") not in {"BUY", "SELL"} or not body.get("volume"):
+                return self._send(200, {"ok": False, "error": "bad order"})
+            return self._send(
+                200,
+                {"ok": True, "ticket": 987654, "price": 1.1002, "volume": body["volume"],
+                 "comment": "deriv4"},
+            )
+        return self._send(404, {"ok": False, "error": "unknown action"})
+
+    def _send(self, status: int, payload: Any) -> None:
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        return
+
+
+class FakeBridge:
+    def __init__(self, secret: str = BRIDGE_SECRET) -> None:
+        handler = type("BoundBridgeHandler", (_BridgeHandler,), {"expected_secret": secret})
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+
+    @property
+    def url(self) -> str:
+        host, port = self.server.server_address[:2]
+        return f"http://{host}:{port}"
+
+    def __enter__(self) -> "FakeBridge":
         self.thread.start()
         return self
 

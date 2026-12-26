@@ -16,7 +16,7 @@ from app.backtest import run_walk_forward
 from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
-from app import binance, binance_spot, oanda
+from app import binance, binance_spot, bybit, mt5_bridge, oanda
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -62,6 +62,7 @@ from app.schemas import (
     BacktestRequest,
     BinanceOrderIn,
     LiveReadinessOut,
+    Mt5OrderIn,
     OandaOrderIn,
     VenueOrderOut,
     VenueEnvOut,
@@ -564,7 +565,13 @@ async def venue_order(
     async with user_execution_lock(user.id):
         try:
             order = await place()
-        except (VenueHttpError, binance_spot.BinanceSpotError, oanda.OandaError) as exc:
+        except (
+            VenueHttpError,
+            binance_spot.BinanceSpotError,
+            bybit.BybitError,
+            mt5_bridge.Mt5BridgeError,
+            oanda.OandaError,
+        ) as exc:
             record_venue_attempt(
                 db,
                 user,
@@ -604,6 +611,10 @@ async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> di
         return await binance_spot.account(mode)
     if venue_id == "oanda":
         return await oanda.account_summary(mode)
+    if venue_id == "bybit":
+        return await bybit.account(mode)
+    if venue_id == "mt5_exness":
+        return await mt5_bridge.account(mode)
     raise HTTPException(
         status_code=501, detail=f"Account lookup is not wired for {venue_id} yet; see /api/venues."
     )
@@ -655,6 +666,53 @@ async def oanda_venue_order(
         mode=mode,
         symbol=body.instrument.upper(),
         contract_type="BUY" if body.units > 0 else "SELL",
+        stake=stake,
+        place=place,
+    )
+
+
+@app.post("/api/venues/bybit/{mode}/orders", response_model=VenueOrderOut)
+async def bybit_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await bybit.place_market_order(body.symbol, body.side, str(stake), mode=mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="bybit",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        place=place,
+    )
+
+
+@app.post("/api/venues/mt5_exness/{mode}/orders", response_model=VenueOrderOut)
+async def mt5_venue_order(
+    mode: VenueMode, body: Mt5OrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    venue_config_guard("mt5_exness", mode)
+    try:
+        stake = await mt5_bridge.notional(body.symbol.upper(), body.volume, mode)
+    except (VenueHttpError, mt5_bridge.Mt5BridgeError) as exc:
+        raise HTTPException(status_code=502, detail=f"Could not price the order: {exc}") from exc
+    venue_size_guard(stake)
+
+    async def place() -> dict:
+        return await mt5_bridge.place_market_order(body.symbol.upper(), body.side, body.volume, mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="mt5_exness",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
         stake=stake,
         place=place,
     )

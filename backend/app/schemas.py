@@ -272,6 +272,12 @@ class OandaOrderIn(BaseModel):
     units: int
 
 
+class Mt5OrderIn(BaseModel):
+    symbol: str = Field(min_length=3, max_length=16)
+    side: Literal["BUY", "SELL"]
+    volume: Decimal = Field(gt=0)
+
+
 class BacktestRequest(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]

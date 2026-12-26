@@ -62,6 +62,15 @@ services:
       OANDA_API_TOKEN: ${OANDA_API_TOKEN:-}
       OANDA_LIVE_ACCOUNT_ID: ${OANDA_LIVE_ACCOUNT_ID:-}
       OANDA_LIVE_API_TOKEN: ${OANDA_LIVE_API_TOKEN:-}
+      BYBIT_DEMO_URL: ${BYBIT_DEMO_URL:-https://api-demo.bybit.com}
+      BYBIT_LIVE_URL: ${BYBIT_LIVE_URL:-https://api.bybit.com}
+      BYBIT_DEMO_API_KEY: ${BYBIT_DEMO_API_KEY:-}
+      BYBIT_DEMO_API_SECRET: ${BYBIT_DEMO_API_SECRET:-}
+      BYBIT_API_KEY: ${BYBIT_API_KEY:-}
+      BYBIT_API_SECRET: ${BYBIT_API_SECRET:-}
+      MT5_DEMO_BRIDGE_URL: ${MT5_DEMO_BRIDGE_URL:-}
+      MT5_LIVE_BRIDGE_URL: ${MT5_LIVE_BRIDGE_URL:-}
+      MT5_BRIDGE_SECRET: ${MT5_BRIDGE_SECRET:-}
     depends_on:
       db:
         condition: service_healthy
