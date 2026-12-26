@@ -34,6 +34,7 @@ from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
 from app.api.schedule import router as schedule_router
+from app.api.stocks import router as stocks_router
 from app.api.super_agent import router as super_agent_router
 from app.api.super_agent import security_router
 from app.api.system import router as system_router
@@ -134,6 +135,7 @@ async def measure_request(request: Request, call_next: Callable[[Request], Await
     return response
 
 
+app.include_router(stocks_router)
 app.include_router(system_router)
 app.include_router(capabilities_router)
 app.include_router(hmaca_router)

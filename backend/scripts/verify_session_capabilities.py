@@ -68,6 +68,9 @@ CAPABILITIES = CAPABILITIES + (
     "marketdata.live_stream_verification",
 )
 
+MODULES = MODULES + ("app.stocks.exchanges", "app.stocks.holdings", "app.stocks.sources")
+CAPABILITIES = CAPABILITIES + ("stocks.exchange_registry", "stocks.holdings_ledger", "stocks.data_sources")
+
 failures: list[str] = []
 
 

@@ -1276,3 +1276,53 @@ class CapabilityActivation(Base):
     revoked_by_user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+
+
+class StockTransaction(Base):
+    """A dated entry in a user's holdings ledger. The ledger, not a number, is the holding."""
+
+    __tablename__ = "stock_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    exchange: Mapped[str] = mapped_column(String(12), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(3))
+    fees: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    taxes: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    traded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str] = mapped_column(String(24), default="manual")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StockQuote(Base):
+    """The latest price a named source reported, with its delay. Never a guessed price."""
+
+    __tablename__ = "stock_quotes"
+    __table_args__ = (UniqueConstraint("exchange", "symbol", name="uq_stock_quote_instrument"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exchange: Mapped[str] = mapped_column(String(12), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    currency: Mapped[str] = mapped_column(String(3))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(48))
+    delay_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ExchangeRateRecord(Base):
+    __tablename__ = "exchange_rates"
+    __table_args__ = (UniqueConstraint("base", "quote", "as_of", name="uq_fx_rate_instant"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    base: Mapped[str] = mapped_column(String(3), index=True)
+    quote: Mapped[str] = mapped_column(String(3), index=True)
+    rate: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(48), default="manual")

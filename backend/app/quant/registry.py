@@ -1162,6 +1162,41 @@ CAPABILITIES: tuple[Capability, ...] = (
         "HTTP 530 from this host, so both remain unverified here and are not reported as "
         "connected. TCP reachability alone is never counted as verification.",
     ),
+    Capability(
+        "stocks.exchange_registry",
+        "stocks",
+        "Thirty-three global exchanges with per-market capability and a tracking-only guard",
+        Status.IMPLEMENTED,
+        "app.stocks.exchanges",
+        "tests/test_stocks.py",
+        "nothing; the registry is declarative",
+        "Every exchange is TRACKING_ONLY because no execution route is active, and "
+        "assert_executable refuses an order rather than warning. A declared route is not an "
+        "active route, and a test asserts zero executable exchanges.",
+    ),
+    Capability(
+        "stocks.holdings_ledger",
+        "stocks",
+        "Holdings as dated transactions with FIFO cost basis and labelled prices",
+        Status.IMPLEMENTED,
+        "app.stocks.holdings",
+        "tests/test_stocks.py",
+        "transactions, quotes and dated FX rates",
+        "Buys, partial sales, splits, rights, dividends, fees and taxes produce reproducible "
+        "shares and P&L. Prices are live, delayed, stale or unavailable, never assumed; a stale "
+        "FX rate raises instead of being extrapolated.",
+    ),
+    Capability(
+        "stocks.data_sources",
+        "stocks",
+        "Source registry with licence, delay, failover and named failures",
+        Status.IMPLEMENTED,
+        "app.stocks.sources",
+        "tests/test_stocks.py",
+        "a provisioned feed per source key",
+        "No source is marked available until a feed exists; fetch() fails over only to usable "
+        "sources and otherwise raises DataUnavailable naming every source and its status.",
+    ),
 )
 
 

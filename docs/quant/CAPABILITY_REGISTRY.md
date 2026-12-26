@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **104**
+Total capabilities: **107**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 60 |
+| `implemented` | 63 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -43,6 +43,7 @@ Total capabilities: **104**
 | quantum | 3 |
 | reliability | 5 |
 | research | 16 |
+| stocks | 3 |
 | trading | 22 |
 | volatility | 6 |
 
@@ -230,6 +231,14 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `statistics.kalman_filter` | Kalman-filtered dynamic intercept and slope | `implemented` | `app.quant.kalman` | `tests/test_regimes_kalman_evt.py` | y and x series of at least 60 observations |
 | `risk.tail_evt` | Generalised Pareto tail with VaR and expected shortfall | `implemented` | `app.quant.evt` | `tests/test_regimes_kalman_evt.py` | a loss series of at least 100 observations with at least 20 exceedances |
 | `research.hypothesis_gate` | Pre-registered hypotheses with an evidence gate that can refuse | `implemented` | `app.research.hypotheses` | `tests/test_research_hypotheses.py` | out-of-sample, cost-inclusive, deflated evidence from at least two datasets |
+
+### stocks
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `stocks.exchange_registry` | Thirty-three global exchanges with per-market capability and a tracking-only guard | `implemented` | `app.stocks.exchanges` | `tests/test_stocks.py` | nothing; the registry is declarative |
+| `stocks.holdings_ledger` | Holdings as dated transactions with FIFO cost basis and labelled prices | `implemented` | `app.stocks.holdings` | `tests/test_stocks.py` | transactions, quotes and dated FX rates |
+| `stocks.data_sources` | Source registry with licence, delay, failover and named failures | `implemented` | `app.stocks.sources` | `tests/test_stocks.py` | a provisioned feed per source key |
 
 ### trading
 
