@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **109**
+Total capabilities: **113**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 65 |
+| `implemented` | 69 |
 | `partial` | 15 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -34,6 +34,7 @@ Total capabilities: **109**
 | data | 5 |
 | education | 3 |
 | execution | 3 |
+| knowledge | 3 |
 | machine_learning | 5 |
 | macro | 3 |
 | marketdata | 2 |
@@ -41,6 +42,7 @@ Total capabilities: **109**
 | options | 6 |
 | platform | 2 |
 | portfolio | 10 |
+| quant | 1 |
 | quantum | 3 |
 | reliability | 5 |
 | research | 16 |
@@ -126,6 +128,14 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `execution.native_kernel` | C++ book-walk and pre-trade kernel with a Python reference and parity tests | `implemented` | `app.execution.native_kernel` | `tests/test_execution_native_kernel.py` | a sorted book, or packed int64 arrays |
 | `execution.authorization_gate` | Eligibility, dynamic risk and the kernel screen before any order row exists | `implemented` | `app.execution.authorization` | `tests/test_execution_authorization.py` | an OrderIntent plus a RiskContext, or an explicit request |
 
+### knowledge
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `knowledge.rag_local` | Extractive retrieval with citations, freshness and a refusal threshold | `implemented` | `app.knowledge.rag` | `tests/test_knowledge_arbitrage.py` | ingested documents with source metadata |
+| `knowledge.embeddings_hashing` | Deterministic local embedding, executed and reproducible | `implemented` | `app.knowledge.embeddings` | `tests/test_knowledge_arbitrage.py` | none |
+| `knowledge.llm_router` | Capability-based routing that admits when no model is configured | `implemented` | `app.knowledge.router` | `tests/test_knowledge_arbitrage.py` | a configured provider credential for any model to be selectable |
+
 ### machine_learning
 
 | Key | Capability | Status | Implementation | Evidence | Data requirement |
@@ -200,6 +210,12 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `portfolio.monte_carlo` | Monte Carlo portfolio simulation and stress testing | `partial` | `app.research.backtest: _monte_carlo; app.quant.stochastic` | `tests/test_research_backtest.py` | a validated strategy and its trade history |
 | `portfolio.position_sizing` | Risk/reward and position sizing | `partial` | `app.quant.portfolio: kelly_fraction; app.orchestration.risk_guardian` | `tests/test_quant_portfolio.py` | none |
 | `portfolio.growth_planning` | Capital growth and scalability planning | `not_implemented` | `none` | `none` | none |
+
+### quant
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `quant.arbitrage_net_edge` | Net-edge arbitrage with fees, slippage, depth, staleness and lot constraints | `implemented` | `app.quant.arbitrage` | `tests/test_knowledge_arbitrage.py` | live bid/ask books from at least two venues for real evaluation |
 
 ### quantum
 

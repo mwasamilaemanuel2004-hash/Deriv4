@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 PROBES: dict[str, tuple[str, tuple[str, ...]]] = {
     "python": ("python3", ("--version",)),
@@ -45,9 +46,9 @@ def _run(command: tuple[str, ...], timeout: float) -> tuple[int, str]:
         done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, check=False)
     except (OSError, subprocess.SubprocessError) as error:
         return 127, f"{type(error).__name__}: {error}"
-    return done.returncode, (done.stdout or done.stderr or "").strip().splitlines()[0:1][0] if (
-        done.stdout or done.stderr
-    ) else ""
+    text = (done.stdout or done.stderr or "").strip()
+    first_line = text.splitlines()[0] if text else ""
+    return done.returncode, first_line[:200]
 
 
 def probe_tool(name: str, *, timeout: float = 10) -> Tool:
@@ -63,6 +64,30 @@ def probe_tool(name: str, *, timeout: float = 10) -> Tool:
             name=name, executable=path, version=None, status="broken", detail=f"exit {code}: {output[:120]}"
         )
     return Tool(name=name, executable=path, version=output[:80] or "unknown", status="present")
+
+
+def docker_daemon() -> dict[str, object]:
+    """The CLI being installed is not the daemon running. Ask the daemon, then say so."""
+    path = shutil.which("docker")
+    if path is None:
+        return {"status": "absent", "detail": "docker CLI is not on PATH"}
+    code, output = _run((path, "version", "--format", "{{.Server.Version}}"), 8)
+    if code == 0 and output and "error" not in output.lower():
+        return {"status": "running", "server_version": output}
+    return {"status": "unavailable", "detail": f"daemon did not answer: {output[:160] or f'exit {code}'}"}
+
+
+def playwright_browsers() -> dict[str, object]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception:  # noqa: BLE001 - reported as absent, not raised
+        return {"installed": False, "detail": "playwright is not importable"}
+    try:
+        with sync_playwright() as runtime:
+            path = runtime.chromium.executable_path
+        return {"installed": Path(path).exists(), "chromium": path}
+    except Exception as error:  # noqa: BLE001
+        return {"installed": False, "detail": f"{type(error).__name__}: {error}"}
 
 
 def probe_all(*, timeout: float = 10) -> dict[str, object]:
@@ -84,6 +109,12 @@ def probe_all(*, timeout: float = 10) -> dict[str, object]:
         "cpu_count": None,
         "tools": [asdict(tool) for tool in tools],
         "python_modules": modules,
+        "docker_daemon": docker_daemon(),
+        "playwright_browsers": playwright_browsers(),
+        "notes": {
+            "google_chrome": "this host ships chromium; the chrome binary is a separate package",
+            "MetaTrader5": "Windows-only package; a Linux host cannot install it, by design",
+        },
     }
     machine["cpu_count"] = os.cpu_count()
     return machine

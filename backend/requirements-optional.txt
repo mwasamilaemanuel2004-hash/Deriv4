@@ -1,0 +1,11 @@
+# Optional connectors, installed on demand, not required by the test suite.
+# None of these is imported at module import time; the environment probe reports what exists.
+ccxt>=4.5        # crypto exchange adapters (read-only market data and paper order shapes)
+ib_insync>=0.9   # IBKR TWS/IB Gateway client; needs a running gateway to matter
+playwright>=1.4  # browser automation for Buddy; needs a browser binary and user approval
+# MetaTrader5 is Windows-only and deliberately absent on Linux hosts.
+
+# Packaging note: ccxt ships a top-level `tests/` package that shadows this repository's
+# `tests/` directory during pytest collection. If tests fail with
+# ModuleNotFoundError: No module named 'tests.test_connections', remove the stray copy:
+#   rm -rf .venv/lib/python3.13/site-packages/tests

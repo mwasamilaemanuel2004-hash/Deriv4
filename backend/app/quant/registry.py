@@ -1221,6 +1221,54 @@ CAPABILITIES: tuple[Capability, ...] = (
         "tools, which is what turns MT5, IBKR, Android and container work into explicit "
         "external dependencies instead of silent gaps.",
     ),
+    Capability(
+        "knowledge.rag_local",
+        "knowledge",
+        "Extractive retrieval with citations, freshness and a refusal threshold",
+        Status.IMPLEMENTED,
+        "app.knowledge.rag",
+        "tests/test_knowledge_arbitrage.py",
+        "ingested documents with source metadata",
+        "Chunking, hybrid vector/keyword ranking and citation tracking run locally with no API "
+        "key. An answer is a ranked passage list, never generated text, and a query below the "
+        "score threshold returns insufficient_evidence instead of a paragraph.",
+    ),
+    Capability(
+        "knowledge.embeddings_hashing",
+        "knowledge",
+        "Deterministic local embedding, executed and reproducible",
+        Status.IMPLEMENTED,
+        "app.knowledge.embeddings",
+        "tests/test_knowledge_arbitrage.py",
+        "none",
+        "A hashing term-frequency vector (hashing-tf-256) with sublinear scaling and L2 "
+        "normalisation. It is deliberately not called semantic: it ranks shared vocabulary, "
+        "and the name says so wherever it is used.",
+    ),
+    Capability(
+        "knowledge.llm_router",
+        "knowledge",
+        "Capability-based routing that admits when no model is configured",
+        Status.IMPLEMENTED,
+        "app.knowledge.router",
+        "tests/test_knowledge_arbitrage.py",
+        "a configured provider credential for any model to be selectable",
+        "Selection orders by declared capability, context and cost, skips degraded models, and "
+        "raises NoModelAvailable listing every model with its reason. Execution is injected, so "
+        "the module never claims a provider responded.",
+    ),
+    Capability(
+        "quant.arbitrage_net_edge",
+        "quant",
+        "Net-edge arbitrage with fees, slippage, depth, staleness and lot constraints",
+        Status.IMPLEMENTED,
+        "app.quant.arbitrage",
+        "tests/test_knowledge_arbitrage.py",
+        "live bid/ask books from at least two venues for real evaluation",
+        "A spread is only executable after both legs' fees, slippage against visible depth, "
+        "transfer and funding costs. Stale quotes, thin depth, lot mismatch and crossed books "
+        "are rejected. Fills are simulated and labelled paper; no order is submitted.",
+    ),
 )
 
 

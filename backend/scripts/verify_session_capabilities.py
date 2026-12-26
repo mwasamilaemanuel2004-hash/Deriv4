@@ -79,6 +79,19 @@ CAPABILITIES = CAPABILITIES + ("stocks.exchange_registry", "stocks.holdings_ledg
 
 CAPABILITIES = CAPABILITIES + ("commands.registry", "commands.environment_inventory")
 
+MODULES = MODULES + (
+    "app.knowledge.embeddings",
+    "app.knowledge.rag",
+    "app.knowledge.router",
+    "app.quant.arbitrage",
+)
+CAPABILITIES = CAPABILITIES + (
+    "knowledge.rag_local",
+    "knowledge.embeddings_hashing",
+    "knowledge.llm_router",
+    "quant.arbitrage_net_edge",
+)
+
 failures: list[str] = []
 
 
