@@ -80,6 +80,18 @@ export interface Account {
   balance: string;
 }
 
+export interface ReadinessCheck {
+  id: string;
+  label: string;
+  status: "pass" | "warn" | "block";
+  detail: string;
+}
+
+export interface LiveReadiness {
+  ready: boolean;
+  checks: ReadinessCheck[];
+}
+
 export interface Market {
   symbol: string;
   display_name: string;

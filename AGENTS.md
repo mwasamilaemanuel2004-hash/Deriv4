@@ -66,7 +66,10 @@ Keep these controls intact when you change anything:
     any future password change must do the same.
 20. Rate limits, the market catalogue cache and the breaker state live behind `app/store.py`. Use the
     shared store instead of module globals, or two API workers will disagree.
-21. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
+21. `GET /api/system/live-readiness` is the single place that lists what is missing before a real-money
+    order can be placed (account, toggle, goals, caps, TLS, store, kill switch). Keep it honest: it must
+    never report ready for a check the execution path would still reject.
+22. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
     stored ticks reach `MIN_SAMPLES`, and `symbol_calibration` shrinks small samples toward the global
     prior (`prior_weight`). Do not remove either guard to make a number look better.
 
@@ -86,6 +89,8 @@ instead of shipping it.
 | `backend/app/cookies.py` | Session cookies and the CSRF double-submit middleware |
 | `backend/app/retention.py` | `purge_expired` / `retention_counts` for `order_audit` and `tick_samples` |
 | `backend/app/calibration.py` | Per-symbol settled-trade table feeding the Beta prior |
+| `backend/app/live_setup.py` | Live-trading readiness checks behind `/api/system/live-readiness` |
+| `scripts/backup.sh` | `pg_dump` helper for the Postgres volume (keeps `TOKEN_ENCRYPTION_KEY` warning) |
 | `backend/app/ticks.py` | Tick persistence (`tick_samples`) and coverage reporting |
 | `backend/app/upstream.py` | Circuit breaker for Deriv upstream reads (fail fast with 503 + `Retry-After`) |
 | `backend/app/backtest.py` | Walk-forward harness: in-sample threshold, out-of-sample scoring |

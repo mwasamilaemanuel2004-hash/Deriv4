@@ -233,3 +233,64 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
 .horizon-scan tr.selected td {
   font-weight: 600;
 }
+
+.readiness-card {
+  margin-top: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 0.75rem;
+  padding: 0.75rem 0.85rem;
+  font-size: 0.82rem;
+}
+
+.readiness-card.ready {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.readiness-card.blocked {
+  border-color: rgba(248, 113, 113, 0.45);
+}
+
+.readiness-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.readiness-card ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.readiness-card li {
+  display: grid;
+  grid-template-columns: 0.6rem 1fr;
+  gap: 0.55rem;
+  align-items: start;
+}
+
+.readiness-card li strong {
+  display: block;
+  font-weight: 600;
+}
+
+.readiness-card li span:not(.readiness-dot) {
+  display: block;
+  opacity: 0.75;
+}
+
+.readiness-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-top: 0.3rem;
+  border-radius: 999px;
+  background: #64748b;
+}
+
+.readiness-card li.pass .readiness-dot { background: #22c55e; }
+.readiness-card li.warn .readiness-dot { background: #f59e0b; }
+.readiness-card li.block .readiness-dot { background: #ef4444; }

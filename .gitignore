@@ -10,3 +10,6 @@ dist/
 
 # agent memory
 .openhands/
+
+# database dumps
+backups/

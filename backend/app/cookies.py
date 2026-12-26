@@ -42,7 +42,14 @@ def issue_session_cookies(response, access_token: str, refresh_token: str) -> st
         secure=secure,
         path="/api/auth",
     )
-    response.set_cookie(CSRF_COOKIE, csrf, max_age=settings.jwt_refresh_days * 86400, samesite="lax", path="/")
+    response.set_cookie(
+        CSRF_COOKIE,
+        csrf,
+        max_age=settings.jwt_refresh_days * 86400,
+        samesite="lax",
+        path="/",
+        secure=settings.cookie_secure,
+    )
     return csrf
 
 

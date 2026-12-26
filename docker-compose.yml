@@ -63,6 +63,8 @@ services:
     build: ./frontend
     ports:
       - "8080:80"
+      # Public HTTPS host in front of this port (TLS terminated upstream).
+      - "${WEB_PUBLIC_PORT:-12000}:80"
     depends_on:
       api:
         condition: service_healthy

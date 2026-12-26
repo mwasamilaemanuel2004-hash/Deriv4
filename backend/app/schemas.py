@@ -192,6 +192,18 @@ class SystemStatusOut(BaseModel):
     rate_limit_backend: str
 
 
+class ReadinessCheckOut(BaseModel):
+    id: str
+    label: str
+    status: Literal["pass", "warn", "block"]
+    detail: str
+
+
+class LiveReadinessOut(BaseModel):
+    ready: bool
+    checks: list[ReadinessCheckOut]
+
+
 class BacktestRequest(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
