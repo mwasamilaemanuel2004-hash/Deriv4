@@ -1,11 +1,13 @@
+import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
+from time import monotonic
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, status
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from sqlalchemy import inspect, select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -40,9 +42,26 @@ from app.security import (
 )
 
 
+def ensure_schema_upgrades() -> None:
+    """create_all never alters existing tables, so add columns released after the first deploy."""
+    inspector = inspect(engine)
+    if "agent_settings" not in inspector.get_table_names():
+        return
+    columns = {column["name"] for column in inspector.get_columns("agent_settings")}
+    if "live_execution_enabled" not in columns:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "ALTER TABLE agent_settings "
+                    "ADD COLUMN live_execution_enabled BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_schema_upgrades()
     yield
 
 
@@ -74,34 +93,80 @@ def account_token(account: TradingAccount) -> str:
 
 
 @app.get("/api/healthz")
-def healthz() -> dict[str, str]:
+def healthz(db: DbSession) -> dict[str, str]:
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
     return {"status": "ok"}
+
+
+CRYPTO_MARKETS = {"cryptocurrency", "crypto", "cryptos"}
+
+
+def is_crypto_market(market: str, market_name: str = "") -> bool:
+    return market.lower() in CRYPTO_MARKETS or "crypto" in market_name.lower()
+
+
+STALE_SUBMISSION_MINUTES = 5
+
+
+def expire_stale_submissions(db: Session) -> None:
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=STALE_SUBMISSION_MINUTES)
+    stale = list(
+        db.scalars(
+            select(Trade).where(Trade.status == "submitting", Trade.created_at < cutoff)
+        )
+    )
+    if not stale:
+        return
+    for trade in stale:
+        trade.status = "failed"
+    db.commit()
+
+
+_markets_cache: tuple[float, list[MarketOut]] = (0.0, [])
+_markets_lock = asyncio.Lock()
+
+
+async def load_active_markets() -> list[MarketOut]:
+    global _markets_cache
+    expires_at, cached = _markets_cache
+    if cached and monotonic() < expires_at:
+        return cached
+    async with _markets_lock:
+        expires_at, cached = _markets_cache
+        if cached and monotonic() < expires_at:
+            return cached
+        try:
+            async with DerivConnection() as connection:
+                symbols = await connection.active_symbols()
+        except DerivAPIError as exc:
+            raise deriv_http_error(exc) from exc
+
+        markets: list[MarketOut] = []
+        for item in symbols:
+            if not item.get("display_name") or not item.get("symbol"):
+                continue
+            markets.append(
+                MarketOut(
+                    symbol=str(item["symbol"]),
+                    display_name=str(item["display_name"]),
+                    market=str(item.get("market") or "other"),
+                    market_name=str(item.get("market_display_name") or item.get("market") or "Other"),
+                    submarket=str(item.get("submarket") or "other"),
+                    submarket_name=str(item.get("submarket_display_name") or item.get("submarket") or "Other"),
+                    exchange_is_open=bool(item.get("exchange_is_open")),
+                )
+            )
+        markets.sort(key=lambda market: (market.market_name, market.submarket_name, market.display_name))
+        _markets_cache = (monotonic() + settings.markets_cache_seconds, markets)
+        return markets
 
 
 @app.get("/api/markets", response_model=list[MarketOut])
 async def list_markets() -> list[MarketOut]:
-    try:
-        async with DerivConnection() as connection:
-            symbols = await connection.active_symbols()
-    except DerivAPIError as exc:
-        raise deriv_http_error(exc) from exc
-
-    markets: list[MarketOut] = []
-    for item in symbols:
-        if not item.get("display_name") or not item.get("symbol"):
-            continue
-        markets.append(
-            MarketOut(
-                symbol=str(item["symbol"]),
-                display_name=str(item["display_name"]),
-                market=str(item.get("market") or "other"),
-                market_name=str(item.get("market_display_name") or item.get("market") or "Other"),
-                submarket=str(item.get("submarket") or "other"),
-                submarket_name=str(item.get("submarket_display_name") or item.get("submarket") or "Other"),
-                exchange_is_open=bool(item.get("exchange_is_open")),
-            )
-        )
-    return sorted(markets, key=lambda market: (market.market_name, market.submarket_name, market.display_name))
+    return await load_active_markets()
 
 
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201)
@@ -193,21 +258,26 @@ def disconnect_account(user: CurrentUser, db: DbSession) -> None:
 
 
 @app.get("/api/trades", response_model=list[TradeOut])
-async def trade_history(user: CurrentUser, db: DbSession) -> list[Trade]:
+async def trade_history(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[Trade]:
+    expire_stale_submissions(db)
     account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
     trades = list(
         db.scalars(
             select(Trade)
             .where(Trade.user_id == user.id)
             .order_by(Trade.created_at.desc())
-            .limit(50)
+            .limit(limit)
         )
     )
     active = list(
         db.scalars(
             select(Trade).where(
                 Trade.user_id == user.id,
-                Trade.status.in_(("open", "submitting")),
+                Trade.status == "open",
             )
         )
     )
@@ -319,7 +389,7 @@ async def evaluate_agent_team(
     account: TradingAccount,
     body: AgentScanRequest,
 ) -> tuple[TradeAnalysisOut, Literal["enter", "signal", "wait"], list[AgentReport]]:
-    await trade_history(user, db)
+    await trade_history(user, db, 200)
     analysis = await build_trade_analysis(account, body)
     agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
     today_profit = current_day_profit(db, user.id, account.id)
@@ -327,7 +397,7 @@ async def evaluate_agent_team(
         db.scalars(
             select(Trade).where(
                 Trade.user_id == user.id,
-                Trade.status.in_(("open", "submitting")),
+                Trade.status == "open",
             )
         )
     )
@@ -340,7 +410,7 @@ async def evaluate_agent_team(
         max_trade_stake=settings.max_trade_stake,
         min_trade_stake=(
             settings.min_crypto_trade_stake
-            if "crypto" in analysis.market_name.lower()
+            if is_crypto_market("", analysis.market_name)
             else settings.min_trade_stake
         ),
         open_contracts=len(open_trades),
@@ -349,6 +419,7 @@ async def evaluate_agent_team(
         daily_profit_target=agent_settings.daily_profit_target if agent_settings else None,
         daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
         demo_automation_enabled=agent_settings.demo_automation_enabled if agent_settings else False,
+        live_execution_enabled=agent_settings.live_execution_enabled if agent_settings else False,
     )
     return analysis, decision, reports
 
@@ -395,6 +466,7 @@ def get_agent_settings(user: CurrentUser, db: DbSession) -> AgentSettingsOut:
             daily_profit_target=None,
             daily_loss_limit=None,
             demo_automation_enabled=False,
+            live_execution_enabled=False,
         )
     return AgentSettingsOut.model_validate(agent_settings)
 
@@ -412,19 +484,24 @@ def update_agent_settings(
     agent_settings.daily_profit_target = body.daily_profit_target
     agent_settings.daily_loss_limit = body.daily_loss_limit
     agent_settings.demo_automation_enabled = body.demo_automation_enabled
+    agent_settings.live_execution_enabled = body.live_execution_enabled
     db.commit()
     db.refresh(agent_settings)
     return AgentSettingsOut.model_validate(agent_settings)
 
 
 @app.get("/api/agents/runs", response_model=list[AgentRunOut])
-def list_agent_runs(user: CurrentUser, db: DbSession) -> list[AgentRun]:
+def list_agent_runs(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int = Query(default=20, ge=1, le=100),
+) -> list[AgentRun]:
     return list(
         db.scalars(
             select(AgentRun)
             .where(AgentRun.user_id == user.id)
             .order_by(AgentRun.created_at.desc())
-            .limit(20)
+            .limit(limit)
         )
     )
 
@@ -441,19 +518,25 @@ async def scan_with_agent_team(
     return AgentRunOut.model_validate(run)
 
 
-@app.post("/api/agents/demo-cycle", response_model=AgentRunOut, status_code=201)
-async def run_demo_agent_cycle(
+async def run_agent_cycle(
     body: AgentScanRequest,
-    user: CurrentUser,
-    db: DbSession,
-) -> AgentRunOut:
+    user: User,
+    db: Session,
+    *,
+    live: bool,
+) -> AgentRun:
     account = require_account(db, user)
-    if account.account_type != "demo":
-        raise HTTPException(status_code=400, detail="Agent execution is demo-only.")
+    if live and account.account_type != "live":
+        raise HTTPException(status_code=400, detail="Live agent cycles need a live account.")
+    if not live and account.account_type != "demo":
+        raise HTTPException(
+            status_code=400,
+            detail="Use /api/agents/live-cycle with live execution enabled for a live account.",
+        )
     analysis, decision, reports = await evaluate_agent_team(db, user, account, body)
     run = persist_agent_run(db, user, account, analysis, decision, reports)
     if decision != "enter":
-        return AgentRunOut.model_validate(run)
+        return run
 
     trade_body = TradeCreate(
         symbol=body.symbol,
@@ -461,6 +544,7 @@ async def run_demo_agent_cycle(
         stake=body.stake,
         duration=body.duration,
         duration_unit=body.duration_unit,
+        acknowledge_live_risk=live,
     )
     try:
         trade = await create_trade(trade_body, user, db)
@@ -470,7 +554,7 @@ async def run_demo_agent_cycle(
             {
                 **run.agents[-1],
                 "status": "block",
-                "summary": f"Demo order was rejected: {exc.detail}",
+                "summary": f"Agent order was rejected: {exc.detail}",
             },
         ]
         db.commit()
@@ -479,7 +563,25 @@ async def run_demo_agent_cycle(
     run.trade_id = trade.id
     db.commit()
     db.refresh(run)
-    return AgentRunOut.model_validate(run)
+    return run
+
+
+@app.post("/api/agents/demo-cycle", response_model=AgentRunOut, status_code=201)
+async def run_demo_agent_cycle(
+    body: AgentScanRequest,
+    user: CurrentUser,
+    db: DbSession,
+) -> AgentRunOut:
+    return AgentRunOut.model_validate(await run_agent_cycle(body, user, db, live=False))
+
+
+@app.post("/api/agents/live-cycle", response_model=AgentRunOut, status_code=201)
+async def run_live_agent_cycle(
+    body: AgentScanRequest,
+    user: CurrentUser,
+    db: DbSession,
+) -> AgentRunOut:
+    return AgentRunOut.model_validate(await run_agent_cycle(body, user, db, live=True))
 
 
 @app.post("/api/trades/analyze", response_model=TradeAnalysisOut)
@@ -498,7 +600,7 @@ async def demo_auto_trade(
     user: CurrentUser,
     db: DbSession,
 ) -> Trade:
-    run = await run_demo_agent_cycle(
+    run = await run_agent_cycle(
         AgentScanRequest(
             symbol=body.symbol,
             contract_type=body.contract_type,
@@ -508,6 +610,7 @@ async def demo_auto_trade(
         ),
         user,
         db,
+        live=False,
     )
     if not run.executed or run.trade_id is None:
         raise HTTPException(
@@ -568,9 +671,9 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
                     status_code=422,
                     detail="This market symbol is not available for the connected Deriv account.",
                 )
-            market = str(available_symbol.get("market") or "").lower()
-            crypto_markets = {"cryptocurrency", "crypto", "cryptos"}
-            if market in crypto_markets and body.stake < settings.min_crypto_trade_stake:
+            market = str(available_symbol.get("market") or "")
+            market_name = str(available_symbol.get("market_display_name") or "")
+            if is_crypto_market(market, market_name) and body.stake < settings.min_crypto_trade_stake:
                 trade.status = "failed"
                 db.commit()
                 raise HTTPException(

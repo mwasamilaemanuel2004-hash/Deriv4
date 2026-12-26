@@ -59,8 +59,8 @@ class Trade(Base):
     buy_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     payout: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     profit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="submitting")
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    status: Mapped[str] = mapped_column(String(16), default="submitting", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
     user: Mapped[User] = relationship(back_populates="trades")
     account: Mapped[TradingAccount | None] = relationship(back_populates="trades")
 
@@ -89,4 +89,5 @@ class AgentSettings(Base):
     daily_profit_target: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     daily_loss_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     demo_automation_enabled: Mapped[bool] = mapped_column(default=False)
+    live_execution_enabled: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)

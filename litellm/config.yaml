@@ -1,0 +1,53 @@
+# LiteLLM proxy config for Deriv4 agents.
+#
+# Each model group below uses its own OpenRouter key. That separation is what
+# makes the fallbacks work: an OpenRouter per-key daily limit applies to a single
+# key, so a limited group can fail over to a group backed by another key.
+
+model_list:
+  - model_name: deepseek-v4.1-flash
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4.1-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      mode: chat
+
+  - model_name: qwen3-coder-480b
+    litellm_params:
+      model: openrouter/qwen/qwen3-coder-480b
+      api_key: os.environ/OPENROUTER_API_KEY_2
+    model_info:
+      mode: chat
+
+  - model_name: glm-4.5
+    litellm_params:
+      model: openrouter/z-ai/glm-4.5
+      api_key: os.environ/OPENROUTER_API_KEY_3
+    model_info:
+      mode: chat
+
+router_settings:
+  # Agents address models with an `openhands/` prefix; map it to the groups above.
+  model_group_alias:
+    openhands/deepseek-v4.1-flash: deepseek-v4.1-flash
+    openhands/qwen3-coder-480b: qwen3-coder-480b
+    openhands/glm-4.5: glm-4.5
+
+  routing_strategy: usage-based-routing-v2
+  num_retries: 2
+  retry_after: 5
+  allowed_fails: 1
+  cooldown_time: 60
+
+  fallbacks:
+    - deepseek-v4.1-flash: ["qwen3-coder-480b", "glm-4.5"]
+    - qwen3-coder-480b: ["glm-4.5", "deepseek-v4.1-flash"]
+    - glm-4.5: ["qwen3-coder-480b", "deepseek-v4.1-flash"]
+
+litellm_settings:
+  drop_params: true
+  request_timeout: 300
+  json_logs: true
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

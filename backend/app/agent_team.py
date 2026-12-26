@@ -69,6 +69,7 @@ def review_trade(
     daily_profit_target: Decimal | None,
     daily_loss_limit: Decimal | None,
     demo_automation_enabled: bool,
+    live_execution_enabled: bool,
 ) -> tuple[Literal["enter", "signal", "wait"], list[AgentReport]]:
     market_open = analysis.exchange_is_open
     market_status: AgentStatus = "pass" if market_open else "block"
@@ -157,10 +158,17 @@ def review_trade(
         decision = "wait"
         execution_status = "block"
         execution_summary = "Set a daily profit target and daily loss limit before demo agent execution."
+    elif live_execution_enabled and goals_configured:
+        decision = "enter"
+        execution_status = "pass"
+        execution_summary = (
+            "Live execution is enabled for this account and every agent gate passed; "
+            "the order is submitted with real funds under the configured limits."
+        )
     else:
         decision = "signal"
         execution_status = "signal"
-        execution_summary = "Live signal only; a human must place the live order."
+        execution_summary = "Live signal only; enable live agent execution in settings to place orders."
 
     execution = AgentReport(
         name="Execution Supervisor",

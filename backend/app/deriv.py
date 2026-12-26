@@ -1,3 +1,4 @@
+import asyncio
 import itertools
 import json
 from collections.abc import AsyncIterator
@@ -20,7 +21,7 @@ class DerivConnection:
         self._socket: ClientConnection | None = None
 
     async def __aenter__(self) -> "DerivConnection":
-        uri = f"wss://ws.derivws.com/websockets/v3?app_id={settings.deriv_app_id}"
+        uri = f"{settings.deriv_ws_url}?app_id={settings.deriv_app_id}"
         try:
             self._socket = await websockets.connect(uri, open_timeout=10, close_timeout=5)
         except (OSError, TimeoutError, websockets.WebSocketException) as exc:
@@ -37,7 +38,15 @@ class DerivConnection:
         req_id = next(self._request_ids)
         await self._socket.send(json.dumps({**request, "req_id": req_id}))
         while True:
-            response = json.loads(await self._socket.recv())
+            try:
+                raw = await asyncio.wait_for(
+                    self._socket.recv(), timeout=settings.deriv_request_timeout
+                )
+            except TimeoutError as exc:
+                raise DerivAPIError("Deriv did not answer in time. Try again.") from exc
+            except websockets.ConnectionClosed as exc:
+                raise DerivAPIError("The Deriv connection closed before answering.") from exc
+            response = json.loads(raw)
             if response.get("req_id") == req_id:
                 break
         if error := response.get("error"):

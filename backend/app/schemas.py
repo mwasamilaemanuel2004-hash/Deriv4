@@ -50,7 +50,7 @@ class MarketOut(BaseModel):
 
 
 class TradeCreate(BaseModel):
-    symbol: str = Field(pattern=r"^[A-Z0-9_]{2,32}$")
+    symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
     stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
     duration: int = Field(ge=1, le=365)
@@ -77,7 +77,7 @@ class TradeOut(BaseModel):
 
 
 class TradeAnalysisRequest(BaseModel):
-    symbol: str = Field(pattern=r"^[A-Z0-9_]{2,32}$")
+    symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
     stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
     duration: int = Field(ge=1, le=365)
@@ -110,12 +110,14 @@ class AgentSettingsUpdate(BaseModel):
     daily_profit_target: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     daily_loss_limit: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     demo_automation_enabled: bool = False
+    live_execution_enabled: bool = False
 
 
 class AgentSettingsOut(BaseModel):
     daily_profit_target: Decimal | None
     daily_loss_limit: Decimal | None
     demo_automation_enabled: bool
+    live_execution_enabled: bool
 
     model_config = ConfigDict(from_attributes=True)
 
