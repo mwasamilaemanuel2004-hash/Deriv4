@@ -69,6 +69,9 @@ class DecisionCommand(StrEnum):
 class PipelineStage(StrEnum):
     DATA = "data"
     INTELLIGENCE = "intelligence"
+    #: Event intelligence sits between intelligence and strategy: it can hold a
+    #: decision or lower its confidence, never raise either.
+    NEWS = "news"
     STRATEGY = "strategy"
     RESEARCH = "research"
     HARD_RISK = "hard_risk"
@@ -95,6 +98,59 @@ class OrderStatus(StrEnum):
     PARTIALLY_FILLED = "partially_filled"
     REJECTED = "rejected"
     CANCELLED = "cancelled"
+
+
+class OrderSide(StrEnum):
+    BUY = "buy"
+    SELL = "sell"
+
+
+class OrderType(StrEnum):
+    """Order shapes the gateway understands.
+
+    ``REDUCE_ONLY`` and ``POST_ONLY`` are modifiers carried on the order, not
+    types: a venue that supports a limit order may still refuse them.
+    """
+
+    MARKET = "market"
+    LIMIT = "limit"
+    STOP = "stop"
+    STOP_LIMIT = "stop_limit"
+    BRACKET = "bracket"
+    CLOSE_POSITION = "close_position"
+    PARTIAL_CLOSE = "partial_close"
+
+
+class TimeInForce(StrEnum):
+    GTC = "gtc"
+    DAY = "day"
+    IOC = "ioc"
+    FOK = "fok"
+    GTD = "gtd"
+
+
+class OrderState(StrEnum):
+    """Order lifecycle.
+
+    ``UNKNOWN`` is a real state, not an error: a submission that timed out may
+    have reached the venue, so it must be reconciled before anything retries.
+    """
+
+    CREATED = "created"
+    VALIDATING = "validating"
+    RISK_APPROVED = "risk_approved"
+    ROUTING = "routing"
+    READY_TO_SUBMIT = "ready_to_submit"
+    SUBMITTED = "submitted"
+    ACKNOWLEDGED = "acknowledged"
+    PARTIALLY_FILLED = "partially_filled"
+    FILLED = "filled"
+    CANCEL_PENDING = "cancel_pending"
+    CANCELLED = "cancelled"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
 
 
 class JobStatus(StrEnum):

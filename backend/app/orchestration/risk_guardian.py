@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from app.enums import RiskScope, RiskVerdict
+from app.observability.latency import RECORDER, Stage
 
 ZERO = Decimal("0")
 
@@ -68,6 +69,7 @@ class RiskContext:
     gross_exposure: Decimal = ZERO
     correlated_exposure: Decimal = ZERO
     consecutive_losses: int = 0
+    win_streak: int = 0
     open_positions: int = 0
     market_open: bool = True
     kill_switch: bool = False
@@ -77,6 +79,7 @@ class RiskContext:
     var_pct: Decimal | None = None
     concentration_hhi: Decimal | None = None
     execution_failure_rate: Decimal | None = None
+    data_fresh: bool = True
 
 
 @dataclass(frozen=True)
@@ -112,6 +115,10 @@ class RiskGuardian:
         self.limits.validate()
 
     def evaluate(self, context: RiskContext) -> RiskDecision:
+        with RECORDER.measure(Stage.RISK):
+            return self._evaluate(context)
+
+    def _evaluate(self, context: RiskContext) -> RiskDecision:
         breaches: list[RiskBreach] = []
 
         if context.kill_switch:
@@ -247,6 +254,16 @@ class RiskGuardian:
                     limit="approved",
                 )
             )
+        if not context.data_fresh:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.MARKET,
+                    code="stale_data",
+                    message="Market data is stale or of unknown age.",
+                    observed="stale",
+                    limit="fresh",
+                )
+            )
         if context.bot_paused:
             breaches.append(
                 RiskBreach(
@@ -350,6 +367,7 @@ class RiskGuardian:
             "var_limit",
             "concentration_limit",
             "execution_failure_rate",
+            "stale_data",
         }
         if any(breach.code in hard_codes for breach in breaches):
             verdict = RiskVerdict.BLOCK

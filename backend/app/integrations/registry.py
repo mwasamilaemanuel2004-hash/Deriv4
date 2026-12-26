@@ -7,8 +7,10 @@ a connected state.
 
 from app.enums import MarketDivision
 from app.health import AdapterHealth
+from app.integrations.coinbase import CoinbaseAdapter
 from app.integrations.contracts import IntegrationAdapter, ProbeNotSupported
 from app.integrations.deriv_adapter import DerivAdapter
+from app.integrations.public_market import PublicMarketAdapter, reachable_venues, venue
 from app.integrations.ultron import UltronMcpAdapter
 from app.integrations.unavailable import UnavailableAdapter
 
@@ -21,38 +23,9 @@ def build_registry() -> dict[str, IntegrationAdapter]:
     adapters: list[IntegrationAdapter] = [
         DerivAdapter(),
         UltronMcpAdapter(),
-        UnavailableAdapter(
-            provider="binance",
-            display_name="Binance",
-            kind="market_data+execution",
-            divisions=CRYPTO,
-            docs_url="https://developers.binance.com/docs",
-            credential_requirements=("BINANCE_API_KEY", "BINANCE_API_SECRET"),
-        ),
-        UnavailableAdapter(
-            provider="okx",
-            display_name="OKX",
-            kind="market_data+execution",
-            divisions=CRYPTO,
-            docs_url="https://www.okx.com/docs-v5/en/",
-            credential_requirements=("OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE"),
-        ),
-        UnavailableAdapter(
-            provider="bybit",
-            display_name="Bybit",
-            kind="market_data+execution",
-            divisions=CRYPTO,
-            docs_url="https://bybit-exchange.github.io/docs/v5/intro",
-            credential_requirements=("BYBIT_API_KEY", "BYBIT_API_SECRET"),
-        ),
-        UnavailableAdapter(
-            provider="coinbase",
-            display_name="Coinbase",
-            kind="market_data+execution",
-            divisions=CRYPTO,
-            docs_url="https://docs.cdp.coinbase.com/",
-            credential_requirements=("COINBASE_API_KEY", "COINBASE_API_SECRET"),
-        ),
+        CoinbaseAdapter(),
+        *[PublicMarketAdapter(spec) for spec in reachable_venues() if spec.venue_id != "coinbase"],
+        *[PublicMarketAdapter(venue(venue_id)) for venue_id in ("binance", "bybit", "lbank")],
         UnavailableAdapter(
             provider="exness_mt5",
             display_name="Exness / MetaTrader 5",

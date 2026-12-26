@@ -20,6 +20,8 @@ never runs a job inline; it writes a row and returns.
 | `intelligence.drift` | Compares a champion's recent window with its baseline | A champion and a dataset version |
 | `ops.provider_check` | Real probe of one provider; records `connected`/`disconnected` and opens or resolves the `provider:<name>:unreachable` incident | The provider's public endpoint |
 | `ops.health` | One health snapshot per division and the worker, stored in `system_health_snapshots` | Nothing external |
+| `alerts.sweep` | Collects unhealthy components, open incidents, login patterns and material events, delivers them per channel policy and escalates an undeliverable critical alert into an incident. See [ALERTS.md](ALERTS.md) | Nothing external for the local sink; `ALERT_WEBHOOK_URL` for the webhook |
+| `news.retention` | Deletes `market_events` older than `retention_days` (default 90) and writes a `news.retention.purge` audit event | Nothing external |
 
 ## Running it
 

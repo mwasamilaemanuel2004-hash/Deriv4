@@ -46,6 +46,11 @@ QUANTUM_TABLES = {
 
 LEGACY_TABLES = {"users", "trading_accounts", "trades", "agent_runs", "agent_settings"}
 
+SUPER_AGENT_TABLES = {"super_agent_entitlements", "super_agent_objectives"}
+EVENT_TABLES = {"market_events", "alert_deliveries"}
+MFA_TABLES = {"mfa_recovery_codes"}
+AGENT_RUNTIME_TABLES = {"agent_task_runs"}
+
 
 class MigrationTests(unittest.TestCase):
     @classmethod
@@ -76,21 +81,73 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
 
-        self.assertEqual(revision, "0007")
+        self.assertEqual(revision, support.head_revision())
 
-    def test_phase5_tables_exist(self) -> None:
+    def test_operational_tables_exist(self) -> None:
         migrated = support.database_tables()
         for table in (
-            "research_tasks",
-            "strategy_evaluations",
-            "strategy_champions",
-            "drift_observations",
-            "incidents",
-            "execution_authorizations",
-            "execution_mode_events",
-            "system_flags",
+            {
+                "research_tasks",
+                "strategy_evaluations",
+                "strategy_champions",
+                "drift_observations",
+                "incidents",
+                "execution_authorizations",
+                "execution_mode_events",
+                "system_flags",
+            }
+            | SUPER_AGENT_TABLES
+            | EVENT_TABLES
+            | MFA_TABLES
+            | AGENT_RUNTIME_TABLES
         ):
             self.assertIn(table, migrated)
+
+    def test_mfa_verification_state_is_reversible(self) -> None:
+        support.alembic("downgrade", "0015")
+        self.assertNotIn("mfa_recovery_codes", support.database_tables())
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertNotIn("last_used_step", columns)
+
+        support.alembic("upgrade", "head")
+        self.assertIn("mfa_recovery_codes", support.database_tables())
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertIn("last_used_step", columns)
+        self.assertIn("locked_until", columns)
+
+    def test_agent_task_runs_are_reversible(self) -> None:
+        support.alembic("downgrade", "0016")
+        self.assertNotIn("agent_task_runs", support.database_tables())
+
+        support.alembic("upgrade", "head")
+        self.assertIn("agent_task_runs", support.database_tables())
+
+    def test_step_up_timestamp_is_reversible(self) -> None:
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertIn("last_verified_at", columns)
+
+        support.alembic("downgrade", "0017")
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertNotIn("last_verified_at", columns)
+        self.assertIn("last_used_step", columns)
+
+        support.alembic("upgrade", "head")
+        columns = {column["name"] for column in inspect(engine).get_columns("mfa_credentials")}
+        self.assertIn("last_verified_at", columns)
+
+    def test_market_events_are_reversible(self) -> None:
+        support.alembic("downgrade", "0010")
+        self.assertNotIn("market_events", support.database_tables())
+
+        support.alembic("upgrade", "head")
+        self.assertIn("market_events", support.database_tables())
+
+    def test_alert_deliveries_are_reversible(self) -> None:
+        support.alembic("downgrade", "0011")
+        self.assertNotIn("alert_deliveries", support.database_tables())
+
+        support.alembic("upgrade", "head")
+        self.assertIn("alert_deliveries", support.database_tables())
 
     def test_champion_history_is_reversible(self) -> None:
         support.alembic("downgrade", "0006")
@@ -100,7 +157,7 @@ class MigrationTests(unittest.TestCase):
         support.alembic("upgrade", "head")
         self.assertIn("strategy_champion_events", support.database_tables())
 
-    def test_phase5_downgrade_is_reversible(self) -> None:
+    def test_operational_downgrade_is_reversible(self) -> None:
         support.alembic("downgrade", "0005")
         tables = support.database_tables()
         self.assertNotIn("research_tasks", tables)
@@ -112,6 +169,28 @@ class MigrationTests(unittest.TestCase):
         with engine.connect() as connection:
             columns = {column["name"] for column in inspect(connection).get_columns("automation_jobs")}
         self.assertIn("priority", columns)
+
+    def test_execution_gateway_migration_is_reversible(self) -> None:
+        support.alembic("downgrade", "0007")
+        tables = support.database_tables()
+        self.assertNotIn("order_events", tables)
+        self.assertNotIn("execution_reconciliations", tables)
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        self.assertNotIn("state", columns)
+        support.alembic("upgrade", "head")
+        with engine.connect() as connection:
+            columns = {column["name"] for column in inspect(connection).get_columns("orders")}
+        self.assertIn("state", columns)
+        self.assertIn("order_events", support.database_tables())
+
+    def test_super_agent_migration_is_reversible(self) -> None:
+        support.alembic("downgrade", "0009")
+        tables = support.database_tables()
+        self.assertNotIn("super_agent_entitlements", tables)
+        self.assertNotIn("super_agent_objectives", tables)
+        support.alembic("upgrade", "head")
+        self.assertTrue(SUPER_AGENT_TABLES.issubset(support.database_tables()))
 
     def test_downgrade_removes_only_platform_tables(self) -> None:
         support.alembic("downgrade", "0001")

@@ -25,6 +25,7 @@ from app.enums import (
     RiskVerdict,
 )
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
+from app.news.pipeline import NewsAssessment
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 
 OPERATOR_COMMANDS = {
@@ -105,6 +106,7 @@ class BrainContext:
     policy: ExecutionPolicy
     operator_command: DecisionCommand | None = None
     research: ResearchEvidence | None = None
+    news: NewsAssessment | None = None
 
 
 @dataclass(frozen=True)
@@ -216,12 +218,39 @@ class MotherBrain:
         if not intelligence_ok:
             return self._decision(context, DecisionCommand.WAIT, "Intelligence gate not satisfied.", stages)
 
+        news = context.news
+        dampener = Decimal("0")
+        if news is not None:
+            stages.append(
+                StageResult(
+                    stage=PipelineStage.NEWS,
+                    passed=not news.hold,
+                    detail=(
+                        f"hold={news.hold}, dampener={news.dampener}, "
+                        f"events={len(news.events)}; {news.reason}"
+                    ),
+                )
+            )
+            if news.hold:
+                return self._decision(
+                    context,
+                    DecisionCommand.WAIT,
+                    "Event intelligence holds the decision: " + news.reason,
+                    stages,
+                )
+            dampener = Decimal(str(news.dampener))
+
         intent = context.intent
         evidence = context.research
         boost = evidence.boost if evidence is not None else Decimal("0")
-        effective_confidence = (
-            min(Decimal("1"), intent.confidence + boost) if intent is not None else Decimal("0")
+        # News can only subtract. The research boost is applied to the dampened
+        # confidence, so a material event cannot be outvoted by research.
+        base_confidence = (
+            (intent.confidence * (Decimal("1") - dampener)).quantize(Decimal("0.0001"))
+            if intent is not None
+            else Decimal("0")
         )
+        effective_confidence = min(Decimal("1"), base_confidence + boost)
         intent_ok = (
             intent is not None
             and intent.direction in ("long", "short")
@@ -235,7 +264,10 @@ class MotherBrain:
                 detail=(
                     "No strategy intent."
                     if intent is None
-                    else f"direction={intent.direction}, size={intent.size}, confidence={intent.confidence}"
+                    else (
+                        f"direction={intent.direction}, size={intent.size}, "
+                        f"confidence={intent.confidence}, dampened={effective_confidence}"
+                    )
                 ),
             )
         )

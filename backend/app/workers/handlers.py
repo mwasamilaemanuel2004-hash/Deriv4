@@ -15,8 +15,10 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.alerts import sweep as alert_sweep
+from app.backtesting import campaign as backtest_campaign
 from app.data import datasets
-from app.enums import ResearchTaskStatus
+from app.enums import MarketDivision, ResearchTaskStatus
 from app.execution import modes as execution_modes
 from app.governance.incidents import (
     emergency_stop_active,
@@ -39,12 +41,14 @@ from app.models import (
     SystemHealthSnapshot,
     ValidationRun,
 )
+from app.news import store as news_store
 from app.quantum.optimization import Graph, benchmark_maxcut
 from app.quantum.providers import quantum_registry
-from app.research import strategies
+from app.research import strategies as strategies_module
 from app.research.datafeed import DataUnavailable, SeriesRequest, source_for
 from app.research.scheduler import LabJob, run_lab_cycle
-from app.validation import risk_scenarios, security_checks
+from app.security.audit import record_audit
+from app.validation import capability_suite, risk_scenarios, security_checks
 from app.validation.replay import MAX_REPLAY_BARS, ReplayConfig, ReplaySession, verify_no_lookahead
 from app.workers.runtime import HandlerRegistry, HandlerResult, JobHandler, queue_snapshot, worker_health
 
@@ -129,11 +133,20 @@ class DataBackfillHandler:
         division = str(payload.get("division", ""))
         symbol = str(payload.get("symbol", ""))
         count = _int(payload.get("count", 500), 500)
+        default_timeframe = "ticks" if division == MarketDivision.DERIV.value else "1m"
+        timeframe = str(payload.get("timeframe") or default_timeframe)
         if not division or not symbol:
             return HandlerResult(status="skipped", detail={"reason": "payload needs division and symbol"})
+        candles = None
         try:
             source = source_for(division)
-            series = await source.fetch(SeriesRequest(division=division, symbol=symbol, count=count))
+            request = SeriesRequest(division=division, symbol=symbol, count=count, timeframe=timeframe)
+            fetch_candles = getattr(source, "fetch_candles", None)
+            if callable(fetch_candles):
+                candles = await fetch_candles(request)
+                series = candles.as_price_series()
+            else:
+                series = await source.fetch(request)
         except DataUnavailable as error:
             provider = connectivity.provider_for(division)
             if provider is not None:
@@ -152,8 +165,10 @@ class DataBackfillHandler:
         row, created = datasets.ingest(
             session,
             series,
+            timeframe=timeframe,
             description=f"{symbol} backfill",
-            request={"division": division, "symbol": symbol, "count": count},
+            request={"division": division, "symbol": symbol, "count": count, "timeframe": timeframe},
+            candles=candles,
             now=_now(),
         )
         return HandlerResult(
@@ -220,7 +235,7 @@ class ReplayHandler:
                     )
                 },
             )
-        spec = strategies.build_spec(strategy_key)
+        spec = strategies_module.build_spec(strategy_key)
         session_replay = ReplaySession(series, spec, config=ReplayConfig(), dataset_hash=row.content_hash)
         report = session_replay.run()
         second = ReplaySession(series, spec, config=ReplayConfig(), dataset_hash=row.content_hash).run()
@@ -306,6 +321,39 @@ class SecurityCheckHandler:
                 "status": summary["status"],
                 "failed": summary["failed"],
                 "unverified": summary["unverified"],
+            },
+        )
+
+
+class CapabilitySuiteHandler:
+    kind = "validation.capability"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        scores = capability_suite.run_capability_suite()
+        summary = capability_suite.summarise(scores)
+        run = _validation_run(
+            session,
+            kind="capability",
+            summary=summary,
+            results={"capabilities": summary["results"]},
+            evidence={
+                "ground_truth": "synthetic_labelled",
+                "note": (
+                    "No dataset is ingested, so every score is measured on synthetic "
+                    "ground truth. A harness_only verdict proves the harness "
+                    "discriminates; it does not prove the capability works on markets."
+                ),
+            },
+            triggered_by=job.name,
+        )
+        return HandlerResult(
+            status="succeeded",
+            detail={
+                "validation_run": run.id,
+                "status": summary["status"],
+                "verified": summary["verified"],
+                "harness_only": summary["harness_only"],
+                "failed": summary["failed"],
             },
         )
 
@@ -461,7 +509,7 @@ class ChampionHandler:
         series = datasets.version_series(row)
         if len(series) > MAX_EVALUATION_BARS:
             series = series.slice(len(series) - MAX_EVALUATION_BARS)
-        spec = strategies.build_spec(strategy_key)
+        spec = strategies_module.build_spec(strategy_key)
         evaluation = evaluate_candidate(
             series, spec, dataset_hash=row.content_hash, dataset_version=row.version
         )
@@ -508,7 +556,7 @@ class DriftHandler:
         if row is None:
             return HandlerResult(status="skipped", detail={"reason": "no dataset version"})
         series = datasets.version_series(row)
-        spec = strategies.build_spec(strategy_key or champion.strategy_key)
+        spec = strategies_module.build_spec(strategy_key or champion.strategy_key)
         result = evaluate_drift(series, spec, baseline=champion.out_of_sample_return)
         observation = observe_drift(
             session,
@@ -650,6 +698,80 @@ class OpsHealthHandler:
         )
 
 
+class AlertSweepHandler:
+    """Collect what is wrong and deliver it, recording every attempt.
+
+    The sweep reads the health contract, open incidents, recent audit events and
+    material market events. It delivers through the configured channels and
+    escalates a critical alert that no channel accepted into an incident.
+    """
+
+    kind = "alerts.sweep"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        outcome = alert_sweep.run(session, now=_now())
+        _complete_task(session, job.name, "done", outcome.as_dict())
+        return HandlerResult(status="succeeded", detail=outcome.as_dict())
+
+
+class NewsRetentionHandler:
+    """Delete events past the retention window and audit the deletion.
+
+    Retention is a policy, not a cleanup: the cutoff is computed from the
+    configured days and the number removed is written to the audit trail.
+    """
+
+    kind = "news.retention"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        days = _int(payload.get("retention_days", 90), 90)
+        now = _now()
+        cutoff = news_store.retention_cutoff(now, days=days)
+        removed = news_store.purge_before(session, cutoff=cutoff)
+        record_audit(
+            action="news.retention.purge",
+            resource_type="market_events",
+            detail={"removed": removed, "cutoff": cutoff.isoformat(), "retention_days": days},
+            db=session,
+        )
+        _complete_task(session, job.name, "done", {"removed": removed})
+        return HandlerResult(
+            status="succeeded",
+            detail={"removed": removed, "retention_days": days, "cutoff": cutoff.isoformat()},
+        )
+
+
+class BacktestCampaignHandler:
+    """Run the backtests an ingested dataset makes possible.
+
+    The plan is computed first, so a division with no dataset is reported as
+    skipped rather than producing an empty result that looks like a pass.
+    """
+
+    kind = "backtest.campaign"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        raw_divisions = payload.get("divisions")
+        divisions = [str(value) for value in raw_divisions] if isinstance(raw_divisions, list) else None
+        raw_strategies = payload.get("strategies")
+        strategies = None
+        if isinstance(raw_strategies, list):
+            strategies = [strategies_module.build_spec(str(value)) for value in raw_strategies]
+        plan = backtest_campaign.plan(session, strategies=strategies, divisions=divisions)
+        if not plan.cells:
+            skipped_detail: dict[str, object] = {
+                "status": "skipped",
+                "reason": "no dataset with enough bars is stored, so no cell can be run",
+                "skipped": [item.as_dict() for item in plan.skipped],
+            }
+            _complete_task(session, job.name, "skipped", skipped_detail)
+            return HandlerResult(status="skipped", detail=skipped_detail)
+        result = backtest_campaign.run(session, plan, limit=_int(payload.get("limit", 0), 0) or None)
+        detail = result.as_dict()
+        _complete_task(session, job.name, "done", detail)
+        return HandlerResult(status="succeeded", detail=detail)
+
+
 def default_handlers() -> list[JobHandler]:
     return [
         ResearchLabHandler(),
@@ -658,6 +780,7 @@ def default_handlers() -> list[JobHandler]:
         ReplayHandler(),
         RiskScenarioHandler(),
         SecurityCheckHandler(),
+        CapabilitySuiteHandler(),
         QuantumScalingHandler(),
         OperationsReportHandler(),
         DirectorHandler(),
@@ -665,6 +788,9 @@ def default_handlers() -> list[JobHandler]:
         DriftHandler(),
         ProviderCheckHandler(),
         OpsHealthHandler(),
+        AlertSweepHandler(),
+        NewsRetentionHandler(),
+        BacktestCampaignHandler(),
     ]
 
 

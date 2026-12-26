@@ -14,8 +14,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.data import sources
 from app.database import get_db
-from app.enums import AuditOutcome
+from app.enums import AuditOutcome, MarketDivision
 from app.markets import behaviour
 from app.models import AutomationJob, BacktestRecord, MarketBehaviourProfile, User
 from app.orchestration import risk_metrics
@@ -37,6 +38,8 @@ class CostModelIn(BaseModel):
     fee_bps: float = Field(default=0.0, ge=0, le=500)
     spread_bps: float = Field(default=1.0, ge=0, le=500)
     slippage_bps: float = Field(default=0.5, ge=0, le=500)
+    funding_bps: float | None = Field(default=None, ge=-500, le=500)
+    funding_interval_hours: float = Field(default=8.0, gt=0, le=24)
 
 
 class StrategyIn(BaseModel):
@@ -171,6 +174,8 @@ async def run_backtest(
         fee_bps=payload.costs.fee_bps,
         spread_bps=payload.costs.spread_bps,
         slippage_bps=payload.costs.slippage_bps,
+        funding_bps=payload.costs.funding_bps,
+        funding_interval_hours=payload.costs.funding_interval_hours,
     )
     report = backtest.evaluate(series, spec, costs=costs, starting_equity=payload.starting_equity)
     record = backtest.persist_report(db, report, created_by=user.id, timeframe=payload.timeframe)
@@ -378,3 +383,53 @@ async def instrument_risk(
             "measured_at": datetime.now(UTC).isoformat(),
         },
     )
+
+
+class DataSourceOut(BaseModel):
+    id: str
+    provider: str
+    url: str
+    licence: str
+    licence_url: str
+    status: str
+    usage: list[str]
+    divisions: list[str]
+    timeframes: list[str]
+    instruments: str
+    verified_at: str
+    notes: str
+
+
+class DataCoverageOut(BaseModel):
+    divisions: dict[str, list[str]]
+    sources: list[DataSourceOut]
+    note: str
+
+
+@router.get("/data-sources", response_model=DataCoverageOut)
+async def data_sources(_: ResearchReader) -> DataCoverageOut:
+    """What data exists per division and what it may be used for.
+
+    Only sources whose licence permits a decision are listed under a division,
+    so a division with an empty list has no decision-grade history.
+    """
+
+    return DataCoverageOut(
+        divisions={
+            division.value: [entry.id for entry in sources.usable_sources(division, sources.Usage.DECISION)]
+            for division in MarketDivision
+        },
+        sources=[DataSourceOut(**row) for row in sources.registry_rows()],
+        note=(
+            "A source absent from a division's list may still be readable for research; "
+            "see docs/data/DATA_LICENSING_PROVENANCE.md. No entry here is a live connection."
+        ),
+    )
+
+
+@router.get("/data-sources/{source_id}", response_model=DataSourceOut)
+async def data_source(source_id: str, _: ResearchReader) -> DataSourceOut:
+    try:
+        return DataSourceOut(**sources.source(source_id).as_dict())
+    except sources.SourceNotPermitted as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error

@@ -33,6 +33,9 @@ class AdapterDescriptor:
     capabilities: dict[str, CapabilityState] = field(default_factory=dict)
     probe_supported: bool = False
     notes: str = ""
+    #: False when this deployment has evidence the provider refuses it (a recorded
+    #: 451 or 403, for example). None means "not known", never "assume it works".
+    reachable: bool | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -44,6 +47,7 @@ class AdapterDescriptor:
             "credential_requirements": list(self.credential_requirements),
             "capabilities": {name: state.value for name, state in sorted(self.capabilities.items())},
             "probe_supported": self.probe_supported,
+            "reachable": self.reachable,
             "notes": self.notes,
         }
 

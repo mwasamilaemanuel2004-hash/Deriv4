@@ -9,6 +9,8 @@ from websockets.asyncio.client import ClientConnection
 from websockets.exceptions import InvalidStatus
 
 from app.config import settings
+from app.deriv_requests import ticks_history_candles, ticks_history_ticks
+from app.research.series import Candle, CandleSeries
 
 
 class DerivAPIError(Exception):
@@ -80,18 +82,48 @@ class DerivConnection:
         symbol: str,
         count: int = 500,
     ) -> list[tuple[int, float]]:
-        response = await self.call(
-            {
-                "ticks_history": symbol,
-                "end": "latest",
-                "count": count,
-                "style": "ticks",
-            }
-        )
+        response = await self.call(ticks_history_ticks(symbol, count=count))
         history = response.get("history", {})
         prices = history.get("prices", [])
         times = history.get("times", [])
         return [(int(timestamp), float(price)) for timestamp, price in zip(times, prices, strict=False)]
+
+    async def candles(
+        self,
+        symbol: str,
+        *,
+        granularity: int = 60,
+        count: int = 500,
+        division: str = "synthetic",
+    ) -> CandleSeries:
+        """OHLC candles, validated by the same ``CandleSeries`` the studies use.
+
+        Deriv returns ``candles`` as ``[epoch, open, high, low, close]`` with no volume,
+        so volume is recorded as ``0.0`` rather than invented.
+        """
+        response = await self.call(ticks_history_candles(symbol, granularity=granularity, count=count))
+        rows = response.get("candles") or []
+        if not rows:
+            raise DerivAPIError(f"Deriv returned no candles for {symbol} at {granularity}s")
+        candles = tuple(
+            Candle(
+                start=float(row[0]),
+                open=float(row[1]),
+                high=float(row[2]),
+                low=float(row[3]),
+                close=float(row[4]),
+                volume=0.0,
+            )
+            for row in rows
+        )
+        return CandleSeries(
+            symbol=symbol,
+            division=division,
+            source="deriv.ticks_history.candles",
+            timeframe=f"{granularity}s",
+            interval_seconds=float(granularity),
+            candles=candles,
+        )
 
 
 @asynccontextmanager

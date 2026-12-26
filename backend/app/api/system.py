@@ -25,9 +25,15 @@ from app.enums import (
     RiskScope,
     RiskVerdict,
 )
+from app.execution.contracts import ExecutionCapability
+from app.execution.factory import get_gateway
 from app.integrations import connectivity
 from app.integrations.contracts import ProbeNotSupported
+from app.integrations.provider_facts import PROVIDER_FACTS
+from app.integrations.provider_facts import summary as provider_fact_summary
 from app.integrations.registry import integration_registry
+from app.llm import config as llm_config
+from app.llm.router import LlmRouter
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.readiness import readiness_summary
 from app.markets.registry import division_registry
@@ -38,6 +44,7 @@ from app.models import (
     RiskAssessment,
     User,
 )
+from app.observability.latency import RECORDER
 from app.orchestration.mother_brain import (
     BrainContext,
     ExecutionPolicy,
@@ -45,6 +52,7 @@ from app.orchestration.mother_brain import (
     ResearchEvidence,
 )
 from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
+from app.quantum.providers import QuantumProviderState, quantum_registry
 from app.security.audit import record_audit
 from app.security.rbac import require_permission
 
@@ -62,6 +70,9 @@ class ComponentHealth(BaseModel):
     name: str
     status: Literal["ok", "degraded", "down", "unavailable", "stale", "unknown"]
     detail: str = ""
+    #: A required component that has never run degrades overall health; an
+    #: optional one (a provider without an adapter) does not.
+    required: bool = True
 
 
 class HealthOut(BaseModel):
@@ -84,6 +95,7 @@ class IntegrationOut(BaseModel):
     credential_requirements: list[str]
     capabilities: dict[str, str]
     probe_supported: bool
+    reachable: bool | None = None
     notes: str
 
 
@@ -273,12 +285,31 @@ def _integration_checks() -> list[ComponentHealth]:
         if adapter is None:  # pragma: no cover - defensive
             continue
         descriptor = adapter.descriptor()
-        if provider == "deriv":
+        implemented = sorted(
+            name for name, state in descriptor.capabilities.items() if state is CapabilityState.IMPLEMENTED
+        )
+        if descriptor.reachable is False:
+            # Evidence says this provider refuses this deployment. An adapter that
+            # exists but cannot be reached is not a working integration.
             checks.append(
                 ComponentHealth(
-                    name="integration:deriv",
+                    name=f"integration:{provider}",
+                    status="unavailable",
+                    detail=descriptor.notes or "Provider is not reachable from this deployment.",
+                    required=False,
+                )
+            )
+        elif implemented:
+            # "ok" here means the adapter exists and is callable; it is not a claim
+            # that the provider is reachable. Only a probe can say that.
+            checks.append(
+                ComponentHealth(
+                    name=f"integration:{provider}",
                     status="ok",
-                    detail="Deriv adapter implemented. Probe to verify live connectivity.",
+                    detail=(
+                        f"{descriptor.display_name} adapter implemented ({', '.join(implemented)}). "
+                        "Probe to verify live connectivity."
+                    ),
                 )
             )
         else:
@@ -289,6 +320,7 @@ def _integration_checks() -> list[ComponentHealth]:
                     name=f"integration:{provider}",
                     status="unavailable",
                     detail=descriptor.notes or "Adapter declared but not implemented.",
+                    required=False,
                 )
             )
     return checks
@@ -298,6 +330,9 @@ def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "do
     if any(component.status == "down" for component in components):
         return "down"
     if any(component.status in {"degraded", "stale"} for component in components):
+        return "degraded"
+    # A required component that has never run is not evidence of health.
+    if any(component.required and component.status == "unknown" for component in components):
         return "degraded"
     return "ok"
 
@@ -310,9 +345,17 @@ def execution_policy_snapshot() -> dict[str, object]:
         "min_trade_stake": str(settings.min_trade_stake),
         "min_crypto_trade_stake": str(settings.min_crypto_trade_stake),
         "mother_brain_routes_orders": False,
+        "order_gateway": "simulated_only",
+        "order_gateway_note": (
+            "Orders travel evidence -> Hard Risk -> routing -> sizing -> mode gate -> builder -> venue "
+            "adapter. Sizing uses the risk-approved notional and, when the venue declares a contract "
+            "specification, the stop distance. Only the in-process simulator is registered, so no order "
+            "can reach a broker, and the simulator claims no capability beyond simulation."
+        ),
         "note": (
-            "Live orders require LIVE_TRADING_ENABLED=true and an explicit per-trade acknowledgement. "
-            "Mother Brain decisions are advisory; no execution gateway exists yet."
+            "Live orders require LIVE_TRADING_ENABLED=true, an unexpired authorization, a Risk Guardian "
+            "approval and a venue that has demonstrated order submission. None of the three is true "
+            "today. Mother Brain decisions remain advisory."
         ),
     }
 
@@ -323,7 +366,7 @@ def system_health(db: DbSession) -> HealthOut:
     return HealthOut(
         status=_overall(components),
         version="0.2.0",
-        phase="phase-5-autonomous-operations",
+        phase="phase-4-quantitative-trading",
         environment=settings.environment,
         schema_revision=current_revision(),
         checked_at=datetime.now(UTC),
@@ -342,28 +385,198 @@ def divisions(_: SystemReader, db: DbSession) -> dict[str, object]:
 @router.get("/architecture", response_model=ArchitectureOut)
 def architecture(_: SystemReader) -> ArchitectureOut:
     return ArchitectureOut(
-        phase="phase-5-autonomous-operations",
+        phase="phase-4-quantitative-trading",
         pipeline=[stage.value for stage in PipelineStage],
         decision_commands=[command.value for command in DecisionCommand],
         risk_scopes=[scope.value for scope in RiskScope],
         risk_verdicts=[verdict.value for verdict in RiskVerdict],
         divisions=[DivisionOut.model_validate(report) for report in division_registry.spec_reports()],
         execution_policy=execution_policy_snapshot(),
-        limitations=[
-            "Only the Deriv division has market data and execution adapters.",
-            "Mother Brain decisions are advisory and are not routed to any broker.",
-            "Six market divisions are declared boundaries without adapters.",
-            "Quantum results come from the local statevector simulator; no hardware provider is connected.",
-            "Research evidence is experimental until an independent re-run validates it.",
-            "Scheduled work runs only in the worker process; queued jobs do not run without it.",
-            "Four risk scenarios stay blocked until an execution gateway exists.",
-        ],
+        limitations=_architecture_limitations(),
     )
+
+
+def _architecture_limitations() -> list[str]:
+    """Facts about what this deployment cannot do, derived from the registries.
+
+    Hand-written limitation lists rot: the previous one still claimed only Deriv
+    had an adapter after the crypto adapter and the order gateway landed. Every
+    sentence here is produced from the object that would have to change.
+    """
+
+    specs = division_registry.spec_reports()
+    with_data = sorted(str(spec["division"]) for spec in specs if spec["registered"])
+    with_execution = sorted(str(spec["division"]) for spec in specs if spec["execution_available"])
+    without_adapter = sorted(str(spec["division"]) for spec in specs if not spec["registered"])
+
+    adapters = get_gateway().router.adapters
+    venues = sorted(adapter.provider for adapter in adapters)
+    real_submission = sorted(
+        {
+            adapter.provider
+            for adapter in adapters
+            if {
+                ExecutionCapability.VERIFIED_ORDER_SUBMISSION,
+                ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION,
+            }
+            & {claim.capability for claim in adapter.capabilities()}
+        }
+    )
+
+    limitations = [
+        f"Market data adapters are registered for: {', '.join(with_data) or 'none'}.",
+        f"Execution adapters are registered for: {', '.join(with_execution) or 'none'}.",
+        f"Divisions without a data adapter: {', '.join(without_adapter) or 'none'}.",
+        f"Registered venues: {', '.join(venues) or 'none'}.",
+        "Mother Brain decisions are advisory and are not routed to any broker.",
+        "Scheduled work runs only in the worker process; queued jobs do not run without it.",
+    ]
+    if real_submission:
+        limitations.insert(
+            4,
+            f"Venues claiming verified submission: {', '.join(real_submission)}.",
+        )
+    else:
+        limitations.insert(
+            4,
+            "No registered venue claims verified order or sandbox submission; "
+            "every order stays inside the simulator.",
+        )
+
+    hardware = [
+        provider
+        for provider in quantum_registry.hardware()
+        if provider.health().state is QuantumProviderState.CONNECTED
+    ]
+    if not hardware:
+        limitations.append(
+            "No quantum hardware provider is connected; results come from simulators or "
+            "quantum-inspired classical methods only."
+        )
+    return limitations
+
+
+@router.get("/llm")
+def llm_status(_: SystemReader) -> dict[str, object]:
+    """What the LLM router can actually do, which is not what it is configured to do.
+
+    Read-only and secret-free: the snapshot reports whether a credential is set, never
+    its value, and reports a provider as available only if a request to it succeeded.
+    With no ``LLM_PROVIDERS`` in the environment every provider is ``unconfigured``,
+    and the endpoint says so instead of showing an empty but healthy dashboard.
+    """
+
+    configured = llm_config.providers_from_env()
+    if not configured:
+        return {
+            "configured": False,
+            "providers": [],
+            "ledger": {"calls": 0, "input_tokens": 0, "output_tokens": 0, "cost_usd": 0.0},
+            "available_models": [],
+            "note": (
+                "No provider is configured, so no model can be routed to. Availability is "
+                "established by a successful request, never by a key being present."
+            ),
+        }
+    return {"configured": True, **LlmRouter(configured).snapshot()}
 
 
 @router.get("/integrations", response_model=list[IntegrationOut])
 def list_integrations(_: SystemReader) -> list[IntegrationOut]:
     return [IntegrationOut.model_validate(descriptor) for descriptor in integration_registry.describe()]
+
+
+class InstrumentFactOut(BaseModel):
+    symbol: str
+    status: str
+    tick_size: str | None
+    min_quantity: str | None
+    quantity_step: str | None
+    contract_multiplier: str | None
+    source_url: str
+    checked_at: str
+    note: str
+
+
+class FeeFactOut(BaseModel):
+    instrument_class: str
+    status: str
+    maker: str | None
+    taker: str | None
+    fixed: str | None
+    fixed_unit: str
+    source_url: str
+    checked_at: str
+    note: str
+
+
+class ProviderFactsOut(BaseModel):
+    provider: str
+    display_name: str
+    division: str
+    access_status: str
+    access_note: str
+    instruments: list[InstrumentFactOut]
+    fees: list[FeeFactOut]
+    limitations: list[str]
+
+
+class ProviderFactsEnvelope(BaseModel):
+    summary: dict[str, object]
+    providers: list[ProviderFactsOut]
+
+
+@router.get("/provider-facts", response_model=ProviderFactsEnvelope)
+def provider_facts(_: SystemReader) -> ProviderFactsEnvelope:
+    """Published contract specifications and fees, each with its source.
+
+    Read-only. A provider with no verified fact carries no instrument or fee entry,
+    so an empty list means "not verified", never "unavailable".
+    """
+
+    def decimals(value: object) -> str | None:
+        return None if value is None else str(value)
+
+    providers = [
+        ProviderFactsOut(
+            provider=entry.provider,
+            display_name=entry.display_name,
+            division=entry.division.value,
+            access_status=entry.access_status.value,
+            access_note=entry.access_note,
+            instruments=[
+                InstrumentFactOut(
+                    symbol=spec.symbol,
+                    status=spec.status.value,
+                    tick_size=decimals(spec.tick_size),
+                    min_quantity=decimals(spec.min_quantity),
+                    quantity_step=decimals(spec.quantity_step),
+                    contract_multiplier=decimals(spec.contract_multiplier),
+                    source_url=spec.source.url,
+                    checked_at=spec.source.checked_at.isoformat(),
+                    note=spec.note,
+                )
+                for spec in entry.instruments
+            ],
+            fees=[
+                FeeFactOut(
+                    instrument_class=fee.instrument_class,
+                    status=fee.status.value,
+                    maker=decimals(fee.maker),
+                    taker=decimals(fee.taker),
+                    fixed=decimals(fee.fixed),
+                    fixed_unit=fee.fixed_unit,
+                    source_url=fee.source.url,
+                    checked_at=fee.source.checked_at.isoformat(),
+                    note=fee.note,
+                )
+                for fee in entry.fees
+            ],
+            limitations=list(entry.limitations),
+        )
+        for entry in PROVIDER_FACTS
+    ]
+    return ProviderFactsEnvelope(summary=provider_fact_summary(), providers=providers)
 
 
 @router.post("/integrations/{provider}/probe", response_model=IntegrationHealthOut)
@@ -581,3 +794,10 @@ def list_audit_events(
         )
         for event in events
     ]
+
+
+@router.get("/latency")
+def get_latency(user: Annotated[User, Depends(require_permission("system.read"))]) -> dict[str, object]:
+    """Measured latency for this process. Empty stages are unmeasured, not fast."""
+
+    return RECORDER.snapshot()

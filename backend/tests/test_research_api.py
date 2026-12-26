@@ -134,6 +134,36 @@ class ResearchApiTests(unittest.TestCase):
             actions = {row.action for row in db.query(AuditEvent).all()}
             self.assertIn("research.backtest", actions)
 
+    def test_funding_is_accepted_and_recorded_in_the_report(self) -> None:
+        token = self.register("researcher@example.com", "researcher")
+        with patch("app.api.research._load_series", new=load_fixture):
+            response = self.client.post(
+                "/api/research/backtests",
+                headers=auth(token),
+                json={
+                    "symbol": "R_100",
+                    "count": 400,
+                    "strategy": {"key": "trend.sma_cross"},
+                    "costs": {"funding_bps": 1.5, "funding_interval_hours": 8},
+                },
+            )
+        self.assertEqual(response.status_code, 201, response.text)
+        costs = response.json()["report"]["costs"]
+        self.assertTrue(costs["funding_modelled"])
+        self.assertEqual(costs["funding_bps"], 1.5)
+        self.assertEqual(costs["funding_interval_hours"], 8)
+
+    def test_funding_is_reported_as_unmodelled_when_omitted(self) -> None:
+        token = self.register("researcher@example.com", "researcher")
+        with patch("app.api.research._load_series", new=load_fixture):
+            response = self.client.post(
+                "/api/research/backtests",
+                headers=auth(token),
+                json={"symbol": "R_100", "count": 400, "strategy": {"key": "trend.sma_cross"}},
+            )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.assertFalse(response.json()["report"]["costs"]["funding_modelled"])
+
     def test_profile_is_measured_and_listed(self) -> None:
         token = self.register("researcher@example.com", "researcher")
         with patch("app.api.research._load_series", new=load_fixture):

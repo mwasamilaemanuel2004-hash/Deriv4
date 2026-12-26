@@ -104,12 +104,67 @@ failed request still leaves a record. Recorded actions include
 - `GET /api/system/health` reports the flags so operators can verify them.
 - CI asserts live trading is disabled in the built stack.
 
-## MFA readiness
+## Second factor (TOTP)
 
-`mfa_credentials` (user id, secret, confirmed flag) and
-`app/security/mfa.py` (TOTP provisioning URI, verification) exist. No enrolment
-endpoint and no login challenge exist yet, so MFA is IMPLEMENTED but not
-enforced. Do not describe the deployment as MFA-protected.
+Status: IMPLEMENTED, TESTED and ENFORCED for any account that confirms a factor.
+
+- `app/security/totp.py` implements RFC 6238 with the standard library and is
+  checked against the published test vectors. The verifier accepts one step of
+  drift either side and returns the matched step.
+- `app/security/mfa.py` stores the secret encrypted with the same Fernet envelope
+  as broker tokens, accepts each code once (`last_used_step`), locks the factor
+  after five failures for fifteen minutes, and stores recovery codes as argon2
+  hashes that are consumed once.
+- `POST /api/auth/login` returns a *challenge* token instead of an access token
+  when a confirmed factor exists. The challenge token carries `typ=mfa` and
+  `decode_access_token` refuses it, so it opens exactly one route:
+  `POST /api/auth/mfa/challenge`.
+- `POST /api/auth/mfa/enroll`, `/confirm`, `/recovery-codes` and `/disable` manage
+  the factor. Disabling needs the password *and* a current code, so a borrowed
+  session cannot remove it.
+- An administrator with `admin.users` can reset a lost factor
+  (`POST /api/admin/users/{id}/mfa/reset`). The reset is audited as
+  `admin.mfa.reset`, and the account falls back to password-only sign-in.
+
+### Step-up: a proof that expires
+
+A sign-in proves who is at the keyboard once. Two actions deserve a fresher proof,
+because a session left open overnight should not be able to perform them:
+
+| Action | Where it is checked |
+| --- | --- |
+| Submitting an order with `mode: "live"` | `POST /api/execution/orders` |
+| Changing who holds a role | `PUT /api/admin/users/{id}/roles` |
+
+`app/security/step_up.py` answers one question — has this account proven its second
+factor within `STEP_UP_WINDOW_SECONDS` (300)? — and raises the same refusal
+everywhere:
+
+```json
+{"code": "step_up_required", "message": "...", "action": "live order submission", "window_seconds": 300}
+```
+
+The refusal is a `403` with that code, and the denial is audited as
+`auth.step_up.denied`. `POST /api/auth/mfa/step-up` accepts a current code and
+refreshes the window without ending the session, so the operator is not signed out.
+`GET /api/auth/mfa/status` reports `step_up_required` and `step_up_expires_at`, and
+the Security workspace shows both with a field to prove the factor again.
+
+The rule has one deliberate hole: an account with **no confirmed factor** is not
+blocked, because there is nothing to prove with. Live execution stays blocked for
+another reason (`LIVE_TRADING_ENABLED=false`), so the hole does not open a path to a
+live order; it only means step-up adds nothing for an account that has not enrolled.
+
+Known limits, stated so nobody over-reads the protection:
+
+- There is no SMS or push channel; TOTP and recovery codes are the only methods.
+- A reset by an administrator removes the factor without the user's code. That is
+  the recovery path for a lost phone, and it is why the admin role is powerful.
+- Nothing forces an account to enrol. A deployment is only MFA-protected for the
+  accounts that confirmed a factor; `GET /api/auth/mfa/status` reports the truth
+  per account.
+- Step-up covers live order submission and role changes. Storing broker credentials
+  and the emergency stop are not behind it yet.
 
 ## Dependency and code scanning
 

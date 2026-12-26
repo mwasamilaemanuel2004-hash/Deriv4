@@ -167,7 +167,12 @@ class ApiKey(Base):
 
 
 class MfaCredential(Base):
-    """MFA enrolment record. Verification is not implemented in Phase 1."""
+    """One TOTP enrolment per user.
+
+    ``confirmed_at`` is the activation point: before it the secret is a pending
+    enrolment and cannot be used to sign in. ``last_used_step`` is the replay
+    guard — a code whose time step is at or below it has already been accepted.
+    """
 
     __tablename__ = "mfa_credentials"
 
@@ -176,6 +181,27 @@ class MfaCredential(Base):
     method: Mapped[str] = mapped_column(String(16), default="totp")
     secret_encrypted: Mapped[str] = mapped_column(String(1024))
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_step: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class MfaRecoveryCode(Base):
+    """A single-use recovery code. Only the hash is stored, never the code."""
+
+    __tablename__ = "mfa_recovery_codes"
+    __table_args__ = (
+        Index("ix_mfa_recovery_codes_user_batch", "user_id", "batch"),
+        Index("ix_mfa_recovery_codes_user_used", "user_id", "used_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    batch: Mapped[str] = mapped_column(String(36))
+    code_hash: Mapped[str] = mapped_column(String(255))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -243,13 +269,16 @@ class SystemHealthSnapshot(Base):
 class BrokerConnection(Base):
     __tablename__ = "broker_connections"
     __table_args__ = (
-        UniqueConstraint("user_id", "provider", "environment", name="uq_broker_connection_owner"),
+        UniqueConstraint("user_id", "provider", "environment", "label", name="uq_broker_connection_owner"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     provider: Mapped[str] = mapped_column(String(32), index=True)
     environment: Mapped[str] = mapped_column(String(8), default="demo")
+    #: Distinguishes two accounts at the same venue. Empty is the account without a name,
+    #: so an existing row keeps working after the migration.
+    label: Mapped[str] = mapped_column(String(32), default="")
     status: Mapped[str] = mapped_column(String(16), default="disconnected")
     encrypted_credentials: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)
@@ -428,6 +457,36 @@ class Order(Base):
     idempotency_key: Mapped[str] = mapped_column(String(96))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    # Execution gateway fields. Nullable so orders written by earlier releases
+    # stay readable; every order created through the gateway sets them.
+    division: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+    agent_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    strategy_key: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    execution_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    state: Mapped[str | None] = mapped_column(String(24), nullable=True, index=True)
+    stop_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    take_profit_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    time_in_force: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    risk_approval_ref: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    risk_verdict: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    provider_order_id: Mapped[str | None] = mapped_column(String(96), nullable=True, index=True)
+    notional: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    reference_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
+    venue_capability: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: How the quantity was produced (``risk_budget`` or ``notional_cap``) and the
+    #: inputs, formula, rounding and estimated risk behind it.
+    sizing_method: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    sizing_detail: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    #: Kill switch, strategy proof standing and quote age as the gateway read
+    #: them. Recorded for every order so a paper order cannot look proven.
+    evidence: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
+    quote_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rejection_reason: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Execution(Base):
@@ -443,6 +502,46 @@ class Execution(Base):
     status: Mapped[str] = mapped_column(String(20), default="submitted")
     raw: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     executed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    commission: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    funding: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    slippage_bps: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)
+    liquidity_role: Mapped[str] = mapped_column(String(16), default="unknown")
+    verification_status: Mapped[str] = mapped_column(String(20), default="unverified")
+
+
+class OrderEvent(Base):
+    """Append-only record of every order state change.
+
+    Rows are never updated or deleted by the gateway: an order's history is the
+    evidence that a state was reached, and rewriting it would destroy that.
+    """
+
+    __tablename__ = "order_events"
+    __table_args__ = (Index("ix_order_events_order_created", "order_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+    from_state: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    to_state: Mapped[str] = mapped_column(String(24))
+    actor: Mapped[str] = mapped_column(String(96), default="execution.gateway")
+    reason: Mapped[str] = mapped_column(String(256), default="")
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class ExecutionReconciliation(Base):
+    __tablename__ = "execution_reconciliations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), index=True)
+    orders_checked: Mapped[int] = mapped_column(Integer, default=0)
+    fills_checked: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="unknown")
+    discrepancies: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
 
 
 class Position(Base):
@@ -457,6 +556,8 @@ class Position(Base):
     average_price: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
     unrealized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
     realized_pnl: Mapped[Decimal] = mapped_column(Numeric(20, 8), default=Decimal("0"))
+    #: Policy classification for the weekly cycle. Never inferred from age.
+    horizon: Mapped[str] = mapped_column(String(16), default="unclassified", index=True)
     opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
@@ -509,6 +610,9 @@ class BacktestRecord(Base):
     data_range_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     metrics: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    #: Engine version and series fingerprint behind ``metrics``. NULL on records
+    #: written before stamping, which reads as "cannot be checked".
+    provenance: Mapped[dict[str, object] | None] = mapped_column(JSON, nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -912,3 +1016,313 @@ class SystemFlag(Base):
     value: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_by: Mapped[str] = mapped_column(String(96), default="system")
+
+
+# ---------------------------------------------------------------------------
+# Super Agent: entitlements and objectives.
+# ---------------------------------------------------------------------------
+
+
+class SuperAgentEntitlement(Base):
+    """What one account may use Super Agent for.
+
+    A token level buys intelligence work only. It carries no financial
+    permission: ``trade.write`` and ``trade.live`` are granted by roles and the
+    execution authorization table, never here.
+    """
+
+    __tablename__ = "super_agent_entitlements"
+    __table_args__ = (Index("ix_super_agent_entitlements_user", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_level: Mapped[int] = mapped_column(Integer, default=1)
+    opt_in_modes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    bot_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
+    max_objectives_per_day: Mapped[int] = mapped_column(Integer, default=5)
+    max_bot_reviews_per_hour: Mapped[int] = mapped_column(Integer, default=20)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    granted_by: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str] = mapped_column(Text, default="")
+
+
+class SuperAgentObjective(Base):
+    """One objective, its plan, its feasibility record and its approval state.
+
+    ``status`` records authorisation, not execution: there is no autonomous
+    executor, so ``approved`` means the work may be started by a human or a
+    future worker, not that anything ran.
+    """
+
+    __tablename__ = "super_agent_objectives"
+    __table_args__ = (
+        Index("ix_super_agent_objectives_user_created", "user_id", "created_at"),
+        Index("ix_super_agent_objectives_status", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    mode: Mapped[str] = mapped_column(String(24))
+    kind: Mapped[str] = mapped_column(String(32))
+    goal: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="planned")
+    financial_target: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    plan: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    feasibility: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    approval_required: Mapped[bool] = mapped_column(Boolean, default=True)
+    approved_by: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class MarketEvent(Base):
+    """One news or event record, as the pipeline interpreted it.
+
+    The unique ``event_id`` is the fingerprint-derived identity, so a syndicated
+    copy updates the existing row instead of adding a second one. ``materiality``
+    and ``surprise`` are stored as floats because they are scores, not money.
+    Everything the engine inferred is kept, including the notes that say what it
+    could not establish.
+    """
+
+    __tablename__ = "market_events"
+    __table_args__ = (
+        Index("ix_market_events_fingerprint", "fingerprint"),
+        Index("ix_market_events_retrieved", "retrieved_at"),
+        Index("ix_market_events_category_event", "category", "event_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(32), unique=True)
+    fingerprint: Mapped[str] = mapped_column(String(32))
+    source: Mapped[str] = mapped_column(String(64))
+    tier: Mapped[str] = mapped_column(String(16))
+    confirmation: Mapped[str] = mapped_column(String(16))
+    category: Mapped[str] = mapped_column(String(32), index=True)
+    headline: Mapped[str] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    event_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    entities: Mapped[list[str]] = mapped_column(JSON, default=list)
+    symbols: Mapped[list[str]] = mapped_column(JSON, default=list)
+    divisions: Mapped[list[str]] = mapped_column(JSON, default=list)
+    tags: Mapped[list[str]] = mapped_column(JSON, default=list)
+    notes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    scenarios: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    materiality: Mapped[float] = mapped_column(Float, default=0.0)
+    surprise: Mapped[float | None] = mapped_column(Float, nullable=True)
+    duplicate_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    correction_of: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class AlertDelivery(Base):
+    """One delivery record per (dedupe_key, channel).
+
+    The row is the audit trail of notification: how many attempts were made, the
+    last error, and when the condition was last delivered. ``status`` is the
+    observed outcome, so an unconfigured channel shows as ``unavailable`` instead
+    of a delivery that never happened.
+    """
+
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", "channel", name="uq_alert_deliveries_key_channel"),
+        Index("ix_alert_deliveries_status_updated", "status", "updated_at"),
+        Index("ix_alert_deliveries_severity_created", "severity", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    dedupe_key: Mapped[str] = mapped_column(String(160))
+    channel: Mapped[str] = mapped_column(String(32))
+    kind: Mapped[str] = mapped_column(String(32), default="system")
+    severity: Mapped[str] = mapped_column(String(16), default="warning")
+    subject: Mapped[str] = mapped_column(String(255))
+    body: Mapped[str] = mapped_column(Text, default="")
+    source: Mapped[str] = mapped_column(String(96), default="")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class DataObservation(Base):
+    """One externally sourced measurement, with its evidence.
+
+    ``value`` is nullable on purpose: a missing print is stored as null so the
+    gap stays visible. ``data_id`` is unique, which makes duplicate delivery a
+    database fact rather than a convention.
+    """
+
+    __tablename__ = "data_observations"
+    __table_args__ = (
+        Index("ix_data_observations_series", "provider", "data_category", "instrument", "event_time"),
+        Index("ix_data_observations_category_status", "data_category", "quality_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    data_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    source_id: Mapped[str] = mapped_column(String(96))
+    provider: Mapped[str] = mapped_column(String(64), index=True)
+    source_type: Mapped[str] = mapped_column(String(32))
+    instrument: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    market: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    data_category: Mapped[str] = mapped_column(String(32), index=True)
+    value: Mapped[Decimal | None] = mapped_column(Numeric(28, 10), nullable=True)
+    unit: Mapped[str] = mapped_column(String(24))
+    currency: Mapped[str | None] = mapped_column(String(8), nullable=True)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    provider_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    freshness_status: Mapped[str] = mapped_column(String(16), index=True)
+    quality_status: Mapped[str] = mapped_column(String(16), index=True)
+    verification_status: Mapped[str] = mapped_column(String(16))
+    transformation_version: Mapped[str] = mapped_column(String(16))
+    dataset_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    raw_reference: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    error_reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    issues: Mapped[list[str]] = mapped_column(JSON, default=list)
+    revision: Mapped[int] = mapped_column(Integer, default=1)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class AppearancePreference(Base):
+    """One row per user: the appearance they chose, and nothing about trading.
+
+    Stored server-side so a browser change, a new device or a cleared cache does
+    not silently reset how the operator sees the terminal.
+    """
+
+    __tablename__ = "appearance_preferences"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True, index=True)
+    style: Mapped[str] = mapped_column(String(24))
+    mode: Mapped[str] = mapped_column(String(8))
+    density: Mapped[str] = mapped_column(String(16))
+    contrast: Mapped[str] = mapped_column(String(8))
+    motion_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    motion_intensity: Mapped[str] = mapped_column(String(8))
+    reduced_motion: Mapped[bool] = mapped_column(Boolean, default=False)
+    colors: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class AgentTaskRun(Base):
+    """One bounded agent task, with every step outcome that happened.
+
+    A task is a record of proposals and verdicts, not of trades: nothing here can
+    carry an execution. The row is written before the first step runs, so a crash
+    mid-task still leaves evidence that the task started.
+    """
+
+    __tablename__ = "agent_task_runs"
+    __table_args__ = (Index("ix_agent_task_runs_agent_started", "agent_id", "started_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    task_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    agent_id: Mapped[str] = mapped_column(String(64), index=True)
+    objective: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), index=True)
+    step_count: Mapped[int] = mapped_column(Integer, default=0)
+    steps: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str] = mapped_column(Text, default="")
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CapabilityActivation(Base):
+    """One grant of one skill, for one market, at one scope.
+
+    This row is the only thing that makes a skill ACTIVE. It names who granted it
+    and when, and a revoke writes ``revoked_at`` instead of deleting the row, so
+    the history of who activated what survives.
+    """
+
+    __tablename__ = "capability_activations"
+    __table_args__ = (Index("ix_capability_activations_skill_market", "skill_id", "market"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    skill_id: Mapped[str] = mapped_column(String(96), index=True)
+    skill_version: Mapped[str] = mapped_column(String(32))
+    market: Mapped[str] = mapped_column(String(16))
+    scope: Mapped[str] = mapped_column(String(16))
+    approver_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    note: Mapped[str] = mapped_column(Text, default="")
+    approved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class StockTransaction(Base):
+    """A dated entry in a user's holdings ledger. The ledger, not a number, is the holding."""
+
+    __tablename__ = "stock_transactions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    exchange: Mapped[str] = mapped_column(String(12), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(3))
+    fees: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    taxes: Mapped[Decimal] = mapped_column(Numeric(24, 8), default=Decimal("0"))
+    traded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    source: Mapped[str] = mapped_column(String(24), default="manual")
+    note: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class StockQuote(Base):
+    """The latest price a named source reported, with its delay. Never a guessed price."""
+
+    __tablename__ = "stock_quotes"
+    __table_args__ = (UniqueConstraint("exchange", "symbol", name="uq_stock_quote_instrument"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    exchange: Mapped[str] = mapped_column(String(12), index=True)
+    symbol: Mapped[str] = mapped_column(String(32), index=True)
+    price: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    currency: Mapped[str] = mapped_column(String(3))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(48))
+    delay_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class ExchangeRateRecord(Base):
+    __tablename__ = "exchange_rates"
+    __table_args__ = (UniqueConstraint("base", "quote", "as_of", name="uq_fx_rate_instant"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    base: Mapped[str] = mapped_column(String(3), index=True)
+    quote: Mapped[str] = mapped_column(String(3), index=True)
+    rate: Mapped[Decimal] = mapped_column(Numeric(24, 8))
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(48), default="manual")

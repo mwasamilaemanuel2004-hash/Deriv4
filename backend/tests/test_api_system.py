@@ -96,14 +96,40 @@ class SystemApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         body = response.json()
-        self.assertEqual(body["status"], "ok")
-        self.assertEqual(body["schema_revision"], "0007")
+        # The scheduler has never run in a fresh database, so a required component
+        # is unknown and the system is honestly degraded rather than "ok".
+        self.assertEqual(body["status"], "degraded")
+        self.assertEqual(body["schema_revision"], support.head_revision())
         self.assertFalse(body["execution"]["live_trading_enabled"])
         self.assertFalse(body["execution"]["mother_brain_routes_orders"])
+        self.assertEqual(body["execution"]["order_gateway"], "simulated_only")
         database = next(item for item in body["components"] if item["name"] == "database")
         self.assertEqual(database["status"], "ok")
+        scheduler = next(item for item in body["components"] if item["name"] == "research:scheduler")
+        self.assertEqual(scheduler["status"], "unknown")
+        self.assertTrue(scheduler["required"])
         unimplemented = next(item for item in body["components"] if item["name"] == "integration:binance")
         self.assertEqual(unimplemented["status"], "unavailable")
+        self.assertFalse(unimplemented["required"])
+        coinbase = next(item for item in body["components"] if item["name"] == "integration:coinbase")
+        self.assertEqual(coinbase["status"], "ok")
+        self.assertIn("Probe to verify", coinbase["detail"])
+        self.assertNotIn("connected", coinbase["detail"].lower())
+
+    def test_llm_status_is_honest_when_nothing_is_configured(self) -> None:
+        self.assertEqual(self.client.get("/api/system/llm").status_code, 401)
+        token = str(self.register("llm@example.com")["access_token"])
+        response = self.client.get("/api/system/llm", headers=auth(token))
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        if body["configured"]:
+            # A deployment may configure providers; then availability must still be
+            # evidence-based, so nothing may be listed as available without a call.
+            self.assertEqual(body["ledger"]["calls"], 0)
+            self.assertEqual(body["available_models"], [])
+        else:
+            self.assertEqual(body["providers"], [])
+            self.assertIn("never by a key being present", body["note"])
 
     def test_integrations_require_authentication(self) -> None:
         self.assertEqual(self.client.get("/api/system/integrations").status_code, 401)
@@ -115,8 +141,31 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         providers = {item["provider"]: item for item in response.json()}
         self.assertEqual(providers["deriv"]["capabilities"]["market_discovery"], "implemented")
-        self.assertEqual(providers["binance"]["capabilities"]["connection"], "unavailable")
+        # Binance refuses this host (HTTP 451), so its connection is unverified and it is
+        # marked unreachable; a venue that answered is tested but still cannot send an order.
+        self.assertEqual(providers["binance"]["capabilities"]["connection"], "unverified")
+        self.assertFalse(providers["binance"]["reachable"])
+        self.assertEqual(providers["okx"]["capabilities"]["connection"], "tested")
+        self.assertEqual(providers["okx"]["capabilities"]["order_execution"], "unavailable")
         self.assertEqual(providers["ultron_mcp"]["capabilities"]["job_execution"], "unavailable")
+
+    def test_provider_facts_are_authenticated_and_sourced(self) -> None:
+        self.assertEqual(self.client.get("/api/system/provider-facts").status_code, 401)
+        token = str(self.register("facts@example.com")["access_token"])
+        response = self.client.get("/api/system/provider-facts", headers=auth(token))
+
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        providers = {item["provider"]: item for item in body["providers"]}
+        self.assertEqual(providers["coinbase"]["instruments"][0]["tick_size"], "0.01")
+        self.assertEqual(providers["kraken"]["fees"][0]["taker"], "0.01")
+        self.assertEqual(providers["binance"]["access_status"], "restricted")
+        self.assertEqual(providers["binance"]["instruments"], [])
+        for provider in body["providers"]:
+            for spec in provider["instruments"]:
+                self.assertTrue(spec["source_url"].startswith("https://"))
+                self.assertTrue(spec["checked_at"])
+        self.assertEqual(body["summary"]["providers"], len(body["providers"]))
 
     def test_architecture_reports_seven_divisions(self) -> None:
         token = str(self.register("architecture@example.com")["access_token"])
@@ -127,7 +176,28 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(len(body["divisions"]), 7)
         states = {division["division"]: division["state"] for division in body["divisions"]}
         self.assertEqual(states["deriv"], "implemented")
+        self.assertEqual(states["crypto"], "implemented")
         self.assertEqual(states["forex"], "unavailable")
+        crypto = next(item for item in body["divisions"] if item["division"] == "crypto")
+        self.assertFalse(crypto["execution_available"])
+
+    def test_architecture_limitations_are_derived_not_hand_written(self) -> None:
+        token = str(self.register("limitations@example.com")["access_token"])
+        body = self.client.get("/api/system/architecture", headers=auth(token)).json()
+        limitations = " ".join(body["limitations"])
+
+        divisions = {item["division"]: item for item in body["divisions"]}
+        with_data = sorted(name for name, item in divisions.items() if item["registered"])
+        with_execution = sorted(name for name, item in divisions.items() if item["execution_available"])
+        without = sorted(name for name, item in divisions.items() if not item["registered"])
+
+        self.assertIn(f"Market data adapters are registered for: {', '.join(with_data)}", limitations)
+        self.assertIn(f"Execution adapters are registered for: {', '.join(with_execution)}", limitations)
+        self.assertIn(f"Divisions without a data adapter: {', '.join(without)}", limitations)
+        # The stale claim that only Deriv has adapters must not come back.
+        self.assertNotIn("Only the Deriv division has market data", limitations)
+        self.assertNotIn("Six market divisions are declared boundaries", limitations)
+        self.assertNotIn("Four risk scenarios stay blocked", limitations)
 
     def test_trader_cannot_read_audit_events(self) -> None:
         token = str(self.register("trader-audit@example.com")["access_token"])

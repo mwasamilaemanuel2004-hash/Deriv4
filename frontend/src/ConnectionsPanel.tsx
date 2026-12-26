@@ -1,0 +1,402 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { KeyRound, Link2, PlugZap, ShieldAlert, Trash2 } from "lucide-react";
+import { api } from "./api";
+
+/**
+ * Universal Trading Connections Center.
+ *
+ * The provider list, the credential fields and the permission options all come from the
+ * server catalogue, so a venue appears here only when the backend can actually reach it.
+ * A venue without an adapter is shown with the method it needs and what blocks it, and
+ * has no form: asking for an API key we cannot use would be a lie.
+ */
+
+interface CredentialField {
+  name: string;
+  label: string;
+  secret: boolean;
+  hint: string;
+}
+
+interface Provider {
+  venue: string;
+  title: string;
+  category: string;
+  division: string;
+  environments: string[];
+  implemented: boolean;
+  supports_orders: boolean;
+  keyless_market_data: boolean;
+  credential_mode: string | null;
+  credential_mode_description: string;
+  credential_fields: CredentialField[];
+  permission_modes: string[];
+  required_method: string;
+  blocker: string;
+  documentation: string;
+  notes: string;
+}
+
+interface Connection {
+  venue: string;
+  title: string;
+  category: string;
+  environment: string;
+  status: string;
+  credential_hint: string;
+  account_id: string | null;
+  currency: string | null;
+  balances: { asset: string; free: string; locked: string }[];
+  can_trade: boolean;
+  can_withdraw: boolean;
+  permission: string;
+  supports_orders: boolean;
+  implemented: boolean;
+  blocker: string;
+  last_verified_at: string | null;
+  last_error: string | null;
+  notes: string;
+}
+
+const CATEGORY_ORDER = ["crypto", "forex", "terminal", "derivative", "other"];
+const CATEGORY_LABEL: Record<string, string> = {
+  crypto: "Crypto exchanges",
+  forex: "Forex brokers",
+  terminal: "Trading terminals",
+  derivative: "Derivatives platforms",
+  other: "Other",
+};
+
+const PERMISSION_LABEL: Record<string, string> = {
+  READ_ONLY: "Read only — balances and market data",
+  READ_TRADE: "Read + trading — open, close and cancel orders",
+  FULL_TRADING: "Full trading — also manage strategies and bots",
+};
+
+const STATUS_LABEL: Record<string, string> = {
+  connected: "Verified",
+  configured: "Stored, not verified",
+  unverified: "Unverified",
+  stale: "Stale",
+  degraded: "Degraded",
+  revoked: "Credential rejected",
+  disconnected: "Disconnected",
+};
+
+function statusTone(status: string) {
+  if (status === "connected") return "positive";
+  if (status === "revoked" || status === "degraded") return "negative";
+  if (status === "stale") return "warning";
+  return "muted";
+}
+
+export function ConnectionsPanel() {
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [environment, setEnvironment] = useState("demo");
+  const [permission, setPermission] = useState("READ_ONLY");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ tone: "success" | "error"; text: string } | null>(null);
+
+  const load = useCallback(async () => {
+    const [catalogue, stored] = await Promise.all([
+      api<Provider[]>("/connections/catalogue"),
+      api<Connection[]>("/connections"),
+    ]);
+    setProviders(catalogue);
+    setConnections(stored);
+  }, []);
+
+  useEffect(() => {
+    load().catch(() => setNotice({ tone: "error", text: "The connection catalogue could not be loaded." }));
+  }, [load]);
+
+  const grouped = useMemo(() => {
+    const byCategory = new Map<string, Provider[]>();
+    for (const provider of providers) {
+      const list = byCategory.get(provider.category) ?? [];
+      list.push(provider);
+      byCategory.set(provider.category, list);
+    }
+    return CATEGORY_ORDER.filter((category) => byCategory.has(category)).map((category) => ({
+      category,
+      label: CATEGORY_LABEL[category] ?? category,
+      providers: byCategory.get(category) ?? [],
+    }));
+  }, [providers]);
+
+  const active = providers.find((provider) => provider.venue === selected) ?? null;
+  const stored = connections.find((connection) => connection.venue === selected && connection.environment === environment) ?? null;
+
+  function choose(provider: Provider) {
+    setSelected(provider.venue);
+    setValues({});
+    setEnvironment(provider.environments.includes("demo") ? "demo" : provider.environments[0]);
+    setPermission("READ_ONLY");
+    setNotice(null);
+  }
+
+  async function connect() {
+    if (!active) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api(`/connections`, {
+        method: "POST",
+        body: JSON.stringify({
+          venue: active.venue,
+          environment,
+          permission,
+          credentials: values,
+        }),
+      });
+      setValues({});
+      await load();
+      setNotice({
+        tone: "success",
+        text: `${active.title} credentials are stored encrypted. Verify to confirm the venue accepts them.`,
+      });
+    } catch (reason) {
+      setNotice({ tone: "error", text: reason instanceof Error ? reason.message : "The credentials were not stored." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function verify() {
+    if (!active) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const view = await api<Connection>(`/connections/${active.venue}/${environment}/verify`, { method: "POST" });
+      await load();
+      setNotice({
+        tone: view.status === "connected" ? "success" : "error",
+        text:
+          view.status === "connected"
+            ? `${active.title} answered with ${view.balances.length} balance line(s).`
+            : `${active.title} did not verify: ${view.last_error ?? view.status}.`,
+      });
+    } catch (reason) {
+      setNotice({ tone: "error", text: reason instanceof Error ? reason.message : "Verification could not run." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function disconnect() {
+    if (!active) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      await api(`/connections/${active.venue}/${environment}`, { method: "DELETE" });
+      await load();
+      setNotice({ tone: "success", text: `${active.title} credentials were deleted.` });
+    } catch (reason) {
+      setNotice({ tone: "error", text: reason instanceof Error ? reason.message : "The credentials were not deleted." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel" id="connections" aria-labelledby="connections-heading">
+      <div className="panel-heading">
+        <div>
+          <span className="eyebrow">TRADING CONNECTIONS</span>
+          <h2 id="connections-heading">Universal connections centre</h2>
+          <p>
+            One place for every venue you trade: crypto exchanges, forex brokers, terminals and
+            derivatives. Credentials are encrypted before storage, never returned to the browser,
+            and a connection is only marked verified after the venue itself answers.
+          </p>
+        </div>
+        <div className="panel-icon" aria-hidden="true">
+          <Link2 size={18} />
+        </div>
+      </div>
+
+      {notice && (
+        <div className={`notice ${notice.tone}`} role="status">
+          {notice.text}
+          <button className="notice-close" onClick={() => setNotice(null)} aria-label="Dismiss message">
+            ×
+          </button>
+        </div>
+      )}
+
+      <div className="connections-grid">
+        {grouped.map((group) => (
+          <div key={group.category} className="connections-group">
+            <div className="sidebar-label">{group.label.toUpperCase()}</div>
+            <div className="connections-providers">
+              {group.providers.map((provider) => {
+                const connection = connections.find((entry) => entry.venue === provider.venue);
+                return (
+                  <button
+                    key={provider.venue}
+                    type="button"
+                    className={`provider-chip ${selected === provider.venue ? "selected" : ""} ${
+                      provider.implemented ? "" : "unavailable"
+                    }`}
+                    onClick={() => choose(provider)}
+                    aria-pressed={selected === provider.venue}
+                  >
+                    <span className="provider-name">{provider.title}</span>
+                    <span className={`provider-state ${statusTone(connection?.status ?? "")}`}>
+                      {provider.implemented
+                        ? STATUS_LABEL[connection?.status ?? "disconnected"] ?? connection?.status
+                        : "Not available"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {active && (
+        <div className="connection-detail">
+          <div className="connection-detail-head">
+            <div>
+              <h3>{active.title}</h3>
+              <p className="muted">
+                {active.implemented
+                  ? active.credential_mode_description
+                  : `${active.required_method}. ${active.blocker}`}
+              </p>
+            </div>
+            {active.documentation && (
+              <a className="text-button" href={active.documentation} target="_blank" rel="noreferrer noopener">
+                Provider documentation
+              </a>
+            )}
+          </div>
+
+          {!active.implemented ? (
+            <div className="live-banner">
+              <ShieldAlert size={15} />
+              <span>
+                This venue is catalogued but cannot be connected yet. No credentials are requested and no
+                connection is simulated.
+              </span>
+            </div>
+          ) : (
+            <>
+              <div className="connection-form">
+                <label>
+                  Environment
+                  <select value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+                    {active.environments.map((option) => (
+                      <option key={option} value={option}>
+                        {option === "demo" ? "Demo / testnet" : "Live"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {active.credential_fields.map((field) => (
+                  <label key={field.name}>
+                    {field.label}
+                    <input
+                      type={field.secret ? "password" : "text"}
+                      autoComplete="off"
+                      spellCheck={false}
+                      value={values[field.name] ?? ""}
+                      placeholder={field.hint || field.label}
+                      onChange={(event) => setValues({ ...values, [field.name]: event.target.value })}
+                    />
+                  </label>
+                ))}
+                <label>
+                  Permission
+                  <select value={permission} onChange={(event) => setPermission(event.target.value)}>
+                    {active.permission_modes.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {PERMISSION_LABEL[mode] ?? mode}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="connection-actions">
+                <button
+                  className="button primary"
+                  aria-busy={busy}
+                  disabled={busy || active.credential_fields.some((field) => !(values[field.name] ?? "").trim())}
+                  onClick={connect}
+                >
+                  <KeyRound size={15} /> Store credentials
+                </button>
+                <button className="button subtle" aria-busy={busy} disabled={busy || !stored} onClick={verify}>
+                  <PlugZap size={15} /> Verify with venue
+                </button>
+                <button className="button danger" aria-busy={busy} disabled={busy || !stored} onClick={disconnect}>
+                  <Trash2 size={15} /> Disconnect
+                </button>
+              </div>
+
+              <p className="inline-help">
+                <ShieldAlert size={14} /> Withdrawal and fund-transfer permissions are never requested or granted.
+                Trading still passes the risk gate on every order.
+              </p>
+
+              {stored && (
+                <div className="connection-status">
+                  <div className="kv">
+                    <dt>Status</dt>
+                    <dd className={statusTone(stored.status)}>{STATUS_LABEL[stored.status] ?? stored.status}</dd>
+                    <dt>Credential</dt>
+                    <dd>{stored.credential_hint || "stored"}</dd>
+                    <dt>Permission</dt>
+                    <dd>{stored.permission}</dd>
+                    <dt>Account</dt>
+                    <dd>{stored.account_id ?? "not reported"}</dd>
+                    <dt>Trade permission</dt>
+                    <dd>{stored.can_trade ? "reported by the venue" : "not reported"}</dd>
+                    <dt>Last verified</dt>
+                    <dd>{stored.last_verified_at ?? "never"}</dd>
+                    {stored.last_error && (
+                      <>
+                        <dt>Last error</dt>
+                        <dd className="negative">{stored.last_error}</dd>
+                      </>
+                    )}
+                  </div>
+                  {stored.balances.length > 0 ? (
+                    <div className="table-scroll">
+                      <table>
+                        <caption className="visually-hidden">Balances reported by {stored.title}</caption>
+                        <thead>
+                          <tr>
+                            <th scope="col">Asset</th>
+                            <th scope="col">Free</th>
+                            <th scope="col">Locked</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stored.balances.map((balance) => (
+                            <tr key={balance.asset}>
+                              <td>{balance.asset}</td>
+                              <td>{balance.free}</td>
+                              <td>{balance.locked}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="muted">No balances have been reported yet. Verify the connection to read them.</p>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

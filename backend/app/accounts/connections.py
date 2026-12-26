@@ -1,0 +1,537 @@
+"""Per-user venue connections: store, verify, and report the money that is really there.
+
+This is the layer behind a user's settings page. A user enters their own exchange or
+broker credentials; the platform stores them encrypted, calls the venue, and reports what
+the venue said. The money that sits at Binance stays at Binance — this module reads it,
+it never moves it.
+
+The state machine is the whole design:
+
+``unconfigured`` → nothing stored.
+``configured_unverified`` → credentials stored, no successful call yet. A key is not a
+connection.
+``connected`` → a real call succeeded inside the freshness window, and the balances
+shown are the ones the venue returned.
+``degraded`` → the last call failed in a way that does not prove the key is bad.
+``revoked`` → the venue rejected the credential; the user must replace it.
+``insufficient_permission`` → the credential is valid but lacks a scope the call needs.
+``disconnected`` → the user removed it, and the stored ciphertext is gone.
+
+Nothing in this module can place an order. Verification reads an account; execution is a
+separate authority with its own modes, risk gate and per-user grant.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.accounts import venues
+from app.models import BrokerConnection
+from app.security.audit import record_audit
+from app.security.crypto import decrypt_token, encrypt_token
+
+#: A connection older than this is no longer evidence of anything.
+FRESHNESS = timedelta(hours=24)
+
+STATUS_UNCONFIGURED = "unconfigured"
+STATUS_CONFIGURED = "configured_unverified"
+STATUS_CONNECTED = "connected"
+STATUS_DEGRADED = "degraded"
+STATUS_REVOKED = "revoked"
+STATUS_INSUFFICIENT = "insufficient_permission"
+STATUS_DISCONNECTED = "disconnected"
+STATUS_STALE = "stale"
+
+MAX_FIELD_LENGTH = 4096
+
+
+class ConnectionError(ValueError):
+    """The request cannot be honoured as stated."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class ConnectionView:
+    """A connection as the user may see it: never the secret, never an invented value."""
+
+    venue: str
+    title: str
+    division: str
+    environment: str
+    label: str
+    connection_id: int
+    status: str
+    credential_hint: str
+    account_id: str | None = None
+    currency: str | None = None
+    balances: tuple[dict[str, str], ...] = ()
+    can_trade: bool = False
+    can_withdraw: bool = False
+    is_virtual: bool | None = None
+    last_verified_at: datetime | None = None
+    last_error: str | None = None
+    keyless_market_data: bool = False
+    notes: str = ""
+    permission: str = "READ_ONLY"
+    category: str = ""
+    supports_orders: bool = False
+    implemented: bool = True
+    blocker: str = ""
+
+    @property
+    def verified(self) -> bool:
+        return self.status == STATUS_CONNECTED
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "venue": self.venue,
+            "title": self.title,
+            "division": self.division,
+            "environment": self.environment,
+            "label": self.label,
+            "connection_id": self.connection_id,
+            "status": self.status,
+            "credential_hint": self.credential_hint,
+            "account_id": self.account_id,
+            "currency": self.currency,
+            "balances": list(self.balances),
+            "can_trade": self.can_trade,
+            "can_withdraw": self.can_withdraw,
+            "is_virtual": self.is_virtual,
+            "last_verified_at": None if self.last_verified_at is None else self.last_verified_at.isoformat(),
+            "last_error": self.last_error,
+            "keyless_market_data": self.keyless_market_data,
+            "notes": self.notes,
+            "permission": self.permission,
+            "category": self.category,
+            "supports_orders": self.supports_orders,
+            "implemented": self.implemented,
+            "blocker": self.blocker,
+        }
+
+
+@dataclass(frozen=True)
+class AssetTotal:
+    asset: str
+    amount: Decimal
+    venues: tuple[str, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        return {"asset": self.asset, "amount": str(self.amount), "venues": list(self.venues)}
+
+
+@dataclass(frozen=True)
+class FundingReport:
+    """The verified money, per asset, with the caveat that currencies are not summed.
+
+    Converting BTC and USD into one number needs a rate, and a rate needs a source and a
+    timestamp. Rather than invent one, the report keeps assets apart and says so.
+    """
+
+    verified_connections: int
+    unverified_connections: int
+    totals: tuple[AssetTotal, ...] = ()
+    as_of: datetime = field(default_factory=lambda: datetime.now(UTC))
+    note: str = (
+        "Assets are reported separately. Summing them needs an exchange rate with a "
+        "source and a timestamp, and this report does not invent one."
+    )
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "verified_connections": self.verified_connections,
+            "unverified_connections": self.unverified_connections,
+            "totals": [total.as_dict() for total in self.totals],
+            "as_of": self.as_of.isoformat(),
+            "note": self.note,
+        }
+
+
+def _hint(credentials: Mapping[str, str], spec: venues.VenueSpec) -> str:
+    """The last four characters of the first non-secret field, and nothing else."""
+    for field_spec in spec.credential_fields:
+        if not field_spec.secret:
+            value = credentials.get(field_spec.name, "")
+            if value:
+                return f"…{value[-4:]}" if len(value) > 4 else "…"
+    return "configured"
+
+
+def _clean(credentials: Mapping[str, str], spec: venues.VenueSpec) -> dict[str, str]:
+    cleaned: dict[str, str] = {}
+    for field_spec in spec.credential_fields:
+        raw = credentials.get(field_spec.name)
+        if raw is None or not str(raw).strip():
+            raise ConnectionError("credential_incomplete", f"{spec.venue} needs {field_spec.label}")
+        value = str(raw).strip()
+        if len(value) > MAX_FIELD_LENGTH:
+            raise ConnectionError("credential_too_long", f"{field_spec.label} is implausibly long")
+        cleaned[field_spec.name] = value
+    unknown = set(credentials) - {field_spec.name for field_spec in spec.credential_fields}
+    if unknown:
+        raise ConnectionError("credential_unknown_field", f"unexpected fields: {', '.join(sorted(unknown))}")
+    return cleaned
+
+
+def _clean_label(label: str) -> str:
+    cleaned = label.strip()
+    if len(cleaned) > 32:
+        raise ConnectionError("label_too_long", "a label is at most 32 characters")
+    return cleaned
+
+
+def _row(
+    session: Session, user_id: int, venue: str, environment: str, label: str = ""
+) -> BrokerConnection | None:
+    return session.scalars(
+        select(BrokerConnection).where(
+            BrokerConnection.user_id == user_id,
+            BrokerConnection.provider == venue,
+            BrokerConnection.environment == environment,
+            BrokerConnection.label == label,
+        )
+    ).first()
+
+
+def _as_utc(value: datetime) -> datetime:
+    """SQLite hands back naive datetimes; stored timestamps are always UTC."""
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+def _optional_str(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def _optional_bool(value: object) -> bool | None:
+    return None if value is None else bool(value)
+
+
+def _derive(row: BrokerConnection, now: datetime) -> str:
+    status = row.status
+    if (
+        status == STATUS_CONNECTED
+        and row.last_verified_at is not None
+        and _as_utc(now) - _as_utc(row.last_verified_at) > FRESHNESS
+    ):
+        return STATUS_STALE
+    return status
+
+
+def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
+    metadata = dict(row.metadata_json or {})
+    spec = venues.VENUES.get(row.provider)
+    stored = metadata.get("balances")
+    balances = tuple(
+        {str(key): str(value) for key, value in balance.items()}
+        for balance in (stored if isinstance(stored, list) else [])
+        if isinstance(balance, dict)
+    )
+    return ConnectionView(
+        venue=row.provider,
+        title=str(metadata.get("title") or (spec.title if spec else row.provider)),
+        division=str(metadata.get("division") or (spec.division.value if spec else "")),
+        environment=row.environment,
+        label=row.label,
+        connection_id=row.id,
+        status=_derive(row, now),
+        credential_hint=str(metadata.get("credential_hint") or ""),
+        account_id=_optional_str(metadata.get("account_id")),
+        currency=_optional_str(metadata.get("currency")),
+        balances=balances,
+        can_trade=bool(metadata.get("can_trade", False)),
+        can_withdraw=bool(metadata.get("can_withdraw", False)),
+        is_virtual=_optional_bool(metadata.get("is_virtual")),
+        last_verified_at=None if row.last_verified_at is None else _as_utc(row.last_verified_at),
+        last_error=_optional_str(metadata.get("last_error")),
+        keyless_market_data=bool(spec.keyless_market_data) if spec else False,
+        notes=spec.notes if spec else "",
+        permission=str(metadata.get("permission") or "READ_ONLY"),
+        category=spec.group if spec else "",
+        supports_orders=bool(spec.supports_orders) if spec else False,
+        implemented=bool(spec.implemented) if spec else False,
+        blocker=spec.blocker if spec else "",
+    )
+
+
+def connect(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    credentials: Mapping[str, str],
+    environment: str = "live",
+    permission: str = "READ_ONLY",
+    label: str = "",
+    actor: str = "accounts.connections",
+    now: datetime | None = None,
+) -> ConnectionView:
+    """Store a user's credentials, encrypted, and mark the connection unverified.
+
+    ``permission`` records what the user says this credential may do. It is stored as a
+    claim, not as a capability: the venue's own answer during verification decides what
+    is actually permitted, and withdrawal is never among the options.
+    """
+    moment = now or datetime.now(UTC)
+    spec = venues.spec_for(venue)
+    if not spec.implemented:
+        raise ConnectionError(
+            "venue_not_available",
+            f"{spec.title} cannot be connected yet: {spec.blocker or 'no adapter is implemented'}",
+        )
+    if permission not in venues.PERMISSION_MODES:
+        raise ConnectionError(
+            "permission_not_supported",
+            f"{permission} is not one of {', '.join(venues.PERMISSION_MODES)}",
+        )
+    if environment not in spec.environments:
+        raise ConnectionError("environment_not_supported", f"{venue} has no {environment} environment")
+    cleaned = _clean(credentials, spec)
+    name = _clean_label(label)
+
+    row = _row(session, user_id, venue, environment, name)
+    if row is None:
+        row = BrokerConnection(user_id=user_id, provider=venue, environment=environment, label=name)
+        session.add(row)
+    row.encrypted_credentials = encrypt_token(json.dumps(cleaned, sort_keys=True))
+    row.status = STATUS_CONFIGURED
+    row.last_verified_at = None
+    row.metadata_json = {
+        "title": spec.title,
+        "division": spec.division.value,
+        "credential_hint": _hint(cleaned, spec),
+        "permission": permission,
+        "last_error": None,
+    }
+    row.updated_at = moment
+    session.commit()
+    session.refresh(row)
+    record_audit(
+        action="connection.configured",
+        actor_user_id=user_id,
+        resource_type="broker_connection",
+        resource_id=row.id,
+        detail={"venue": venue, "environment": environment, "label": name, "actor": actor},
+        db=session,
+    )
+    return _view(row, moment)
+
+
+def verify(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    label: str = "",
+    base_url: str | None = None,
+    actor: str = "accounts.connections",
+    now: datetime | None = None,
+) -> ConnectionView:
+    """Call the venue with the stored credential and record what it answered.
+
+    The returned view is the outcome: ``connected`` with the venue's balances, or
+    ``revoked`` / ``degraded`` with the reason. A failed verification is not an exception
+    the caller has to guess at.
+    """
+    moment = now or datetime.now(UTC)
+    spec = venues.spec_for(venue)
+    row = _row(session, user_id, venue, environment, _clean_label(label))
+    if row is None or not row.encrypted_credentials:
+        raise ConnectionError("connection_missing", f"no {venue} credentials are stored")
+
+    credentials = json.loads(decrypt_token(row.encrypted_credentials))
+    client = venues.client_for(venue, base_url)
+    metadata = dict(row.metadata_json or {})
+    metadata["title"] = spec.title
+    metadata["division"] = spec.division.value
+
+    try:
+        account = client.fetch_account(credentials)
+    except venues.VenueAuthError as exc:
+        row.status = STATUS_REVOKED
+        metadata["last_error"] = exc.message
+        metadata.pop("balances", None)
+        row.metadata_json = metadata
+        session.commit()
+        record_audit(
+            action="connection.rejected",
+            actor_user_id=user_id,
+            resource_type="broker_connection",
+            resource_id=row.id,
+            outcome="failure",
+            detail={"venue": venue, "reason": exc.message[:200]},
+            db=session,
+        )
+        session.refresh(row)
+        return _view(row, moment)
+    except venues.VenuePermissionError as exc:
+        row.status = STATUS_INSUFFICIENT
+        metadata["last_error"] = exc.message
+        row.metadata_json = metadata
+        session.commit()
+        record_audit(
+            action="connection.permission_missing",
+            actor_user_id=user_id,
+            resource_type="broker_connection",
+            resource_id=row.id,
+            outcome="failure",
+            detail={"venue": venue, "reason": exc.message[:200]},
+            db=session,
+        )
+        session.refresh(row)
+        return _view(row, moment)
+    except venues.VenueError as exc:
+        row.status = STATUS_DEGRADED
+        metadata["last_error"] = exc.message
+        row.metadata_json = metadata
+        session.commit()
+        record_audit(
+            action="connection.degraded",
+            actor_user_id=user_id,
+            resource_type="broker_connection",
+            resource_id=row.id,
+            outcome="failure",
+            detail={"venue": venue, "reason": exc.message[:200]},
+            db=session,
+        )
+        session.refresh(row)
+        return _view(row, moment)
+
+    row.status = STATUS_CONNECTED
+    row.last_verified_at = moment
+    metadata.update(
+        {
+            "account_id": account.account_id,
+            "currency": account.currency,
+            "balances": [balance.as_dict() for balance in account.balances],
+            "can_trade": account.can_trade,
+            "can_withdraw": account.can_withdraw,
+            "is_virtual": account.is_virtual,
+            "observed_at": account.observed_at.isoformat(),
+            "last_error": None,
+        }
+    )
+    row.metadata_json = metadata
+    session.commit()
+    record_audit(
+        action="connection.verified",
+        actor_user_id=user_id,
+        resource_type="broker_connection",
+        resource_id=row.id,
+        detail={
+            "venue": venue,
+            "environment": environment,
+            "account_id": account.account_id,
+            "assets": [balance.asset for balance in account.balances],
+            "actor": actor,
+        },
+        db=session,
+    )
+    session.refresh(row)
+    return _view(row, moment)
+
+
+def disconnect(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    label: str = "",
+    actor: str = "accounts.connections",
+    now: datetime | None = None,
+) -> ConnectionView:
+    """Forget a credential. The ciphertext is removed, not just hidden."""
+    moment = now or datetime.now(UTC)
+    row = _row(session, user_id, venue, environment, _clean_label(label))
+    if row is None:
+        raise ConnectionError("connection_missing", f"no {venue} connection exists")
+    row.encrypted_credentials = None
+    row.status = STATUS_DISCONNECTED
+    row.last_verified_at = None
+    metadata = dict(row.metadata_json or {})
+    for key in (
+        "account_id",
+        "currency",
+        "balances",
+        "can_trade",
+        "can_withdraw",
+        "is_virtual",
+        "last_error",
+    ):
+        metadata.pop(key, None)
+    row.metadata_json = metadata
+    row.updated_at = moment
+    session.commit()
+    record_audit(
+        action="connection.disconnected",
+        actor_user_id=user_id,
+        resource_type="broker_connection",
+        resource_id=row.id,
+        detail={"venue": venue, "environment": environment, "label": row.label, "actor": actor},
+        db=session,
+    )
+    session.refresh(row)
+    return _view(row, moment)
+
+
+def list_connections(session: Session, *, user_id: int, now: datetime | None = None) -> list[ConnectionView]:
+    moment = now or datetime.now(UTC)
+    rows = session.scalars(
+        select(BrokerConnection)
+        .where(BrokerConnection.user_id == user_id)
+        .order_by(BrokerConnection.provider, BrokerConnection.environment)
+    )
+    return [_view(row, moment) for row in rows]
+
+
+def funded_capital(session: Session, *, user_id: int, now: datetime | None = None) -> FundingReport:
+    """The money a user has at verified venues, per asset.
+
+    Only connections that are ``connected`` and inside the freshness window count. A
+    stale balance is a historical fact, not available capital.
+    """
+    moment = now or datetime.now(UTC)
+    views = list_connections(session, user_id=user_id, now=moment)
+    totals: dict[str, Decimal] = {}
+    sources: dict[str, set[str]] = {}
+    verified = 0
+    for view in views:
+        if not view.verified:
+            continue
+        verified += 1
+        for balance in view.balances:
+            asset = str(balance.get("asset", ""))
+            try:
+                amount = Decimal(str(balance.get("free", "0"))) + Decimal(str(balance.get("locked", "0")))
+            except Exception:  # noqa: BLE001 - a malformed stored balance is not capital
+                continue
+            if not asset or amount == 0:
+                continue
+            totals[asset] = totals.get(asset, Decimal("0")) + amount
+            sources.setdefault(asset, set()).add(view.venue)
+    ordered = tuple(
+        AssetTotal(asset=asset, amount=amount, venues=tuple(sorted(sources[asset])))
+        for asset, amount in sorted(totals.items())
+    )
+    return FundingReport(
+        verified_connections=verified,
+        unverified_connections=len(views) - verified,
+        totals=ordered,
+        as_of=moment,
+        note=(
+            "Assets are reported separately. Summing them needs an exchange rate with a "
+            "source and a timestamp, and this report does not invent one."
+        ),
+    )

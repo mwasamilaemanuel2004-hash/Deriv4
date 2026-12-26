@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from statistics import median
 from typing import cast
 
@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.enums import DatasetStatus
 from app.models import Dataset, DatasetVersion
-from app.research.series import PriceSeries
+from app.research.series import Candle, CandleSeries, PriceSeries
 
 MAX_STORED_BARS = 5000
 
@@ -121,9 +121,23 @@ def validate_series(
     )
 
 
-def content_hash(series: PriceSeries) -> str:
+def content_hash(series: PriceSeries, candles: CandleSeries | None = None) -> str:
+    """Hash everything a version claims to hold, OHLCV included.
+
+    Hashing only closes would let two datasets with the same closes but different
+    highs and lows share a version, which would silently overwrite provenance.
+    """
+
     digest = hashlib.sha256()
     digest.update(f"{series.division}|{series.symbol}|{series.source}".encode())
+    if candles is not None:
+        digest.update(f"|{candles.timeframe}|{candles.interval_seconds:g}".encode())
+        for candle in candles.candles:
+            digest.update(
+                f"|{candle.start:.6f},{candle.open:.10g},{candle.high:.10g},"
+                f"{candle.low:.10g},{candle.close:.10g},{candle.volume:.10g}".encode()
+            )
+        return digest.hexdigest()
     for price in series.prices:
         digest.update(f"{price:.10g}".encode())
     for stamp in series.timestamps:
@@ -173,6 +187,55 @@ def _dataset(session: Session, series: PriceSeries, timeframe: str, description:
     return row
 
 
+def _check_candles_match(series: PriceSeries, candles: CandleSeries) -> None:
+    """Refuse a payload whose closes disagree with the series being stored."""
+
+    if candles.symbol != series.symbol or candles.division != series.division:
+        raise DatasetRejected(
+            f"candles describe {candles.division}/{candles.symbol}, series describes "
+            f"{series.division}/{series.symbol}"
+        )
+    if len(candles) != len(series):
+        raise DatasetRejected(f"{len(candles)} candles cannot describe {len(series)} closes")
+    for index, (candle, price) in enumerate(zip(candles.candles, series.prices, strict=True)):
+        if abs(candle.close - price) > 1e-9:
+            raise DatasetRejected(f"candle {index} closes at {candle.close}, series has {price}")
+
+
+def _jsonable(value: object) -> object:
+    """A provider timestamp may be a datetime; the payload column is JSON.
+
+    The value is kept for audit rather than dropped, so it is rendered as ISO-8601
+    instead of being lost to a serialisation error.
+    """
+
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return value
+
+
+def _payload(series: PriceSeries, candles: CandleSeries | None) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "symbol": series.symbol,
+        "division": series.division,
+        "source": series.source,
+        "prices": list(series.prices),
+        "timestamps": list(series.timestamps),
+    }
+    if candles is not None:
+        payload.update(
+            {
+                "timeframe": candles.timeframe,
+                "interval_seconds": candles.interval_seconds,
+                "candles": [candle.as_row() for candle in candles.candles],
+                "provider_timestamps": [_jsonable(candle.provider_timestamp) for candle in candles.candles],
+            }
+        )
+    return payload
+
+
 def ingest(
     session: Session,
     series: PriceSeries,
@@ -182,16 +245,23 @@ def ingest(
     request: dict[str, object] | None = None,
     parent_version_id: int | None = None,
     expected_interval_seconds: float | None = None,
+    candles: CandleSeries | None = None,
     now: datetime | None = None,
 ) -> tuple[DatasetVersion, bool]:
     """Store a new immutable version. Returns ``(row, created)``.
 
     Re-ingesting identical content returns the existing version and writes
-    nothing, which is what makes backfill jobs safe to retry.
+    nothing, which is what makes backfill jobs safe to retry. When ``candles`` is
+    supplied the full OHLCV is stored next to the closes and hashed with them.
     """
 
     moment = now or datetime.now(UTC)
     cleaned = normalise(series)
+    if candles is not None:
+        _check_candles_match(cleaned, candles)
+        if timeframe == "ticks":
+            timeframe = candles.timeframe
+        expected_interval_seconds = expected_interval_seconds or candles.interval_seconds
     report = validate_series(cleaned, expected_interval_seconds=expected_interval_seconds)
     if not report.passed and (report.duplicates or report.out_of_order or report.non_positive):
         raise DatasetRejected("; ".join(report.issues))
@@ -199,7 +269,7 @@ def ingest(
         raise DatasetRejected("a dataset version needs at least two observations")
 
     dataset = _dataset(session, cleaned, timeframe, description)
-    digest = content_hash(cleaned)
+    digest = content_hash(cleaned, candles)
     existing = session.scalar(
         select(DatasetVersion).where(
             DatasetVersion.dataset_id == dataset.id, DatasetVersion.content_hash == digest
@@ -230,13 +300,7 @@ def ingest(
             "normalised_from": len(series),
             "ingested_at": moment.isoformat(),
         },
-        payload={
-            "symbol": cleaned.symbol,
-            "division": cleaned.division,
-            "source": cleaned.source,
-            "prices": list(cleaned.prices),
-            "timestamps": list(cleaned.timestamps),
-        },
+        payload=_payload(cleaned, candles),
     )
     session.add(row)
     session.commit()
@@ -272,6 +336,36 @@ def version_series(row: DatasetVersion) -> PriceSeries:
         source=str(payload.get("source", "")),
         prices=tuple(float(price) for price in prices),
         timestamps=tuple(float(stamp) for stamp in timestamps),
+    )
+
+
+def version_candles(row: DatasetVersion) -> CandleSeries | None:
+    """Rebuild the OHLCV series of a version, or ``None`` for a close-only one."""
+
+    payload = row.payload or {}
+    rows = cast(list[list[float]], payload.get("candles") or [])
+    if not rows:
+        return None
+    provider = cast(list[object], payload.get("provider_timestamps") or [])
+    interval = float(cast(float | int | str, payload.get("interval_seconds") or 0) or 0)
+    return CandleSeries(
+        symbol=str(payload.get("symbol", "")),
+        division=str(payload.get("division", "")),
+        source=str(payload.get("source", "")),
+        timeframe=str(payload.get("timeframe", "ticks")),
+        interval_seconds=interval or 1.0,
+        candles=tuple(
+            Candle(
+                start=float(values[0]),
+                open=float(values[1]),
+                high=float(values[2]),
+                low=float(values[3]),
+                close=float(values[4]),
+                volume=float(values[5]),
+                provider_timestamp=provider[index] if index < len(provider) else None,
+            )
+            for index, values in enumerate(rows)
+        ),
     )
 
 

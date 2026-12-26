@@ -1,28 +1,54 @@
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, time
 from decimal import Decimal
+from time import perf_counter
 from typing import Annotated, Literal, cast
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.agent_team import estimate_win_probability, review_trade
+from app.api.admin import router as admin_router
+from app.api.agents_policy import router as agents_policy_router
+from app.api.agents_runtime import router as agents_runtime_router
+from app.api.alerts import router as alerts_router
+from app.api.appearance import router as appearance_router
+from app.api.auth_mfa import router as auth_mfa_router
+from app.api.backtesting import router as backtesting_router
+from app.api.bt import router as bt_router
+from app.api.capabilities import router as capabilities_router
+from app.api.capital import router as capital_router
+from app.api.commands import router as commands_router
+from app.api.connections import router as connections_router
+from app.api.execution import router as execution_router
 from app.api.governance import router as governance_router
+from app.api.hmaca import router as hmaca_router
 from app.api.intelligence import router as intelligence_router
+from app.api.news import router as news_router
+from app.api.platforms import router as platforms_router
+from app.api.provenance import router as provenance_router
+from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
+from app.api.schedule import router as schedule_router
+from app.api.stocks import router as stocks_router
+from app.api.super_agent import router as super_agent_router
+from app.api.super_agent import security_router
 from app.api.system import router as system_router
 from app.api.validation import router as validation_router
 from app.config import settings
-from app.database import SessionLocal, get_db
+from app.database import SessionLocal, get_db, pool_status
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.enums import AuditOutcome
 from app.migrations import run_migrations
 from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
+from app.observability.latency import RECORDER, Stage
 from app.schemas import (
+    AccessOut,
     AccountConnect,
     AccountOut,
     AgentReport,
@@ -31,6 +57,7 @@ from app.schemas import (
     AgentSettingsOut,
     AgentSettingsUpdate,
     Credentials,
+    LoginOut,
     MarketOut,
     TokenOut,
     TradeAnalysisOut,
@@ -41,16 +68,21 @@ from app.schemas import (
 )
 from app.security import (
     DEFAULT_ROLE,
+    MFA_CHALLENGE_MINUTES,
     RateLimitMiddleware,
     SecurityHeadersMiddleware,
     assign_role,
     create_access_token,
+    create_mfa_challenge_token,
     decrypt_token,
     encrypt_token,
     ensure_default_roles,
     get_current_user,
     hash_password,
+    mfa,
     record_audit,
+    user_permissions,
+    user_role_names,
     verify_password,
 )
 from app.security.redaction import redact
@@ -87,12 +119,51 @@ app.add_middleware(
     default_limit=settings.rate_limit_default_per_minute,
 )
 app.add_middleware(SecurityHeadersMiddleware)
+
+
+@app.middleware("http")
+async def measure_request(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    started = perf_counter()
+    try:
+        response = await call_next(request)
+    except Exception:
+        RECORDER.observe(Stage.HTTP, perf_counter() - started, error=True)
+        RECORDER.observe(Stage.END_TO_END, perf_counter() - started, error=True)
+        raise
+    elapsed = perf_counter() - started
+    RECORDER.observe(Stage.HTTP, elapsed, error=response.status_code >= 500)
+    RECORDER.observe(Stage.END_TO_END, elapsed, error=response.status_code >= 500)
+    return response
+
+
+app.include_router(stocks_router)
+app.include_router(commands_router)
 app.include_router(system_router)
+app.include_router(capabilities_router)
+app.include_router(hmaca_router)
+app.include_router(backtesting_router)
 app.include_router(quantum_router)
 app.include_router(research_router)
 app.include_router(validation_router)
 app.include_router(intelligence_router)
+app.include_router(bt_router)
 app.include_router(governance_router)
+app.include_router(quant_router)
+app.include_router(execution_router)
+app.include_router(super_agent_router)
+app.include_router(security_router)
+app.include_router(news_router)
+app.include_router(alerts_router)
+app.include_router(appearance_router)
+app.include_router(agents_policy_router)
+app.include_router(agents_runtime_router)
+app.include_router(admin_router)
+app.include_router(auth_mfa_router)
+app.include_router(capital_router)
+app.include_router(schedule_router)
+app.include_router(platforms_router)
+app.include_router(connections_router)
+app.include_router(provenance_router)
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -116,6 +187,16 @@ def account_token(account: TradingAccount) -> str:
 @app.get("/api/healthz")
 def healthz() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/healthz/pool")
+def healthz_pool() -> dict[str, object]:
+    """Pool occupancy: the first number to look at when latency climbs under load.
+
+    Kept off ``/api/healthz`` because that response is a published contract and a
+    load balancer probe should not have to parse a pool report.
+    """
+    return {"status": "ok", "pool": pool_status()}
 
 
 @app.get("/api/markets", response_model=list[MarketOut])
@@ -171,8 +252,8 @@ def register(body: Credentials, request: Request, db: DbSession) -> TokenOut:
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
 
 
-@app.post("/api/auth/login", response_model=TokenOut)
-def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
+@app.post("/api/auth/login", response_model=LoginOut)
+def login(body: Credentials, request: Request, db: DbSession) -> LoginOut:
     email = str(body.email).lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
@@ -183,6 +264,37 @@ def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
             request=request,
         )
         raise HTTPException(status_code=401, detail="Incorrect email or password.")
+
+    if mfa.is_required(db, user.id):
+        if not mfa.VERIFICATION_IMPLEMENTED:
+            # Fail closed: an account with a confirmed factor never falls back to
+            # a password-only session because a build lost the verifier.
+            record_audit(
+                action="auth.login",
+                actor_user_id=user.id,
+                resource_type="user",
+                resource_id=user.id,
+                outcome=AuditOutcome.DENIED,
+                detail={"reason": "mfa_unavailable"},
+                request=request,
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="This account requires a second factor that this build cannot verify.",
+            )
+        record_audit(
+            action="auth.mfa.challenge.issued",
+            actor_user_id=user.id,
+            resource_type="user",
+            resource_id=user.id,
+            request=request,
+        )
+        return LoginOut(
+            mfa_required=True,
+            challenge_token=create_mfa_challenge_token(user.id),
+            expires_in=MFA_CHALLENGE_MINUTES * 60,
+        )
+
     record_audit(
         action="auth.login",
         actor_user_id=user.id,
@@ -190,12 +302,25 @@ def login(body: Credentials, request: Request, db: DbSession) -> TokenOut:
         resource_id=user.id,
         request=request,
     )
-    return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
+    return LoginOut(
+        access_token=create_access_token(user.id),
+        user=UserOut.model_validate(user),
+    )
 
 
 @app.get("/api/auth/me", response_model=UserOut)
 def me(user: CurrentUser) -> User:
     return user
+
+
+@app.get("/api/auth/access", response_model=AccessOut)
+def access(user: CurrentUser, db: DbSession) -> AccessOut:
+    """What this account may do. The interface hides a workspace it cannot use."""
+
+    return AccessOut(
+        roles=sorted(user_role_names(db, user.id)),
+        permissions=sorted(user_permissions(db, user.id)),
+    )
 
 
 @app.post("/api/account", response_model=AccountOut)

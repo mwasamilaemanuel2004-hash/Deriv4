@@ -1,0 +1,147 @@
+{
+  "checked_at": "2026-12-26T09:47:32.632211+00:00",
+  "cpu_count": 4,
+  "docker_daemon": {
+    "server_version": "26.1.5+dfsg1",
+    "status": "running"
+  },
+  "machine": "x86_64",
+  "notes": {
+    "MetaTrader5": "Windows-only package; a Linux host cannot install it, by design",
+    "google_chrome": "this host ships chromium; the chrome binary is a separate package"
+  },
+  "platform": "Linux-6.8.0-1055-gke-x86_64-with-glibc2.41",
+  "playwright_browsers": {
+    "chromium": "/home/openhands/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome",
+    "installed": true
+  },
+  "python_modules": {
+    "MetaTrader5": false,
+    "ccxt": true,
+    "ib_insync": true,
+    "playwright": true,
+    "torch": false
+  },
+  "python_runtime": "3.13.15",
+  "tools": [
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/python3",
+      "name": "python",
+      "status": "present",
+      "version": "Python 3.13.15"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/node",
+      "name": "node",
+      "status": "present",
+      "version": "v24.22.3"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/npm",
+      "name": "npm",
+      "status": "present",
+      "version": "12.2.2"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/docker",
+      "name": "docker",
+      "status": "present",
+      "version": "Docker version 26.1.5+dfsg1, build a72d7cd"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/docker",
+      "name": "docker_compose",
+      "status": "present",
+      "version": "Docker Compose version v5.8.1"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/git",
+      "name": "git",
+      "status": "present",
+      "version": "git version 2.47.3"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/java",
+      "name": "java",
+      "status": "present",
+      "version": "openjdk version \"21.0.13.1\" 2026-11-17"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/gradle",
+      "name": "gradle",
+      "status": "present",
+      "version": "------------------------------------------------------------"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/local/bin/sdkmanager",
+      "name": "android_sdk",
+      "status": "present",
+      "version": "12.0"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/adb",
+      "name": "adb",
+      "status": "present",
+      "version": "Android Debug Bridge version 1.0.41"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/psql",
+      "name": "psql",
+      "status": "present",
+      "version": "psql (PostgreSQL) 17.12 (Debian 17.12-0+deb13u1)"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/sqlite3",
+      "name": "sqlite3",
+      "status": "present",
+      "version": "3.46.1 2024-08-13 09:16:08 c9c2ab54ba1f5f46360f1b4f35d849cd3f080e6fc2b6c60e91b16"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/chromium",
+      "name": "chromium",
+      "status": "present",
+      "version": "Chromium 156.0.8078.129 built on Debian GNU/Linux 13 (trixie)"
+    },
+    {
+      "detail": "google-chrome is not on PATH",
+      "executable": null,
+      "name": "google_chrome",
+      "status": "absent",
+      "version": null
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/make",
+      "name": "make",
+      "status": "present",
+      "version": "GNU Make 4.4.1"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/gcc",
+      "name": "gcc",
+      "status": "present",
+      "version": "gcc (Debian 14.2.0-19) 14.2.0"
+    },
+    {
+      "detail": "",
+      "executable": "/usr/bin/ffmpeg",
+      "name": "ffmpeg",
+      "status": "present",
+      "version": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers"
+    }
+  ]
+}

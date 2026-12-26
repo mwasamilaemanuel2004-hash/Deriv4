@@ -7,3 +7,17 @@ __pycache__/
 node_modules/
 dist/
 .DS_Store
+.cache/
+
+# Saved browser page, not source
+deriv4-snapshot.html
+Derivatives Trader _ Deriv
+
+# Provided archives and saved pages, not source
+mwasa_v2_repo.zip
+mwasa_v2_repo (1).bundle
+mwasa_deriv_full_package.zip
+*.schema.json
+
+# Compiled execution kernel, built locally with backend/native/Makefile
+backend/native/*.so
