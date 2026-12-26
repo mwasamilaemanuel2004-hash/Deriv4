@@ -109,6 +109,18 @@ export interface VenueProbe {
   probe_url: string;
 }
 
+export interface VenueEnv {
+  mode: "demo" | "live";
+  host: string;
+  probe_url: string;
+  credentials: string[];
+  credentials_present: boolean;
+  order_ready: boolean;
+  orders_allowed: boolean;
+  notes: string;
+  probe: VenueProbe | null;
+}
+
 export interface Venue {
   id: string;
   name: string;
@@ -117,11 +129,19 @@ export interface Venue {
   trading: string;
   auth: string;
   docs: string;
-  credentials: string[];
   notes: string;
   read_only_ready: boolean;
   trade_path: string;
-  probe: VenueProbe | null;
+  environments: VenueEnv[];
+}
+
+export interface VenueOrder {
+  venue: string;
+  mode: "demo" | "live";
+  accepted: boolean;
+  stake: string;
+  currency: string;
+  order: Record<string, unknown>;
 }
 
 export interface Market {

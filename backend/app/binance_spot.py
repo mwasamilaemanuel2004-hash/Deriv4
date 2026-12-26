@@ -1,0 +1,145 @@
+"""Binance Spot client for both environments.
+
+Demo is the Spot testnet (real order semantics, fake money); live is api.binance.com with separate keys.
+Which one a call uses is always explicit, so nothing falls through to live by accident.
+"""
+
+import asyncio
+import hashlib
+import hmac
+import time
+import urllib.parse
+
+from app.config import settings
+from app.venue_http import VenueHttpError, request_json
+
+Mode = str
+
+
+class BinanceSpotError(RuntimeError):
+    pass
+
+
+def _base(mode: Mode) -> str:
+    url = settings.binance_demo_url if mode == "demo" else settings.binance_live_url
+    return url.rstrip("/")
+
+
+def _keys(mode: Mode) -> tuple[str, str]:
+    if mode == "demo":
+        return settings.binance_api_key, settings.binance_api_secret
+    return settings.binance_live_api_key, settings.binance_live_api_secret
+
+
+def _sign(params: dict[str, str], secret: str) -> str:
+    data = dict(params)
+    data.setdefault("recvWindow", "5000")
+    data["timestamp"] = str(int(time.time() * 1000))
+    encoded = urllib.parse.urlencode(data)
+    signature = hmac.new(secret.encode(), encoded.encode(), hashlib.sha256).hexdigest()
+    return f"{encoded}&signature={signature}"
+
+
+def _call(mode: Mode, method: str, path: str, params: dict[str, str] | None = None) -> dict:
+    key, secret = _keys(mode)
+    if not key or not secret:
+        names = (
+            "BINANCE_API_KEY/BINANCE_API_SECRET"
+            if mode == "demo"
+            else "BINANCE_LIVE_API_KEY/BINANCE_LIVE_API_SECRET"
+        )
+        raise BinanceSpotError(f"Set {names} for Binance {mode} first.")
+    url = f"{_base(mode)}{path}?{_sign(params or {}, secret)}"
+    return request_json(method, url, headers={"X-MBX-APIKEY": key})
+
+
+async def server_time(mode: Mode = "demo") -> dict:
+    return await asyncio.to_thread(
+        lambda: request_json("GET", f"{_base(mode)}/api/v3/time") | {"mode": mode, "host": _base(mode)}
+    )
+
+
+async def account(mode: Mode = "demo") -> dict:
+    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/account")
+    balances = [
+        {"asset": entry["asset"], "free": entry["free"], "locked": entry["locked"]}
+        for entry in payload.get("balances", [])
+        if float(entry.get("free", 0) or 0) or float(entry.get("locked", 0) or 0)
+    ]
+    return {
+        "venue": "binance",
+        "mode": mode,
+        "host": _base(mode),
+        "can_trade": payload.get("canTrade"),
+        "account_type": payload.get("accountType"),
+        "maker_commission": payload.get("makerCommission"),
+        "balances": balances,
+    }
+
+
+async def place_market_order(
+    symbol: str, side: str, quote_amount: str, mode: Mode = "demo"
+) -> dict:
+    """Market order sized in quote currency, so the stake cap maps straight onto quoteOrderQty."""
+    side = side.upper()
+    if side not in {"BUY", "SELL"}:
+        raise BinanceSpotError("side must be BUY or SELL.")
+    payload = await asyncio.to_thread(
+        _call,
+        mode,
+        "POST",
+        "/api/v3/order",
+        {
+            "symbol": symbol.upper(),
+            "side": side,
+            "type": "MARKET",
+            "quoteOrderQty": str(quote_amount),
+            "newOrderRespType": "FULL",
+        },
+    )
+    return {
+        "venue": "binance",
+        "mode": mode,
+        "symbol": payload.get("symbol", symbol.upper()),
+        "side": payload.get("side", side),
+        "order_id": payload.get("orderId"),
+        "status": payload.get("status"),
+        "executed_qty": payload.get("executedQty"),
+        "cummulative_quote_qty": payload.get("cummulativeQuoteQty"),
+        "fills": payload.get("fills", []),
+    }
+
+
+async def open_orders(symbol: str | None = None, mode: Mode = "demo") -> list[dict]:
+    params = {"symbol": symbol.upper()} if symbol else {}
+    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/openOrders", params)
+    return [
+        {
+            "order_id": order.get("orderId"),
+            "symbol": order.get("symbol"),
+            "side": order.get("side"),
+            "type": order.get("type"),
+            "orig_qty": order.get("origQty"),
+            "price": order.get("price"),
+            "status": order.get("status"),
+        }
+        for order in payload
+    ]
+
+
+async def cancel_order(symbol: str, order_id: str, mode: Mode = "demo") -> dict:
+    payload = await asyncio.to_thread(
+        _call, mode, "DELETE", "/api/v3/order", {"symbol": symbol.upper(), "orderId": str(order_id)}
+    )
+    return {"order_id": payload.get("orderId"), "status": payload.get("status")}
+
+
+__all__ = [
+    "BinanceSpotError",
+    "VenueHttpError",
+    "account",
+    "cancel_order",
+    "open_orders",
+    "place_market_order",
+    "server_time",
+]

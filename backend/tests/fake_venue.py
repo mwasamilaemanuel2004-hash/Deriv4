@@ -1,9 +1,21 @@
-"""Tiny threaded HTTP server standing in for a public venue API (Binance today)."""
+"""Threaded HTTP servers standing in for the venue APIs.
 
+Binance checks the HMAC signature the client sends, and OANDA checks the bearer token, so a broken signing
+path fails the test instead of passing silently.
+"""
+
+import hashlib
+import hmac
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from urllib.parse import parse_qs, urlparse
+
+BINANCE_KEY = "test-key"
+BINANCE_SECRET = "test-secret"
+OANDA_TOKEN = "oanda-test-token"
+OANDA_ACCOUNT = "101-001-1234567-001"
 
 TICKER = {
     "symbol": "BTCUSDT",
@@ -23,31 +35,157 @@ EXCHANGE_INFO = {
     ]
 }
 
+ACCOUNT = {
+    "makerCommission": 10,
+    "accountType": "SPOT",
+    "canTrade": True,
+    "balances": [
+        {"asset": "BTC", "free": "0.10000000", "locked": "0.00000000"},
+        {"asset": "USDT", "free": "1000.00000000", "locked": "0.00000000"},
+        {"asset": "ZERO", "free": "0.00000000", "locked": "0.00000000"},
+    ],
+}
+
+ORDER_FILLED = {
+    "symbol": "BTCUSDT",
+    "orderId": 987654,
+    "status": "FILLED",
+    "executedQty": "0.00100000",
+    "cummulativeQuoteQty": "50.00000000",
+    "fills": [{"price": "50000.00000000", "qty": "0.00100000"}],
+}
+
+OANDA_SUMMARY = {
+    "account": {
+        "id": OANDA_ACCOUNT,
+        "currency": "USD",
+        "balance": "10000.0000",
+        "NAV": "10000.0000",
+        "unrealizedPL": "0.0000",
+        "openTradeCount": "0",
+    }
+}
+
+OANDA_PRICING = {
+    "prices": [
+        {
+            "instrument": "EUR_USD",
+            "bids": [{"price": "1.10000"}],
+            "asks": [{"price": "1.10020"}],
+            "closeoutBid": "1.09990",
+            "closeoutAsk": "1.10030",
+            "time": "2026-12-26T12:00:00.000000000Z",
+        }
+    ]
+}
+
+OANDA_FILLED = {
+    "orderFillTransaction": {
+        "id": "6371",
+        "price": "1.10020",
+        "tradeOpened": {"tradeID": "6372"},
+    }
+}
+
 
 class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self):  # noqa: N802 - http.server API
-        if self.path.startswith("/api/v3/ticker/24hr"):
-            symbol = parse_qs(urlparse(self.path).query).get("symbol", [""])[0]
-            if symbol not in {"BTCUSDT", "ETHUSDT"}:
-                self._send(400, {"code": -1121, "msg": "Invalid symbol."})
-            else:
-                self._send(200, TICKER)
-        elif self.path.startswith("/api/v3/exchangeInfo"):
-            self._send(200, EXCHANGE_INFO)
-        elif self.path == "/ok":
-            self._send(200, {"ok": True})
-        elif self.path == "/auth":
-            self._send(401, {"error": "auth"})
-        elif self.path == "/denied":
-            self._send(403, {"error": "denied"})
-        elif self.path == "/blocked":
-            self._send(451, {"error": "region"})
-        elif self.path == "/broken":
-            self._send(200, {"nothing": "useful"})
-        else:
-            self._send(404, {"error": "not found"})
+    expected_secret = BINANCE_SECRET
+    expected_key = BINANCE_KEY
+    expected_token = OANDA_TOKEN
 
-    def _send(self, status: int, payload: dict) -> None:
+    def do_GET(self):  # noqa: N802 - http.server API
+        parsed = urlparse(self.path)
+        path, query = parsed.path, parse_qs(parsed.query)
+
+        if path == "/api/v3/time":
+            return self._send(200, {"serverTime": 1730000000000})
+        if path == "/api/v3/ping":
+            return self._send(200, {})
+        if path.startswith("/api/v3/ticker/24hr"):
+            symbol = query.get("symbol", [""])[0]
+            if symbol not in {"BTCUSDT", "ETHUSDT"}:
+                return self._send(400, {"code": -1121, "msg": "Invalid symbol."})
+            return self._send(200, TICKER)
+        if path == "/api/v3/exchangeInfo":
+            return self._send(200, EXCHANGE_INFO)
+        if path == "/api/v3/account":
+            if not self._binance_signed(parsed.query):
+                return self._send(401, {"code": -1022, "msg": "Signature for this request is not valid."})
+            return self._send(200, ACCOUNT)
+        if path == "/api/v3/openOrders":
+            if not self._binance_signed(parsed.query):
+                return self._send(401, {"code": -1022, "msg": "bad signature"})
+            return self._send(200, [])
+
+        if path.endswith("/summary"):
+            if not self._oanda_authed():
+                return self._send(401, {"errorMessage": "bad token"})
+            return self._send(200, OANDA_SUMMARY)
+        if path.endswith("/pricing"):
+            if not self._oanda_authed():
+                return self._send(401, {"errorMessage": "bad token"})
+            return self._send(200, OANDA_PRICING)
+        if path.endswith("/openTrades"):
+            if not self._oanda_authed():
+                return self._send(401, {"errorMessage": "bad token"})
+            return self._send(200, {"trades": []})
+
+        if path == "/ok":
+            return self._send(200, {"ok": True})
+        if path == "/denied":
+            return self._send(403, {"error": "denied"})
+        if path == "/blocked":
+            return self._send(451, {"error": "region"})
+        if path == "/auth":
+            return self._send(401, {"error": "auth"})
+        if path == "/broken":
+            return self._send(200, {"nothing": "useful"})
+        return self._send(404, {"error": "not found"})
+
+    def do_POST(self):  # noqa: N802 - http.server API
+        parsed = urlparse(self.path)
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            body: Any = json.loads(raw or b"{}")
+        except json.JSONDecodeError:
+            body = {}
+
+        if parsed.path == "/api/v3/order":
+            if not self._binance_signed(parsed.query):
+                return self._send(401, {"code": -1022, "msg": "Signature for this request is not valid."})
+            params = parse_qs(parsed.query)
+            if params.get("type", [""])[0] != "MARKET":
+                return self._send(400, {"code": -1106, "msg": "unsupported order type"})
+            if "quoteOrderQty" not in params:
+                return self._send(400, {"code": -1106, "msg": "quoteOrderQty required"})
+            return self._send(200, ORDER_FILLED)
+
+        if parsed.path.endswith("/orders"):
+            if not self._oanda_authed():
+                return self._send(401, {"errorMessage": "bad token"})
+            order = (body or {}).get("order") or {}
+            if order.get("units") in (None, "0"):
+                return self._send(400, {"errorMessage": "units required"})
+            return self._send(201, OANDA_FILLED)
+
+        return self._send(404, {"error": "not found"})
+
+    def _binance_signed(self, raw_query: str) -> bool:
+        if self.headers.get("X-MBX-APIKEY") != self.expected_key:
+            return False
+        if "&signature=" not in raw_query:
+            return False
+        payload, signature = raw_query.rsplit("&signature=", 1)
+        expected = hmac.new(
+            self.expected_secret.encode(), payload.encode(), hashlib.sha256
+        ).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    def _oanda_authed(self) -> bool:
+        return self.headers.get("Authorization") == f"Bearer {self.expected_token}"
+
+    def _send(self, status: int, payload: Any) -> None:
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
@@ -60,8 +198,11 @@ class _Handler(BaseHTTPRequestHandler):
 
 
 class FakeVenue:
-    def __init__(self) -> None:
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    """Serves both Binance-style and OANDA-style paths on one port."""
+
+    def __init__(self, secret: str = BINANCE_SECRET) -> None:
+        handler = type("BoundHandler", (_Handler,), {"expected_secret": secret})
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     @property

@@ -19,6 +19,20 @@ class Settings(BaseSettings):
     jwt_refresh_days: int = Field(default=30, ge=1)
     cookie_secure: bool = False
     binance_data_url: str = "https://data-api.binance.vision"
+    venue_orders_enabled: bool = False
+    venue_live_enabled: str = ""
+    binance_demo_url: str = "https://testnet.binance.vision"
+    binance_live_url: str = "https://api.binance.com"
+    binance_api_key: str = ""
+    binance_api_secret: str = ""
+    binance_live_api_key: str = ""
+    binance_live_api_secret: str = ""
+    oanda_demo_url: str = "https://api-fxpractice.oanda.com"
+    oanda_live_url: str = "https://api-fxtrade.oanda.com"
+    oanda_account_id: str = ""
+    oanda_api_token: str = ""
+    oanda_live_account_id: str = ""
+    oanda_live_api_token: str = ""
     rate_limit_per_minute: int = Field(default=120, ge=0)
     execution_halted: bool = False
     store_ticks: bool = True
