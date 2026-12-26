@@ -69,7 +69,13 @@ Keep these controls intact when you change anything:
 21. `GET /api/system/live-readiness` is the single place that lists what is missing before a real-money
     order can be placed (account, toggle, goals, caps, TLS, store, kill switch). Keep it honest: it must
     never report ready for a check the execution path would still reject.
-22. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
+22. One venue routes orders today: Deriv. Every other venue in `app/venues.py` is a capability record and
+    must stay that way until it ships with (a) a registry entry, (b) fake-server tests, and (c) the same
+    execution lock, audit row, stake caps and kill switch. Never add a venue path that skips them, and
+    never claim a venue is supported while its `trade_path` still says "not implemented".
+23. Market data from a venue without credentials must stay read-only (`app/binance.py`). No API key may be
+    stored outside `TOKEN_ENCRYPTION_KEY` encryption, even for a read-only call.
+24. Sample size beats cleverness in the quant layer: `horizon_scan` only offers a horizon once the
     stored ticks reach `MIN_SAMPLES`, and `symbol_calibration` shrinks small samples toward the global
     prior (`prior_weight`). Do not remove either guard to make a number look better.
 
@@ -90,6 +96,9 @@ instead of shipping it.
 | `backend/app/retention.py` | `purge_expired` / `retention_counts` for `order_audit` and `tick_samples` |
 | `backend/app/calibration.py` | Per-symbol settled-trade table feeding the Beta prior |
 | `backend/app/live_setup.py` | Live-trading readiness checks behind `/api/system/live-readiness` |
+| `backend/app/venues.py` | Venue registry (Deriv, Binance, Bybit, OANDA, FXCM, IBKR, cTrader, MT5) + egress probe |
+| `backend/app/binance.py` | Read-only Binance public market data |
+| `scripts/check_egress.sh` | Venue reachability check + firewall allowlist |
 | `scripts/backup.sh` | `pg_dump` helper for the Postgres volume (keeps `TOKEN_ENCRYPTION_KEY` warning) |
 | `backend/app/ticks.py` | Tick persistence (`tick_samples`) and coverage reporting |
 | `backend/app/upstream.py` | Circuit breaker for Deriv upstream reads (fail fast with 503 + `Retry-After`) |

@@ -16,6 +16,7 @@ from app.backtest import run_walk_forward
 from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
+from app import binance
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -25,6 +26,7 @@ from app.calibration import (
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.live_setup import build_readiness
+from app.venues import VENUES, cached_probe, probe_all, venue_by_id
 from app.locks import user_execution_lock
 from app.models import (
     AgentRun,
@@ -50,6 +52,8 @@ from app.schemas import (
     BacktestOut,
     BacktestRequest,
     LiveReadinessOut,
+    VenueOut,
+    VenueTickerOut,
     MarketOut,
     Credentials,
     RefreshRequest,
@@ -385,6 +389,57 @@ def quant_calibration(
 @app.post("/api/quant/calibration/backfill")
 def quant_calibration_backfill(user: CurrentUser, db: DbSession) -> dict[str, int]:
     return {"symbols_updated": backfill_from_trades(db)}
+
+
+@app.get("/api/venues", response_model=list[VenueOut])
+async def list_venues(user: CurrentUser, probe: bool = False) -> list[VenueOut]:
+    """Every venue Deriv4 knows about, with credentials, docs and egress status.
+
+    `probe=true` re-tests reachability (cached for five minutes); the default only reports cached results
+    so loading the dashboard never waits on eight TLS handshakes.
+    """
+    if probe:
+        results = await probe_all()
+    else:
+        cached = [await cached_probe(venue.id) for venue in VENUES]
+        results = [result for result in cached if result is not None]
+    probes = {result["venue"]: result for result in results}
+    return [
+        VenueOut(
+            id=venue.id,
+            name=venue.name,
+            asset_classes=list(venue.asset_classes),
+            market_data=venue.market_data,
+            trading=venue.trading,
+            auth=venue.auth,
+            docs=venue.docs,
+            credentials=list(venue.credentials),
+            notes=venue.notes,
+            read_only_ready=venue.read_only_ready,
+            trade_path=venue.trade_path,
+            probe=probes.get(venue.id),
+        )
+        for venue in VENUES
+    ]
+
+
+@app.get("/api/venues/{venue_id}/ticker", response_model=VenueTickerOut)
+async def venue_ticker(venue_id: str, user: CurrentUser, symbol: str) -> VenueTickerOut:
+    """Read-only price check. Only Binance is wired today; Deriv prices come from the agent desk."""
+    venue = venue_by_id(venue_id)
+    if venue is None:
+        raise HTTPException(status_code=404, detail=f"Unknown venue {venue_id}.")
+    if venue_id != "binance":
+        raise HTTPException(
+            status_code=501,
+            detail=f"Read-only market data is not wired for {venue.name} yet; see /api/venues.",
+        )
+    try:
+        return VenueTickerOut(**await binance.ticker_24h(symbol))
+    except binance.SymbolNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except binance.VenueUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.get("/api/system/live-readiness", response_model=LiveReadinessOut)

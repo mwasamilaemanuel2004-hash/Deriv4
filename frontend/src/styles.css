@@ -294,3 +294,28 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
 .readiness-card li.pass .readiness-dot { background: #22c55e; }
 .readiness-card li.warn .readiness-dot { background: #f59e0b; }
 .readiness-card li.block .readiness-dot { background: #ef4444; }
+
+.venue-probe {
+  display: inline-grid;
+  gap: 0.1rem;
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+
+.venue-probe small {
+  opacity: 0.6;
+  text-transform: none;
+}
+
+.venue-probe.reachable { color: #22c55e; }
+.venue-probe.auth_required { color: #38bdf8; }
+.venue-probe.denied { color: #f59e0b; }
+.venue-probe.region_blocked { color: #ef4444; }
+.venue-probe.edge_blocked { color: #f97316; }
+.venue-probe.unreachable { color: #ef4444; }
+
+.venue-footnote {
+  margin: 0.75rem 0 0;
+  font-size: 0.78rem;
+  opacity: 0.7;
+}

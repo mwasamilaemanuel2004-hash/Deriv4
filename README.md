@@ -45,6 +45,7 @@ The database schema is created when the API starts. PostgreSQL data is kept in t
 | `JWT_EXPIRE_MINUTES` / `JWT_REFRESH_DAYS` | Session cookie lifetime (60 min) and refresh cookie lifetime (30 days) |
 | `COOKIE_SECURE` | Set `true` when Deriv4 is served over HTTPS (required for live use) |
 | `WEB_PUBLIC_PORT` | Host port the TLS terminator reaches the web container on (default `12000`) |
+| `BINANCE_DATA_URL` | Public Binance data host used by the read-only adapter (default `https://data-api.binance.vision`) |
 | `TICK_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` / `RETENTION_INTERVAL_HOURS` | Retention for ticks (30 days) and audit rows (365 days), purged every 6 hours; `0` hours disables the job |
 
 The web container exposes port `8080` on the host and proxies API requests internally. For a public deployment, place it behind HTTPS, restrict host access, use unique production secrets, and configure encrypted backups for both the database and `TOKEN_ENCRYPTION_KEY`.
@@ -72,6 +73,43 @@ execution for their account, and every live cycle asks for confirmation. `GET /a
    dumps or the stored Deriv tokens become unreadable. Restore command is printed by the script.
 7. **Kill switch.** Set `EXECUTION_HALT=true` and restart the API to stop every order immediately;
    `/api/system/status` and the readiness checklist both report it.
+
+## Venues and egress
+
+`GET /api/venues` (dashboard panel "Venues and egress") lists every venue Deriv4 knows about, the
+credentials each one needs, and whether this host can reach it. `?probe=true` re-tests reachability
+(cached five minutes); the dashboard calls it from the *Probe egress* button, so loading the page never
+waits on eight TLS handshakes.
+
+| Venue | Market data | Order routing | Credentials | Egress from this deployment |
+| --- | --- | --- | --- | --- |
+| Deriv | WebSocket JSON | **implemented** | `DERIV_APP_ID` + per-account token | edge-blocked (HTTP 530, Cloudflare) |
+| Binance | REST public | read-only adapter (`/api/venues/binance/ticker`) | `BINANCE_API_KEY`, `BINANCE_API_SECRET` (not used yet) | reachable (`data-api.binance.vision`) |
+| Bybit | REST v5 + WS | not implemented | `BYBIT_API_KEY`, `BYBIT_API_SECRET` | denied (HTTP 403) |
+| OANDA | REST v20 | not implemented | `OANDA_ACCOUNT_ID`, `OANDA_API_TOKEN` | reachable (405 needs auth) |
+| FXCM | FIX 4.4 | not implemented | `FXCM_USERNAME`, `FXCM_PASSWORD`, `FXCM_FIX_HOST` | unreachable (REST host retired) |
+| Interactive Brokers | Web API / TWS | not implemented | `IBKR_ACCOUNT_ID`, `IBKR_OAUTH_CREDENTIALS` | reachable (401 needs a session) |
+| cTrader | Open API gRPC | not implemented | `CTRADER_CLIENT_ID`, `CTRADER_CLIENT_SECRET`, `CTRADER_ACCOUNT_ID` | reachable (400 on the gRPC port) |
+| MT5 (Exness and others) | MT5 terminal protocol | not implemented | `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` | host reachable; MT5 has no HTTP API |
+
+Only Deriv routes orders. A row that says "not implemented" is a capability record, not a stub that
+silently drops orders: `/api/venues/{id}/ticker` answers `501` for those venues.
+
+Egress checklist for your own host:
+
+```sh
+./scripts/check_egress.sh    # same probes as the API, plus the firewall allowlist
+```
+
+Allow `ws.derivws.com`, `data-api.binance.vision` and `api.binance.com`, `api.bybit.com`,
+`api-fxpractice.oanda.com` and `api-fxtrade.oanda.com`, `api.ibkr.com`, `live.ctraderapi.com:5035` and
+`demo.ctraderapi.com:5035`, plus your MT5 broker hostnames. A `451` (Binance), `403` (Bybit) or `530`
+(Deriv) means the request reached the venue and your datacentre range was refused: change region or
+route, not firewall rules. MT5 needs a Windows terminal running the `MetaTrader5` package, or a vetted
+broker bridge, next to the API — plain HTTP egress is not enough.
+
+Adding order routing for another venue is a reviewed change: registry entry, fake-server tests, and the
+same execution lock, audit trail, stake caps and kill switch as Deriv. See `AGENTS.md`.
 
 ## Safety and quant tooling
 
@@ -145,6 +183,7 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 - `GET /api/accounts`, `POST /api/accounts/{id}/activate`, `DELETE /api/accounts/{id}`
 - `GET /api/audit/orders?limit=50`, `GET /api/system/status`
 - `GET /api/system/retention`, `POST /api/system/retention/purge`, `GET /api/system/live-readiness`
+- `GET /api/venues?probe=`, `GET /api/venues/{venue_id}/ticker?symbol=` (Binance only today)
 - `POST /api/quant/backtest`, `GET /api/quant/symbols`, `GET /api/quant/calibration`,
   `POST /api/quant/calibration/backfill`
 - `POST /api/trades`, `GET /api/trades?limit=50`

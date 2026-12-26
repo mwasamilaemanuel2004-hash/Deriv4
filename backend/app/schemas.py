@@ -204,6 +204,42 @@ class LiveReadinessOut(BaseModel):
     checks: list[ReadinessCheckOut]
 
 
+class VenueProbeOut(BaseModel):
+    venue: str
+    reachability: Literal[
+        "reachable", "auth_required", "denied", "region_blocked", "edge_blocked", "unreachable"
+    ]
+    http_status: int | None = None
+    latency_ms: int
+    detail: str
+    probe_url: str
+
+
+class VenueOut(BaseModel):
+    id: str
+    name: str
+    asset_classes: list[str]
+    market_data: str
+    trading: str
+    auth: str
+    docs: str
+    credentials: list[str]
+    notes: str
+    read_only_ready: bool
+    trade_path: str
+    probe: VenueProbeOut | None = None
+
+
+class VenueTickerOut(BaseModel):
+    venue: str
+    symbol: str
+    last_price: str
+    price_change_percent: str | None = None
+    high_price: str | None = None
+    low_price: str | None = None
+    quote_volume: str | None = None
+
+
 class BacktestRequest(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
