@@ -17,6 +17,52 @@ DEMO_TOKEN = "demo-token-1234567890"
 LIVE_TOKEN = "live-token-1234567890"
 INVALID_TOKEN = "invalid-token-1234567890"
 
+UNSUPPORTED_COMPANIES = {"cfd"}
+
+LANDING_COMPANY_SYMBOLS: dict[str, list[dict[str, Any]]] = {
+    "iom": [
+        {
+            "symbol": "frxEURUSD",
+            "display_name": "EUR/USD",
+            "market": "forex",
+            "market_display_name": "Forex",
+            "submarket": "major_pairs",
+            "submarket_display_name": "Major Pairs",
+            "exchange_is_open": 1,
+        },
+        {
+            "symbol": "stpRNG",
+            "display_name": "Range Break 100",
+            "market": "synthetic_index",
+            "market_display_name": "Synthetic Indices",
+            "submarket": "range_break",
+            "submarket_display_name": "Range Break Indices",
+            "exchange_is_open": 0,
+        },
+    ],
+    "malta": [
+        {
+            "symbol": "cryETHUSD",
+            "display_name": "ETH/USD",
+            "market": "cryptocurrency",
+            "market_display_name": "Cryptocurrencies",
+            "submarket": "crypto",
+            "submarket_display_name": "Crypto",
+            "exchange_is_open": 1,
+        },
+        # Same symbol as the default catalogue but closed there: the open entry must win.
+        {
+            "symbol": "CLOSEDIDX",
+            "display_name": "Closed Index (Malta)",
+            "market": "indices",
+            "market_display_name": "Stock Indices",
+            "submarket": "americas",
+            "submarket_display_name": "Americas",
+            "exchange_is_open": 1,
+        },
+    ],
+}
+
 SYMBOLS: list[dict[str, Any]] = [
     {
         "symbol": "R_100",
@@ -106,7 +152,15 @@ class FakeDerivServer:
                 return {"authorize": {"loginid": "CR-LIVE", "is_virtual": 0, "currency": "USD"}}
             return {"error": {"code": "InvalidToken", "message": "Invalid token."}}
         if "active_symbols" in request:
-            return {"active_symbols": SYMBOLS}
+            company = str(request.get("landing_company") or "")
+            if company in UNSUPPORTED_COMPANIES:
+                return {
+                    "error": {
+                        "code": "InvalidLandingCompany",
+                        "message": f"Landing company {company} is not available.",
+                    }
+                }
+            return {"active_symbols": SYMBOLS + LANDING_COMPANY_SYMBOLS.get(company, [])}
         if "balance" in request:
             return {"balance": {"balance": 1000, "currency": "USD"}}
         if "ticks_history" in request:

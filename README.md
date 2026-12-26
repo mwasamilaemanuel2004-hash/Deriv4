@@ -35,12 +35,62 @@ The database schema is created when the API starts. PostgreSQL data is kept in t
 | `TOKEN_ENCRYPTION_KEY` | Fernet key used to encrypt Deriv API tokens at rest |
 | `DERIV_APP_ID` | Deriv application ID used for WebSocket connections |
 | `MAX_TRADE_STAKE` | Maximum stake allowed per contract, in the connected account's currency |
+| `RATE_LIMIT_PER_MINUTE` | API requests per minute per user/IP (default 120, `0` disables) |
+| `EXECUTION_HALT` | Operator kill switch; `true` blocks every order with 503 |
+| `STORE_TICKS` | Persist Deriv ticks so they can be replayed by the backtest harness |
+| `DERIV_LANDING_COMPANIES` | Landing companies merged into the market catalogue; none is privileged, so no pair or coin is dropped |
+| `MAX_ORDERS_PER_HOUR` | Hourly order cap per account (default 10) |
+| `MARKETS_CIRCUIT_FAILURES` / `MARKETS_ERROR_CACHE_SECONDS` | Circuit breaker for Deriv market reads: fail fast with 503 + `Retry-After` instead of a 502 storm |
+| `REDIS_URL` | Shared store for rate limits, market cache and breaker state across API workers (unset = in-process) |
+| `JWT_EXPIRE_MINUTES` / `JWT_REFRESH_DAYS` | Session cookie lifetime (60 min) and refresh cookie lifetime (30 days) |
+| `COOKIE_SECURE` | Set `true` when Deriv4 is served over HTTPS |
+| `TICK_RETENTION_DAYS` / `AUDIT_RETENTION_DAYS` / `RETENTION_INTERVAL_HOURS` | Retention for ticks (30 days) and audit rows (365 days), purged every 6 hours; `0` hours disables the job |
 
 The web container exposes port `8080` on the host and proxies API requests internally. For a public deployment, place it behind HTTPS, restrict host access, use unique production secrets, and configure encrypted backups for both the database and `TOKEN_ENCRYPTION_KEY`.
 
+## Safety and quant tooling
+
+- **Per-user execution lock.** Order placement runs inside an asyncio lock plus a Postgres advisory lock,
+  so two concurrent cycles cannot both slip past the exposure and stake caps.
+- **Operator kill switch.** Set `EXECUTION_HALT=true` and restart the API: manual trades and every agent
+  cycle return 503 before Deriv is contacted. `GET /api/system/status` reports the current state.
+- **Order audit trail.** Every attempt lands in `order_audit` with its source (`manual`, `demo-cycle`,
+  `live-cycle`, `demo-auto`) and outcome (`submitted`, `rejected`, `blocked`) plus the reason.
+  `GET /api/audit/orders` returns your own trail, and the dashboard shows the last ten.
+- **Rate limiting.** Sliding window per user (or IP when unauthenticated) with `429` and `Retry-After`;
+  `/api/healthz` stays exempt. The window lives in Redis when `REDIS_URL` is set, so several workers
+  share it.
+- **Cookie sessions with revocation.** The browser gets an httpOnly session cookie, a refresh cookie and
+  a CSRF cookie; JavaScript never holds a bearer token. `POST /api/auth/refresh` rotates both cookies and
+  `POST /api/auth/logout` bumps `users.token_version`, killing every token already issued. Cookie-borne
+  writes must echo `X-CSRF-Token`.
+- **Retention.** A background job purges `tick_samples` after `TICK_RETENTION_DAYS` and `order_audit`
+  after `AUDIT_RETENTION_DAYS`; `GET /api/system/retention` reports row counts and
+  `POST /api/system/retention/purge` runs it on demand.
+- **Calibrated quant.** Probabilities use Beta shrinkage so small samples cannot report certainty, and a
+  volatility-regime gate blocks thin-sample entries during volatile stretches. `symbol_calibration` keeps
+  wins and losses per symbol from settled trades, so each market gets its own prior (shrunk toward the
+  global one) instead of a single house prior; `GET /api/quant/calibration` returns the table.
+- **Multi-horizon selection.** `horizon_scan` scores 1, 3, 5 and 10 tick horizons by expected value per
+  unit stake. Tick the "Pick the best tick horizon" box and the desk executes the best horizon it can
+  back with enough stored ticks, instead of always using the duration you typed.
+- **Walk-forward backtests.** Fetched ticks are stored in `tick_samples`; `POST /api/quant/backtest`
+  picks a threshold in-sample and scores it out-of-sample per fold, returning win rate, ROI per trade and
+  max drawdown. `GET /api/quant/symbols` shows what history is available.
+- **Full catalogue, no pair cap.** The market list is the union of every configured landing company
+  (`DERIV_LANDING_COMPANIES`) plus Deriv's default catalogue, deduplicated by symbol and preferring an
+  open exchange entry. Nothing truncates the list, and tick coverage reporting has no default cap.
+- **Hourly order cap.** `MAX_ORDERS_PER_HOUR` limits orders per account; both manual trades and agent
+  cycles respect it.
+- **Upstream circuit breaker.** When Deriv market reads fail, the API answers 503 with `Retry-After`
+  during the cooldown instead of retrying on every request.
+- **Multiple accounts.** Connect several demo or live accounts and switch the active one; trades, risk
+  caps and agent cycles follow the active account.
+
 ## Included features
 
-- Email/password registration and login with Argon2 password hashing and signed bearer tokens.
+- Email/password registration and login with Argon2 password hashing; sessions use httpOnly cookies
+  with refresh and revocation, and API clients may still use bearer tokens.
 - One connected Deriv account per user; demo/live account mode is checked against Deriv authorization data.
 - Encrypted Deriv token storage, account balance display, Rise/Fall contract submission, and recent contract settlement status.
 - Live Deriv market discovery across Forex, Synthetic Indices, Stock Indices, Commodities, Cryptocurrencies, and other active categories.
@@ -64,11 +114,17 @@ The submitted GitHub links included a `deriv-com/python-deriv-api` repository th
 
 ## API overview
 
-- `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me`
+- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, `POST /api/auth/logout`,
+  `GET /api/auth/me`
 - `POST /api/account`, `GET /api/account`, `DELETE /api/account`
+- `GET /api/accounts`, `POST /api/accounts/{id}/activate`, `DELETE /api/accounts/{id}`
+- `GET /api/audit/orders?limit=50`, `GET /api/system/status`
+- `GET /api/system/retention`, `POST /api/system/retention/purge`
+- `POST /api/quant/backtest`, `GET /api/quant/symbols`, `GET /api/quant/calibration`,
+  `POST /api/quant/calibration/backfill`
 - `POST /api/trades`, `GET /api/trades?limit=50`
 - `GET /api/agents/team`, `GET/PUT /api/agents/settings`, `POST /api/agents/scan`, `POST /api/agents/demo-cycle`, `POST /api/agents/live-cycle`, `GET /api/agents/runs?limit=20`
-- `GET /api/healthz`
+- `GET /api/markets?market=&open_only=`, `GET /api/healthz`
 
 ## Development and tests
 
@@ -81,15 +137,16 @@ python -m venv .venv
 .venv/bin/python -m pytest -q tests
 ```
 
-Frontend checks:
+Frontend checks (vitest + testing-library, then a production build):
 
 ```sh
 cd frontend
 npm ci
+npm test
 npm run build
 ```
 
-`tests/test_agent_team.py` covers the review rules, `tests/test_api.py` covers the HTTP contract end to end, and `tests/test_deriv.py` covers the WebSocket client, including request timeouts.
+`tests/test_agent_team.py` covers the review rules, `tests/test_api.py` covers the HTTP contract end to end, `tests/test_auth.py` covers cookie sessions, CSRF and revocation, and `tests/test_deriv.py` covers the WebSocket client, including request timeouts. `tests/test_store_redis.py` exercises the Redis store against a real server when `TEST_REDIS_URL` is set.
 
 ## Running the LiteLLM proxy for agents
 

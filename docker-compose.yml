@@ -14,6 +14,15 @@ services:
       retries: 10
     restart: unless-stopped
 
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
   api:
     build: ./backend
     environment:
@@ -24,8 +33,24 @@ services:
       MIN_TRADE_STAKE: ${MIN_TRADE_STAKE:-0.35}
       MIN_CRYPTO_TRADE_STAKE: ${MIN_CRYPTO_TRADE_STAKE:-5}
       MAX_TRADE_STAKE: ${MAX_TRADE_STAKE:-100}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-120}
+      EXECUTION_HALT: ${EXECUTION_HALT:-false}
+      STORE_TICKS: ${STORE_TICKS:-true}
+      DERIV_LANDING_COMPANIES: ${DERIV_LANDING_COMPANIES:-svg,iom,malta,maltainvest,vanuatu,labuan,samoa,seychelles,virtual,cfd}
+      MAX_ORDERS_PER_HOUR: ${MAX_ORDERS_PER_HOUR:-10}
+      MARKETS_CIRCUIT_FAILURES: ${MARKETS_CIRCUIT_FAILURES:-3}
+      MARKETS_ERROR_CACHE_SECONDS: ${MARKETS_ERROR_CACHE_SECONDS:-15}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      JWT_EXPIRE_MINUTES: ${JWT_EXPIRE_MINUTES:-60}
+      JWT_REFRESH_DAYS: ${JWT_REFRESH_DAYS:-30}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TICK_RETENTION_DAYS: ${TICK_RETENTION_DAYS:-30}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      RETENTION_INTERVAL_HOURS: ${RETENTION_INTERVAL_HOURS:-6}
     depends_on:
       db:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/healthz')"]

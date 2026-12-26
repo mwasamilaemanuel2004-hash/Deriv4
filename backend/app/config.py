@@ -15,7 +15,20 @@ class Settings(BaseSettings):
     min_trade_stake: Decimal = Decimal("0.35")
     min_crypto_trade_stake: Decimal = Decimal("5")
     max_trade_stake: Decimal = Decimal("100")
-    jwt_expire_minutes: int = 60 * 24
+    jwt_expire_minutes: int = 60
+    jwt_refresh_days: int = Field(default=30, ge=1)
+    cookie_secure: bool = False
+    rate_limit_per_minute: int = Field(default=120, ge=0)
+    execution_halted: bool = False
+    store_ticks: bool = True
+    deriv_landing_companies: str = "svg,iom,malta,maltainvest,vanuatu,labuan,samoa,seychelles,virtual,cfd"
+    markets_error_cache_seconds: float = Field(default=15.0, ge=0)
+    markets_circuit_failures: int = Field(default=3, ge=1)
+    max_orders_per_hour: int = Field(default=10, ge=1)
+    redis_url: str = ""
+    audit_retention_days: int = Field(default=365, ge=1)
+    retention_interval_hours: float = Field(default=6.0, ge=0)
+    tick_retention_days: int = Field(default=30, ge=1)
 
     model_config = SettingsConfigDict(case_sensitive=False)
 

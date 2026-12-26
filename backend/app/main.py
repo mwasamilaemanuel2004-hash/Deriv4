@@ -1,39 +1,67 @@
 import asyncio
-from contextlib import asynccontextmanager
+import logging
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
-from time import monotonic
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
-from sqlalchemy import inspect, select, text
+import jwt
+
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, inspect, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.backtest import run_walk_forward
 from app.config import settings
-from app.agent_team import estimate_win_probability, review_trade
-from app.database import Base, engine, get_db
+from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
+from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
+from app.calibration import (
+    backfill_from_trades,
+    calibration_table,
+    record_outcome,
+    symbol_prior,
+)
+from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
-from app.models import AgentRun, AgentSettings, Trade, TradingAccount, User
+from app.locks import user_execution_lock
+from app.models import AgentRun, AgentSettings, OrderAudit, Trade, TradingAccount, User
+from app.ratelimit import RateLimitMiddleware
 from app.schemas import (
     AccountConnect,
     AccountOut,
+    AccountSummaryOut,
     AgentReport,
     AgentRunOut,
     AgentScanRequest,
     AgentSettingsOut,
     AgentSettingsUpdate,
+    AuditOut,
+    BacktestFoldOut,
+    BacktestOut,
+    BacktestRequest,
     MarketOut,
     Credentials,
+    RefreshRequest,
     TokenOut,
     TradeCreate,
     TradeAnalysisOut,
     TradeAnalysisRequest,
     TradeOut,
+    SystemStatusOut,
     UserOut,
 )
+from app.retention import purge_expired, retention_counts
+from app.ticks import load_ticks, store_ticks, tick_coverage
+from app.store import store
+from app.upstream import markets_breaker
 from app.security import (
+    REFRESH_COOKIE,
+    REFRESH,
     create_access_token,
+    create_refresh_token,
+    decode_token,
+    user_from_token,
     decrypt_token,
     encrypt_token,
     get_current_user,
@@ -57,12 +85,73 @@ def ensure_schema_upgrades() -> None:
                 )
             )
 
+    if "users" in inspector.get_table_names():
+        user_columns = {column["name"] for column in inspector.get_columns("users")}
+        if "token_version" not in user_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+                )
+
+    if "trading_accounts" in inspector.get_table_names():
+        account_columns = {column["name"] for column in inspector.get_columns("trading_accounts")}
+        with engine.begin() as connection:
+            if "is_active" not in account_columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE trading_accounts "
+                        "ADD COLUMN is_active BOOLEAN NOT NULL DEFAULT TRUE"
+                    )
+                )
+            connection.execute(
+                text(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS uq_trading_accounts_user_login "
+                    "ON trading_accounts (user_id, login_id)"
+                )
+            )
+            if engine.dialect.name == "postgresql":
+                legacy = [
+                    constraint["name"]
+                    for constraint in inspector.get_unique_constraints("trading_accounts")
+                    if constraint["name"] == "uq_trading_accounts_user_id"
+                ]
+                for name in legacy:
+                    connection.execute(
+                        text(f'ALTER TABLE trading_accounts DROP CONSTRAINT "{name}"')
+                    )
+
+
+async def retention_loop() -> None:
+    interval = settings.retention_interval_hours * 3600
+    if interval <= 0:
+        return
+    while True:
+        try:
+            await asyncio.sleep(interval)
+            await asyncio.to_thread(run_retention)
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # a purge failure must never take the API down
+            logger.exception("retention purge failed")
+
+
+def run_retention() -> None:
+    with SessionLocal() as db:
+        purge_expired(db)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     ensure_schema_upgrades()
-    yield
+    configure_breakers()
+    retention_task = asyncio.create_task(retention_loop())
+    try:
+        yield
+    finally:
+        retention_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await retention_task
 
 
 app = FastAPI(
@@ -73,6 +162,9 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url="/api/redoc",
 )
+app.add_middleware(CsrfMiddleware)
+app.add_middleware(RateLimitMiddleware)
+logger = logging.getLogger("deriv4.api")
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
@@ -81,11 +173,74 @@ def deriv_http_error(exc: DerivAPIError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc))
 
 
+def configure_breakers() -> None:
+    markets_breaker.cooldown_seconds = settings.markets_error_cache_seconds
+    markets_breaker.failure_threshold = settings.markets_circuit_failures
+
+
+def ensure_execution_allowed() -> None:
+    if settings.execution_halted:
+        raise HTTPException(
+            status_code=503,
+            detail="Trading is halted by the operator. Try again once the halt is lifted.",
+        )
+
+
+def record_order_attempt(
+    db: Session,
+    user: User,
+    account: TradingAccount | None,
+    body: TradeCreate | TradeAnalysisRequest,
+    *,
+    source: str,
+    outcome: str,
+    reason: str | None = None,
+    trade_id: int | None = None,
+) -> None:
+    db.add(
+        OrderAudit(
+            user_id=user.id,
+            trade_id=trade_id,
+            source=source,
+            account_type=account.account_type if account else "none",
+            symbol=body.symbol,
+            contract_type=body.contract_type,
+            stake=body.stake,
+            currency=account.currency if account else "USD",
+            outcome=outcome,
+            reason=(reason or "")[:512] or None,
+        )
+    )
+    db.commit()
+
+
+def user_accounts(db: Session, user: User) -> list[TradingAccount]:
+    return list(
+        db.scalars(
+            select(TradingAccount)
+            .where(TradingAccount.user_id == user.id)
+            .order_by(TradingAccount.created_at.asc())
+        )
+    )
+
+
 def require_account(db: Session, user: User) -> TradingAccount:
-    account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
-    if account is None:
+    accounts = user_accounts(db, user)
+    if not accounts:
         raise HTTPException(status_code=404, detail="Connect a Deriv account first.")
-    return account
+    active = next((account for account in accounts if account.is_active), None)
+    if active is not None:
+        return active
+    # Older rows predate is_active: promote the newest account so the desk keeps working.
+    accounts[-1].is_active = True
+    db.commit()
+    return accounts[-1]
+
+
+def activate_account(db: Session, user: User, account: TradingAccount) -> None:
+    for other in user_accounts(db, user):
+        other.is_active = other.id == account.id
+    db.commit()
 
 
 def account_token(account: TradingAccount) -> str:
@@ -125,24 +280,32 @@ def expire_stale_submissions(db: Session) -> None:
     db.commit()
 
 
-_markets_cache: tuple[float, list[MarketOut]] = (0.0, [])
+MARKETS_CACHE_KEY = "markets:catalogue"
 _markets_lock = asyncio.Lock()
 
 
 async def load_active_markets() -> list[MarketOut]:
-    global _markets_cache
-    expires_at, cached = _markets_cache
-    if cached and monotonic() < expires_at:
-        return cached
+    cached = await store.get(MARKETS_CACHE_KEY)
+    if cached:
+        return [MarketOut(**item) for item in cached]
+    await markets_breaker.check()
     async with _markets_lock:
-        expires_at, cached = _markets_cache
-        if cached and monotonic() < expires_at:
-            return cached
+        cached = await store.get(MARKETS_CACHE_KEY)
+        if cached:
+            return [MarketOut(**item) for item in cached]
+        await markets_breaker.check()
+        companies = tuple(
+            company.strip()
+            for company in settings.deriv_landing_companies.split(",")
+            if company.strip()
+        )
         try:
             async with DerivConnection() as connection:
-                symbols = await connection.active_symbols()
+                symbols = await connection.all_active_symbols(companies)
         except DerivAPIError as exc:
+            await markets_breaker.record_failure()
             raise deriv_http_error(exc) from exc
+        await markets_breaker.record_success()
 
         markets: list[MarketOut] = []
         for item in symbols:
@@ -160,17 +323,150 @@ async def load_active_markets() -> list[MarketOut]:
                 )
             )
         markets.sort(key=lambda market: (market.market_name, market.submarket_name, market.display_name))
-        _markets_cache = (monotonic() + settings.markets_cache_seconds, markets)
+        if settings.markets_cache_seconds > 0:
+            await store.set(
+                MARKETS_CACHE_KEY,
+                [market.model_dump(mode="json") for market in markets],
+                settings.markets_cache_seconds,
+            )
         return markets
 
 
 @app.get("/api/markets", response_model=list[MarketOut])
-async def list_markets() -> list[MarketOut]:
-    return await load_active_markets()
+async def list_markets(
+    market: str | None = Query(default=None, max_length=48),
+    open_only: bool = Query(default=False),
+) -> list[MarketOut]:
+    markets = await load_active_markets()
+    if market:
+        wanted = market.lower()
+        markets = [
+            item
+            for item in markets
+            if wanted in {item.market.lower(), item.market_name.lower(), item.submarket.lower()}
+        ]
+    if open_only:
+        markets = [item for item in markets if item.exchange_is_open]
+    return markets
+
+
+@app.get("/api/system/status", response_model=SystemStatusOut)
+def system_status() -> SystemStatusOut:
+    return SystemStatusOut(
+        execution_halted=settings.execution_halted,
+        rate_limit_per_minute=settings.rate_limit_per_minute,
+        min_trade_stake=settings.min_trade_stake,
+        max_trade_stake=settings.max_trade_stake,
+        min_crypto_trade_stake=settings.min_crypto_trade_stake,
+        max_orders_per_hour=settings.max_orders_per_hour,
+        rate_limit_backend=store.backend,
+    )
+
+
+@app.get("/api/quant/calibration")
+def quant_calibration(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int | None = Query(default=None, ge=1),
+) -> list[dict[str, object]]:
+    return calibration_table(db, limit)
+
+
+@app.post("/api/quant/calibration/backfill")
+def quant_calibration_backfill(user: CurrentUser, db: DbSession) -> dict[str, int]:
+    return {"symbols_updated": backfill_from_trades(db)}
+
+
+@app.get("/api/system/retention")
+def retention_status(user: CurrentUser, db: DbSession) -> dict[str, object]:
+    return {
+        **retention_counts(db),
+        "tick_retention_days": settings.tick_retention_days,
+        "audit_retention_days": settings.audit_retention_days,
+        "interval_hours": settings.retention_interval_hours,
+    }
+
+
+@app.post("/api/system/retention/purge")
+def retention_purge(user: CurrentUser, db: DbSession) -> dict[str, int]:
+    result = purge_expired(db)
+    return {"ticks_deleted": result.ticks_deleted, "audit_deleted": result.audit_deleted}
+
+
+@app.get("/api/audit/orders", response_model=list[AuditOut])
+def list_order_audit(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> list[OrderAudit]:
+    return list(
+        db.scalars(
+            select(OrderAudit)
+            .where(OrderAudit.user_id == user.id)
+            .order_by(OrderAudit.id.desc())
+            .limit(limit)
+        )
+    )
+
+
+@app.get("/api/quant/symbols")
+def quant_symbols(
+    user: CurrentUser,
+    db: DbSession,
+    limit: int | None = Query(default=None, ge=1),
+) -> list[dict[str, object]]:
+    return tick_coverage(db, limit)
+
+
+@app.post("/api/quant/backtest", response_model=BacktestOut)
+def quant_backtest(body: BacktestRequest, user: CurrentUser, db: DbSession) -> BacktestOut:
+    ticks = load_ticks(db, body.symbol)
+    if len(ticks) < 500:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Only {len(ticks)} stored ticks for {body.symbol}. "
+                "Run an analysis or agent scan on that symbol to collect history first."
+            ),
+        )
+    try:
+        result = run_walk_forward(
+            ticks,
+            body.contract_type,
+            body.duration,
+            body.duration_unit,
+            body.folds,
+            body.payout_ratio,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    return BacktestOut(
+        symbol=body.symbol,
+        contract_type=body.contract_type,
+        ticks=len(ticks),
+        folds=[BacktestFoldOut(**fold) for fold in result["fold_reports"]],
+        out_of_sample_trades=result["out_of_sample_trades"],
+        out_of_sample_win_rate=result["out_of_sample_win_rate"],
+        out_of_sample_roi=result["out_of_sample_roi"],
+        max_drawdown=result["max_drawdown"],
+    )
+
+
+def _issue_tokens(response, user: User) -> TokenOut:
+    access = create_access_token(user.id, user.token_version)
+    refresh = create_refresh_token(user.id, user.token_version)
+    issue_session_cookies(response, access, refresh)
+    return TokenOut(
+        access_token=access,
+        refresh_token=refresh,
+        expires_in=settings.jwt_expire_minutes * 60,
+        user=UserOut.model_validate(user),
+    )
 
 
 @app.post("/api/auth/register", response_model=TokenOut, status_code=201)
-def register(body: Credentials, db: DbSession) -> TokenOut:
+def register(body: Credentials, response: Response, db: DbSession) -> TokenOut:
     email = str(body.email).lower()
     if db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
@@ -182,21 +478,84 @@ def register(body: Credentials, db: DbSession) -> TokenOut:
         db.rollback()
         raise HTTPException(status_code=409, detail="An account with this email already exists.") from exc
     db.refresh(user)
-    return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
+    return _issue_tokens(response, user)
 
 
 @app.post("/api/auth/login", response_model=TokenOut)
-def login(body: Credentials, db: DbSession) -> TokenOut:
+def login(body: Credentials, response: Response, db: DbSession) -> TokenOut:
     email = str(body.email).lower()
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Incorrect email or password.")
-    return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
+    return _issue_tokens(response, user)
+
+
+@app.post("/api/auth/refresh", response_model=TokenOut)
+def refresh_session(
+    request: Request,
+    response: Response,
+    db: DbSession,
+    body: RefreshRequest | None = None,
+) -> TokenOut:
+    token = request.cookies.get(REFRESH_COOKIE) or (body.refresh_token if body else None)
+    if not token:
+        raise HTTPException(status_code=401, detail="No refresh token supplied.")
+    user = user_from_token(db, token, REFRESH)
+    return _issue_tokens(response, user)
+
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(request: Request, response: Response, db: DbSession) -> None:
+    """Revoke every token issued for this account, then clear the cookies."""
+    token = request.cookies.get(REFRESH_COOKIE) or request.cookies.get("deriv4_session")
+    if token is None:
+        clear_session_cookies(response)
+        return
+    try:
+        payload = decode_token(token, REFRESH)
+    except jwt.InvalidTokenError:
+        try:
+            payload = decode_token(token, "access")
+        except jwt.InvalidTokenError:
+            clear_session_cookies(response)
+            return
+    user = db.get(User, int(payload["sub"]))
+    if user is not None:
+        user.token_version += 1
+        db.commit()
+    clear_session_cookies(response)
 
 
 @app.get("/api/auth/me", response_model=UserOut)
 def me(user: CurrentUser) -> User:
     return user
+
+
+@app.get("/api/accounts", response_model=list[AccountSummaryOut])
+def list_accounts(user: CurrentUser, db: DbSession) -> list[TradingAccount]:
+    return user_accounts(db, user)
+
+
+@app.post("/api/accounts/{account_id}/activate", response_model=AccountSummaryOut)
+def switch_account(account_id: int, user: CurrentUser, db: DbSession) -> TradingAccount:
+    account = db.get(TradingAccount, account_id)
+    if account is None or account.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    activate_account(db, user, account)
+    db.refresh(account)
+    return account
+
+
+@app.delete("/api/accounts/{account_id}", status_code=204)
+def delete_account(account_id: int, user: CurrentUser, db: DbSession) -> None:
+    account = db.get(TradingAccount, account_id)
+    if account is None or account.user_id != user.id:
+        raise HTTPException(status_code=404, detail="Account not found.")
+    db.delete(account)
+    db.commit()
+    remaining = user_accounts(db, user)
+    if remaining and not any(item.is_active for item in remaining):
+        activate_account(db, user, remaining[-1])
 
 
 @app.post("/api/account", response_model=AccountOut)
@@ -215,15 +574,21 @@ async def connect_account(body: AccountConnect, user: CurrentUser, db: DbSession
         raise deriv_http_error(exc) from exc
 
     balance = balance_response["balance"]
-    existing = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
+    login_id = str(authorize["loginid"])
+    existing = db.scalar(
+        select(TradingAccount).where(
+            TradingAccount.user_id == user.id, TradingAccount.login_id == login_id
+        )
+    )
     if existing is None:
-        existing = TradingAccount(user_id=user.id)
+        existing = TradingAccount(user_id=user.id, login_id=login_id)
         db.add(existing)
     existing.account_type = actual_type
-    existing.login_id = authorize["loginid"]
     existing.currency = balance.get("currency") or authorize.get("currency") or "USD"
     existing.encrypted_token = encrypt_token(body.token)
+    existing.is_active = True
     db.commit()
+    activate_account(db, user, existing)
     return AccountOut(
         account_type=actual_type,
         login_id=existing.login_id,
@@ -251,10 +616,15 @@ async def get_account(user: CurrentUser, db: DbSession) -> AccountOut:
 
 @app.delete("/api/account", status_code=204)
 def disconnect_account(user: CurrentUser, db: DbSession) -> None:
-    account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
-    if account is not None:
-        db.delete(account)
-        db.commit()
+    accounts = user_accounts(db, user)
+    if not accounts:
+        return
+    active = next((account for account in accounts if account.is_active), accounts[-1])
+    db.delete(active)
+    db.commit()
+    remaining = user_accounts(db, user)
+    if remaining and not any(item.is_active for item in remaining):
+        activate_account(db, user, remaining[-1])
 
 
 @app.get("/api/trades", response_model=list[TradeOut])
@@ -264,7 +634,10 @@ async def trade_history(
     limit: int = Query(default=50, ge=1, le=200),
 ) -> list[Trade]:
     expire_stale_submissions(db)
-    account = db.scalar(select(TradingAccount).where(TradingAccount.user_id == user.id))
+    account = db.scalar(
+        select(TradingAccount)
+        .where(TradingAccount.user_id == user.id, TradingAccount.is_active.is_(True))
+    )
     trades = list(
         db.scalars(
             select(Trade)
@@ -292,8 +665,11 @@ async def trade_history(
                     )
                     contract = response["proposal_open_contract"]
                     if contract.get("is_sold"):
+                        previous_status = trade.status
                         trade.status = contract.get("status", "sold")
                         trade.profit = Decimal(str(contract.get("profit", "0")))
+                        if previous_status == "open" and trade.status in ("won", "lost"):
+                            record_outcome(db, trade.symbol, won=trade.profit > 0)
                     else:
                         trade.status = "open"
             db.commit()
@@ -305,6 +681,7 @@ async def trade_history(
 async def build_trade_analysis(
     account: TradingAccount,
     body: TradeAnalysisRequest,
+    db: Session | None = None,
 ) -> TradeAnalysisOut:
     try:
         async with authorized_connection(account_token(account)) as (connection, _):
@@ -336,19 +713,78 @@ async def build_trade_analysis(
     except DerivAPIError as exc:
         raise deriv_http_error(exc) from exc
 
+    if db is not None and settings.store_ticks:
+        store_ticks(db, body.symbol, ticks)
+
+    prior_wins, prior_losses = symbol_prior(db, body.symbol) if db is not None else (0, 0)
     probability, sample_size, _, confidence = estimate_win_probability(
         ticks,
         body.contract_type,
         body.duration,
         body.duration_unit,
+        prior_wins=prior_wins,
+        prior_losses=prior_losses,
     )
+    regime, realized_volatility = volatility_regime(ticks)
 
     proposal = proposal_response["proposal"]
     payout = Decimal(str(proposal.get("payout", "0")))
-    probability_decimal = probability
-    ev = (probability_decimal * payout) - body.stake
+    payout_ratio = (payout / body.stake) if body.stake else Decimal("0")
+
+    scan: list[dict[str, object]] = []
+    selected: dict[str, object] | None = None
+    if body.duration_unit == "t":
+        scan = horizon_scan(
+            ticks,
+            body.contract_type,
+            payout_ratio,
+            prior_wins=prior_wins,
+            prior_losses=prior_losses,
+        )
+        if body.auto_horizon and scan:
+            best = scan[0]
+            if best["duration"] != body.duration:
+                # Re-price the chosen horizon: payout per tick changes with duration.
+                async with authorized_connection(account_token(account)) as (connection, _):
+                    repriced = await connection.call(
+                        {
+                            "proposal": 1,
+                            "amount": float(body.stake),
+                            "basis": "stake",
+                            "contract_type": body.contract_type,
+                            "currency": account.currency,
+                            "duration": int(best["duration"]),
+                            "duration_unit": best["duration_unit"],
+                            "symbol": body.symbol,
+                        }
+                    )
+                repriced_payout = Decimal(str(repriced["proposal"].get("payout", "0")))
+                body = body.model_copy(update={"duration": int(best["duration"])})
+                payout = repriced_payout
+                payout_ratio = (payout / body.stake) if body.stake else Decimal("0")
+                scan = horizon_scan(
+                    ticks,
+                    body.contract_type,
+                    payout_ratio,
+                    prior_wins=prior_wins,
+                    prior_losses=prior_losses,
+                )
+            selected = next(
+                (option for option in scan if option["duration"] == body.duration), scan[0]
+            )
+            probability = selected["probability"]
+            sample_size = int(selected["sample_size"])
+            confidence = int(selected["confidence"])
+            ev = (probability * payout) - body.stake
+        else:
+            ev = (probability * payout) - body.stake
+    else:
+        ev = (probability * payout) - body.stake
+
     recommendation: Literal["enter", "wait"]
-    recommendation = "enter" if probability >= Decimal("0.58") and ev > 0 and confidence >= 55 else "wait"
+    recommendation = (
+        "enter" if probability >= Decimal("0.58") and ev > 0 and confidence >= 55 else "wait"
+    )
 
     return TradeAnalysisOut(
         symbol=body.symbol,
@@ -364,9 +800,32 @@ async def build_trade_analysis(
         ev=ev,
         confidence=confidence,
         sample_size=sample_size,
+        volatility_regime=regime,
+        realized_volatility=realized_volatility,
         last_tick=Decimal(str(ticks[-1][1])) if ticks else None,
         payout=payout,
         recommendation=recommendation,
+        duration=body.duration,
+        duration_unit=body.duration_unit,
+        horizon_scan=scan,
+        selected_horizon=selected,
+        auto_horizon=body.auto_horizon,
+        prior_wins=prior_wins,
+        prior_losses=prior_losses,
+    )
+
+
+def orders_last_hour(db: Session, user_id: int, account_id: int) -> int:
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
+    return int(
+        db.scalar(
+            select(func.count(Trade.id)).where(
+                Trade.user_id == user_id,
+                Trade.account_id == account_id,
+                Trade.created_at >= cutoff,
+            )
+        )
+        or 0
     )
 
 
@@ -388,9 +847,12 @@ async def evaluate_agent_team(
     user: User,
     account: TradingAccount,
     body: AgentScanRequest,
+    *,
+    reconcile: bool = True,
 ) -> tuple[TradeAnalysisOut, Literal["enter", "signal", "wait"], list[AgentReport]]:
-    await trade_history(user, db, 200)
-    analysis = await build_trade_analysis(account, body)
+    if reconcile:
+        await trade_history(user, db, 200)
+    analysis = await build_trade_analysis(account, body, db)
     agent_settings = db.scalar(select(AgentSettings).where(AgentSettings.user_id == user.id))
     today_profit = current_day_profit(db, user.id, account.id)
     open_trades = list(
@@ -420,6 +882,8 @@ async def evaluate_agent_team(
         daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
         demo_automation_enabled=agent_settings.demo_automation_enabled if agent_settings else False,
         live_execution_enabled=agent_settings.live_execution_enabled if agent_settings else False,
+        orders_last_hour=orders_last_hour(db, user.id, account.id),
+        max_orders_per_hour=settings.max_orders_per_hour,
     )
     return analysis, decision, reports
 
@@ -524,6 +988,7 @@ async def run_agent_cycle(
     db: Session,
     *,
     live: bool,
+    source: str | None = None,
 ) -> AgentRun:
     account = require_account(db, user)
     if live and account.account_type != "live":
@@ -533,37 +998,58 @@ async def run_agent_cycle(
             status_code=400,
             detail="Use /api/agents/live-cycle with live execution enabled for a live account.",
         )
-    analysis, decision, reports = await evaluate_agent_team(db, user, account, body)
-    run = persist_agent_run(db, user, account, analysis, decision, reports)
-    if decision != "enter":
-        return run
+    ensure_execution_allowed()
+    source = source or ("live-cycle" if live else "demo-cycle")
 
-    trade_body = TradeCreate(
-        symbol=body.symbol,
-        contract_type=body.contract_type,
-        stake=body.stake,
-        duration=body.duration,
-        duration_unit=body.duration_unit,
-        acknowledge_live_risk=live,
-    )
-    try:
-        trade = await create_trade(trade_body, user, db)
-    except HTTPException as exc:
-        run.agents = [
-            *run.agents[:-1],
-            {
-                **run.agents[-1],
-                "status": "block",
-                "summary": f"Agent order was rejected: {exc.detail}",
-            },
-        ]
+    # Reconcile before taking the lock: reconciliation commits, which would release it.
+    await trade_history(user, db, 200)
+    async with user_execution_lock(user.id):
+        analysis, decision, reports = await evaluate_agent_team(
+            db, user, account, body, reconcile=False
+        )
+        run = persist_agent_run(db, user, account, analysis, decision, reports)
+        if decision != "enter":
+            record_order_attempt(
+                db,
+                user,
+                account,
+                body,
+                source=source,
+                outcome="blocked",
+                reason=reports[-1].summary,
+            )
+            return run
+
+        duration, duration_unit = body.duration, body.duration_unit
+        if body.auto_horizon and analysis.selected_horizon is not None:
+            duration = analysis.selected_horizon.duration
+            duration_unit = analysis.selected_horizon.duration_unit
+        trade_body = TradeCreate(
+            symbol=body.symbol,
+            contract_type=body.contract_type,
+            stake=body.stake,
+            duration=duration,
+            duration_unit=duration_unit,
+            acknowledge_live_risk=live,
+        )
+        try:
+            trade = await create_trade(trade_body, user, db, source=source)
+        except HTTPException as exc:
+            run.agents = [
+                *run.agents[:-1],
+                {
+                    **run.agents[-1],
+                    "status": "block",
+                    "summary": f"Agent order was rejected: {exc.detail}",
+                },
+            ]
+            db.commit()
+            raise
+        run.executed = True
+        run.trade_id = trade.id
         db.commit()
-        raise
-    run.executed = True
-    run.trade_id = trade.id
-    db.commit()
-    db.refresh(run)
-    return run
+        db.refresh(run)
+        return run
 
 
 @app.post("/api/agents/demo-cycle", response_model=AgentRunOut, status_code=201)
@@ -591,7 +1077,7 @@ async def analyze_trade(
     db: DbSession,
 ) -> TradeAnalysisOut:
     account = require_account(db, user)
-    return await build_trade_analysis(account, body)
+    return await build_trade_analysis(account, body, db)
 
 
 @app.post("/api/trades/demo-auto", response_model=TradeOut, status_code=201)
@@ -611,6 +1097,7 @@ async def demo_auto_trade(
         user,
         db,
         live=False,
+        source="demo-auto",
     )
     if not run.executed or run.trade_id is None:
         raise HTTPException(
@@ -623,9 +1110,48 @@ async def demo_auto_trade(
     return trade
 
 
-@app.post("/api/trades", response_model=TradeOut, status_code=201)
-async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> Trade:
+async def create_trade(
+    body: TradeCreate,
+    user: User,
+    db: Session,
+    *,
+    source: str = "manual",
+) -> Trade:
     account = require_account(db, user)
+    ensure_execution_allowed()
+    if orders_last_hour(db, user.id, account.id) >= settings.max_orders_per_hour:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Hourly order cap reached ({settings.max_orders_per_hour} per hour). "
+                "Wait for older orders to age out or raise MAX_ORDERS_PER_HOUR."
+            ),
+        )
+    try:
+        trade = await place_trade(body, user, db, account)
+    except HTTPException as exc:
+        record_order_attempt(
+            db,
+            user,
+            account,
+            body,
+            source=source,
+            outcome="rejected",
+            reason=str(exc.detail),
+        )
+        raise
+    record_order_attempt(
+        db, user, account, body, source=source, outcome="submitted", trade_id=trade.id
+    )
+    return trade
+
+
+async def place_trade(
+    body: TradeCreate,
+    user: User,
+    db: Session,
+    account: TradingAccount,
+) -> Trade:
     if body.stake < settings.min_trade_stake:
         raise HTTPException(
             status_code=422,
@@ -709,3 +1235,13 @@ async def create_trade(body: TradeCreate, user: CurrentUser, db: DbSession) -> T
     db.commit()
     db.refresh(trade)
     return trade
+
+
+@app.post("/api/trades", response_model=TradeOut, status_code=201)
+async def submit_trade(
+    body: TradeCreate,
+    user: CurrentUser,
+    db: DbSession,
+) -> Trade:
+    async with user_execution_lock(user.id):
+        return await create_trade(body, user, db, source="manual")

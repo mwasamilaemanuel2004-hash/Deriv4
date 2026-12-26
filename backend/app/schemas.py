@@ -24,7 +24,13 @@ class UserOut(BaseModel):
 class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    refresh_token: str | None = None
+    expires_in: int = 0
     user: UserOut
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str | None = None
 
 
 class AccountConnect(BaseModel):
@@ -52,7 +58,7 @@ class MarketOut(BaseModel):
 class TradeCreate(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
-    stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
+    stake: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     duration: int = Field(ge=1, le=365)
     duration_unit: Literal["t", "s", "m", "h", "d"] = "t"
     acknowledge_live_risk: bool = False
@@ -79,9 +85,20 @@ class TradeOut(BaseModel):
 class TradeAnalysisRequest(BaseModel):
     symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
     contract_type: Literal["CALL", "PUT"]
-    stake: Decimal = Field(ge=Decimal("0.35"), max_digits=12, decimal_places=2)
+    stake: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
     duration: int = Field(ge=1, le=365)
     duration_unit: Literal["t", "s", "m", "h", "d"] = "t"
+    auto_horizon: bool = False
+
+
+class HorizonOption(BaseModel):
+    duration: int
+    duration_unit: str
+    probability: Decimal
+    ev: Decimal
+    sample_size: int
+    wins: int
+    confidence: int
 
 
 class TradeAnalysisOut(BaseModel):
@@ -94,9 +111,18 @@ class TradeAnalysisOut(BaseModel):
     ev: Decimal
     confidence: int
     sample_size: int
+    volatility_regime: Literal["calm", "normal", "volatile"] = "normal"
+    realized_volatility: Decimal = Decimal("0")
     last_tick: Decimal | None
     payout: Decimal
     recommendation: Literal["enter", "wait"]
+    duration: int = 1
+    duration_unit: str = "t"
+    horizon_scan: list[HorizonOption] = []
+    selected_horizon: HorizonOption | None = None
+    auto_horizon: bool = False
+    prior_wins: int = 0
+    prior_losses: int = 0
 
 
 class AgentReport(BaseModel):
@@ -136,5 +162,70 @@ class AgentRunOut(BaseModel):
     agents: list[AgentReport]
     analysis: TradeAnalysisOut
     created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class AuditOut(BaseModel):
+    id: int
+    trade_id: int | None
+    source: str
+    account_type: str
+    symbol: str
+    contract_type: str
+    stake: Decimal
+    currency: str
+    outcome: str
+    reason: str | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SystemStatusOut(BaseModel):
+    execution_halted: bool
+    rate_limit_per_minute: int
+    min_trade_stake: Decimal
+    max_trade_stake: Decimal
+    min_crypto_trade_stake: Decimal
+    max_orders_per_hour: int
+    rate_limit_backend: str
+
+
+class BacktestRequest(BaseModel):
+    symbol: str = Field(pattern=r"^[A-Za-z0-9_]{2,32}$")
+    contract_type: Literal["CALL", "PUT"]
+    duration: int = Field(ge=1, le=365)
+    duration_unit: Literal["t", "s", "m", "h", "d"] = "t"
+    folds: int = Field(default=4, ge=2, le=10)
+    payout_ratio: Decimal = Field(default=Decimal("1.25"), gt=0, le=10)
+
+
+class BacktestFoldOut(BaseModel):
+    fold: int
+    threshold: Decimal
+    in_sample_win_rate: Decimal
+    out_of_sample_trades: int
+    out_of_sample_win_rate: Decimal
+    out_of_sample_roi: Decimal
+
+
+class BacktestOut(BaseModel):
+    symbol: str
+    contract_type: Literal["CALL", "PUT"]
+    ticks: int
+    folds: list[BacktestFoldOut]
+    out_of_sample_trades: int
+    out_of_sample_win_rate: Decimal
+    out_of_sample_roi: Decimal
+    max_drawdown: Decimal
+
+
+class AccountSummaryOut(BaseModel):
+    id: int
+    account_type: Literal["demo", "live"]
+    login_id: str
+    currency: str
+    is_active: bool
 
     model_config = ConfigDict(from_attributes=True)

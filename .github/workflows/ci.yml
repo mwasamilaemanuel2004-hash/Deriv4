@@ -14,6 +14,18 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      # The suite runs on the in-process store; this enables the live-Redis test.
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@v4
 
@@ -41,10 +53,11 @@ jobs:
           python -m compileall -q app
           python -m pytest -q tests
 
-      - name: Build frontend
+      - name: Test and build frontend
         working-directory: frontend
         run: |
           npm ci
+          npm test
           npm run build
 
       - name: Generate local secrets
@@ -59,6 +72,7 @@ jobs:
           print("TOKEN_ENCRYPTION_KEY=" + base64.urlsafe_b64encode(os.urandom(32)).decode())
           print("DERIV_APP_ID=1089")
           print("MAX_TRADE_STAKE=100")
+          print("REDIS_URL=redis://redis:6379/0")
           PY
           cp /tmp/deriv4.env .env
 
@@ -78,8 +92,16 @@ jobs:
           import urllib.request
           with urllib.request.urlopen("http://127.0.0.1:8080/api/openapi.json", timeout=10) as response:
               schema = response.read().decode()
-          if '"/api/markets"' not in schema or '"/api/agents/demo-cycle"' not in schema:
-              raise SystemExit("Market or agent API route is missing from the OpenAPI schema")
+          required = (
+              '"/api/markets"',
+              '"/api/agents/demo-cycle"',
+              '"/api/auth/refresh"',
+              '"/api/quant/calibration"',
+              '"/api/system/retention"',
+          )
+          missing = [route for route in required if route not in schema]
+          if missing:
+              raise SystemExit(f"Routes missing from the OpenAPI schema: {missing}")
           print("API health and market/agent routes are available.")
           PY
 

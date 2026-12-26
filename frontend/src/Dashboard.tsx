@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   Activity, ArrowDownToLine, ArrowUpRight, CircleHelp, LogOut, RefreshCw, Shield,
-  ShieldAlert, Trash2, TrendingUp, Wallet,
+  ShieldAlert, Target, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
-  api, ApiError, type Account, type AgentRun, type AgentSettings, type Market, type Trade, type TradeAnalysis,
-  type User,
+  api, ApiError, type Account, type AccountSummary, type AgentRun, type AgentSettings,
+  type BacktestResult, type CalibrationRow, type Market, type OrderAuditEntry, type Trade,
+  type TradeAnalysis, type User,
 } from "./api";
+import { groupMarkets } from "./markets";
 
 function formatMoney(value: string | number | null, currency: string) {
   if (value === null) return "—";
@@ -20,6 +22,12 @@ function durationLabel(value: number, unit: string) {
 
 export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [account, setAccount] = useState<Account | null>(null);
+  const [accounts, setAccounts] = useState<AccountSummary[]>([]);
+  const [audit, setAudit] = useState<OrderAuditEntry[]>([]);
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [switching, setSwitching] = useState(false);
+  const [autoHorizon, setAutoHorizon] = useState(false);
+  const [calibration, setCalibration] = useState<CalibrationRow[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [markets, setMarkets] = useState<Market[]>([]);
   const [marketsLoading, setMarketsLoading] = useState(true);
@@ -44,15 +52,19 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
     try {
-      const [nextAccount, nextTrades] = await Promise.all([
+      const [nextAccount, nextTrades, nextAccounts, nextAudit] = await Promise.all([
         api<Account>("/account").catch((reason: unknown) => {
           if (reason instanceof ApiError && reason.status === 404) return null;
           throw reason;
         }),
         api<Trade[]>("/trades"),
+        api<AccountSummary[]>("/accounts").catch(() => []),
+        api<OrderAuditEntry[]>("/audit/orders?limit=10").catch(() => []),
       ]);
       setAccount(nextAccount);
       setTrades(nextTrades);
+      setAccounts(nextAccounts);
+      setAudit(nextAudit);
       setError("");
     } catch (reason) {
       if (!quiet) setError(reason instanceof Error ? reason.message : "Could not refresh data.");
@@ -98,13 +110,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
       });
   }, []);
 
-  const marketGroups = markets.reduce<Map<string, Map<string, Market[]>>>((groups, market) => {
-    if (!groups.has(market.market_name)) groups.set(market.market_name, new Map());
-    const submarkets = groups.get(market.market_name)!;
-    if (!submarkets.has(market.submarket_name)) submarkets.set(market.submarket_name, []);
-    submarkets.get(market.submarket_name)!.push(market);
-    return groups;
-  }, new Map());
+  const marketGroups = groupMarkets(markets);
 
   async function connectAccount(event: React.FormEvent) {
     event.preventDefault();
@@ -123,6 +129,55 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
       setError(reason instanceof Error ? reason.message : "Could not connect account.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function switchAccount(accountId: number) {
+    setSwitching(true);
+    setError("");
+    try {
+      await api<AccountSummary>(`/accounts/${accountId}/activate`, { method: "POST" });
+      setAnalysis(null);
+      setBacktest(null);
+      await refresh(true);
+      setNotice("Active account switched.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not switch account.");
+    } finally {
+      setSwitching(false);
+    }
+  }
+
+  async function runBacktest() {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<BacktestResult>("/quant/backtest", {
+        method: "POST",
+        body: JSON.stringify({
+          symbol,
+          contract_type: contractType,
+          duration: Number(duration),
+          duration_unit: durationUnit,
+          folds: 4,
+        }),
+      });
+      setBacktest(result);
+      setNotice(`Backtest scored ${result.out_of_sample_trades} out-of-sample trades on stored ticks.`);
+    } catch (reason) {
+      setBacktest(null);
+      setError(reason instanceof Error ? reason.message : "Backtest failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function loadCalibration() {
+    setError("");
+    try {
+      setCalibration(await api<CalibrationRow[]>("/quant/calibration?limit=25"));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not load the calibration table.");
     }
   }
 
@@ -152,6 +207,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           stake: Number(stake),
           duration: Number(duration),
           duration_unit: durationUnit,
+          auto_horizon: autoHorizon,
         }),
       });
       setAgentRun(nextRun);
@@ -188,6 +244,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           stake,
           duration: Number(duration),
           duration_unit: durationUnit,
+          auto_horizon: autoHorizon,
           acknowledge_live_risk: false,
         }),
       });
@@ -224,6 +281,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           stake,
           duration: Number(duration),
           duration_unit: durationUnit,
+          auto_horizon: autoHorizon,
         }),
       });
       setAgentRun(nextRun);
@@ -321,7 +379,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
       <main className="main-content" id="overview">
         <header className="topbar">
           <div><div className="eyebrow">TRADING WORKSPACE</div><h1>Overview</h1></div>
-          <div className="topbar-actions"><span className={`connection-pill ${account ? "connected" : ""}`}><span className="status-dot" />{account ? `${account.account_type.toUpperCase()} · ${account.login_id}` : "No account connected"}</span><button className="icon-button refresh-btn" title="Refresh" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "spin" : ""} /></button></div>
+          <div className="topbar-actions">{accounts.length > 1 && <select className="account-switcher" value={account?.login_id ?? ""} disabled={switching} onChange={(e) => { const target = accounts.find((item) => item.login_id === e.target.value); if (target) void switchAccount(target.id); }}>{accounts.map((item) => <option key={item.id} value={item.login_id}>{`${item.account_type.toUpperCase()} · ${item.login_id}`}</option>)}</select>}<span className={`connection-pill ${account ? "connected" : ""}`}><span className="status-dot" />{account ? `${account.account_type.toUpperCase()} · ${account.login_id}` : "No account connected"}</span><button className="icon-button refresh-btn" title="Refresh" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "spin" : ""} /></button></div>
         </header>
 
         {error && <div className="notice error"><ShieldAlert size={18} />{error}<button className="notice-close" onClick={() => setError("")}>×</button></div>}
@@ -393,7 +451,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           </section>
           <section className="panel trade-panel">
             <div className="panel-heading"><div><div className="eyebrow">NEW CONTRACT</div><h2>Place a trade</h2><p>Choose the contract settings and review them before submitting.</p></div><button className="button subtle small" onClick={() => void disconnectAccount()}><Trash2 size={15} /> Disconnect</button></div>
-            {account.account_type === "live" && <div className="live-banner"><ShieldAlert size={17} /><span><strong>Live account.</strong> Trades use real funds and can lose the full stake. The agent team cannot submit live orders.</span></div>}
+            {account.account_type === "live" && <div className="live-banner"><ShieldAlert size={17} /><span><strong>Live account.</strong> Trades use real funds and can lose the full stake. The agent team only trades live when you enable live execution on the agent desk.</span></div>}
             {analysis && (
               <div className={`analysis-card ${analysis.recommendation}`}>
                 <div><span>PROBABILITY</span><strong>{(Number(analysis.probability) * 100).toFixed(1)}%</strong></div>
@@ -401,6 +459,46 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
                 <div><span>CONFIDENCE</span><strong>{analysis.confidence}%</strong></div>
                 <div><span>PAYOUT</span><strong>{formatMoney(analysis.payout, account.currency)}</strong></div>
                 <div><span>SAMPLE</span><strong>{analysis.sample_size} ticks</strong></div>
+                <div><span>REGIME</span><strong>{analysis.volatility_regime}</strong></div>
+                <div>
+                  <span>HORIZON</span>
+                  <strong>
+                    {analysis.duration} {analysis.duration_unit}
+                    {analysis.selected_horizon ? " (auto)" : ""}
+                  </strong>
+                </div>
+                <div>
+                  <span>SYMBOL PRIOR</span>
+                  <strong>{analysis.prior_wins}W / {analysis.prior_losses}L</strong>
+                </div>
+              </div>
+            )}
+            {analysis && analysis.horizon_scan.length > 0 && (
+              <div className="horizon-scan">
+                <span>EXPECTED VALUE PER TICK HORIZON</span>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Horizon</th>
+                      <th>Probability</th>
+                      <th>EV / stake</th>
+                      <th>Sample</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {analysis.horizon_scan.map((option) => (
+                      <tr
+                        key={option.duration}
+                        className={option.duration === analysis.duration ? "selected" : undefined}
+                      >
+                        <td>{option.duration} ticks</td>
+                        <td>{(Number(option.probability) * 100).toFixed(1)}%</td>
+                        <td>{Number(option.ev).toFixed(4)}</td>
+                        <td>{option.sample_size}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
             <form className="trade-form" onSubmit={placeTrade}>
@@ -414,30 +512,93 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
                 >
                   {marketsLoading && <option value="">Loading live markets...</option>}
                   {!marketsLoading && markets.length === 0 && <option value="">No markets available</option>}
-                  {!marketsLoading && Array.from(marketGroups.entries()).map(([marketName, submarkets]) =>
-                    <optgroup key={marketName} label={marketName}>
-                      {Array.from(submarkets.entries()).map(([submarketName, items]) =>
-                        items.map((market) =>
+                  {!marketsLoading && marketGroups.map((group) => (
+                    <optgroup key={group.name} label={group.name}>
+                      {group.submarkets.flatMap((submarket) =>
+                        submarket.markets.map((market) => (
                           <option key={market.symbol} value={market.symbol}>
-                            {submarketName === marketName ? market.display_name : `${submarketName} · ${market.display_name}`}
+                            {submarket.name === group.name
+                              ? market.display_name
+                              : `${submarket.name} · ${market.display_name}`}
                             {market.exchange_is_open ? "" : " — Closed"}
                           </option>
-                        )
+                        )),
                       )}
                     </optgroup>
-                  )}
+                  ))}
                 </select>
               </label>
               <label>Contract<select value={contractType} onChange={(e) => setContractType(e.target.value as "CALL" | "PUT")}><option value="CALL">Rise (CALL)</option><option value="PUT">Fall (PUT)</option></select></label>
               <label>Stake ({account.currency})<input type="number" min={minimumStake} step="0.01" value={stake} onChange={(e) => setStake(e.target.value)} required /></label>
               <label>Duration<input type="number" min="1" max="365" value={duration} onChange={(e) => setDuration(e.target.value)} required /></label>
+              <label className="auto-horizon">
+                <span>Horizon</span>
+                <span className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={autoHorizon && durationUnit === "t"}
+                    disabled={durationUnit !== "t"}
+                    onChange={(e) => setAutoHorizon(e.target.checked)}
+                  />
+                  Pick the best tick horizon
+                </span>
+              </label>
               <label>Unit<select value={durationUnit} onChange={(e) => setDurationUnit(e.target.value)}><option value="t">Ticks</option><option value="s">Seconds</option><option value="m">Minutes</option><option value="h">Hours</option><option value="d">Days</option></select></label>
               <button className="button primary trade-submit" disabled={busy}>{busy ? "Submitting..." : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} /></button>
             </form>
             <div className="inline-help"><Shield size={15} /> Maximum stake is enforced by the server in the account currency.</div>
+            <div className="quant-tools">
+              <button className="button subtle small" disabled={busy} onClick={() => void runBacktest()}>
+                <Activity size={15} /> Walk-forward backtest
+              </button>
+              <button className="button subtle small" disabled={busy} onClick={() => void loadCalibration()}>
+                <Target size={15} /> Symbol calibration
+              </button>
+              {calibration.length > 0 && (
+                <div className="backtest-card calibration">
+                  <span>CALIBRATION · {calibration.length} symbols with settled trades</span>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Symbol</th>
+                        <th>W / L</th>
+                        <th>Prior mean</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {calibration.map((row) => (
+                        <tr key={row.symbol}>
+                          <td>{row.symbol}</td>
+                          <td>{row.wins} / {row.losses}</td>
+                          <td>{(row.mean * 100).toFixed(1)}%</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {backtest && (
+                <div className="backtest-card">
+                  <span>OUT-OF-SAMPLE · {backtest.ticks} stored ticks</span>
+                  <strong>{(Number(backtest.out_of_sample_win_rate) * 100).toFixed(1)}% win rate</strong>
+                  <small>
+                    {backtest.out_of_sample_trades} trades · ROI/trade {backtest.out_of_sample_roi} · max drawdown {backtest.max_drawdown}
+                  </small>
+                </div>
+              )}
+            </div>
           </section>
           </>
         )}
+
+        <section className="panel audit-panel" id="audit">
+          <div className="panel-heading"><div><div className="eyebrow">SAFETY</div><h2>Order audit trail</h2><p>Every attempt is recorded, including the ones the gates refused.</p></div><span className="history-count">{audit.length}</span></div>
+          {audit.length === 0 ? <div className="empty-state"><div className="empty-icon"><Shield size={20} /></div><strong>No attempts yet</strong><span>Order attempts, rejections and blocked cycles appear here.</span></div> : (
+            <div className="table-wrap"><table><thead><tr><th>Time</th><th>Source</th><th>Market</th><th>Stake</th><th>Outcome</th><th>Reason</th></tr></thead><tbody>
+              {audit.map((entry) => <tr key={entry.id}><td>{new Date(entry.created_at).toLocaleTimeString()}</td><td>{entry.source}</td><td><strong>{entry.symbol}</strong><small>{entry.account_type}</small></td><td>{formatMoney(entry.stake, entry.currency)}</td><td><span className={`trade-status ${entry.outcome}`}>{entry.outcome}</span></td><td>{entry.reason ?? "—"}</td></tr>)}
+            </tbody></table></div>
+          )}
+        </section>
 
         <section className="panel history-panel" id="history">
           <div className="panel-heading history-heading"><div><div className="eyebrow">ACTIVITY</div><h2>Recent contracts</h2></div><span className="history-count">{trades.length} / 50</span></div>

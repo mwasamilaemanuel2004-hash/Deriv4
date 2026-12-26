@@ -53,9 +53,22 @@ class AgentTeamTests(unittest.TestCase):
             ticks, "PUT", 2, "t"
         )
 
-        self.assertEqual(call_probability, Decimal("1"))
-        self.assertEqual(put_probability, Decimal("0"))
+        # 150 winning observations shrink towards 0.5 with a Beta(10, 10) prior: 160/170.
+        self.assertEqual(call_probability.quantize(Decimal("0.0001")), Decimal("0.9412"))
+        self.assertEqual(put_probability.quantize(Decimal("0.0001")), Decimal("0.0588"))
         self.assertEqual(call_samples, put_samples)
+
+    def test_probability_is_calibrated_for_small_samples(self) -> None:
+        empty_probability, samples, _, _ = estimate_win_probability([], "CALL", 1, "t")
+        self.assertEqual(empty_probability, Decimal("0.5"))
+        self.assertEqual(samples, 0)
+
+        few = [(index, float(index)) for index in range(5)]
+        small_probability, small_samples, _, _ = estimate_win_probability(few, "CALL", 1, "t")
+        self.assertEqual(small_samples, 4)
+        # Four wins in a row must not report certainty.
+        self.assertLess(small_probability, Decimal("0.75"))
+        self.assertGreater(small_probability, Decimal("0.5"))
 
     def test_time_duration_uses_timestamp_horizon(self) -> None:
         ticks = [(index, float(index)) for index in range(601)]
@@ -64,7 +77,8 @@ class AgentTeamTests(unittest.TestCase):
             ticks, "CALL", 60, "s"
         )
 
-        self.assertEqual(probability, Decimal("1"))
+        # 10 wins in 10 observations shrink to 20/30 with the Beta(10, 10) prior.
+        self.assertEqual(probability.quantize(Decimal("0.0001")), Decimal("0.6667"))
         self.assertEqual(sample_size, 10)
 
     def test_demo_cycle_can_enter_only_when_every_gate_passes(self) -> None:

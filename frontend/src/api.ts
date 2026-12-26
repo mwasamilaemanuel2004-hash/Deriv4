@@ -7,13 +7,56 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set("Content-Type", "application/json");
-  const token = localStorage.getItem("deriv4_token");
-  if (token) headers.set("Authorization", `Bearer ${token}`);
+// The session lives in httpOnly cookies, so this client never sees the access token. State-changing
+// calls echo the CSRF cookie in a header, and a 401 triggers one refresh attempt before giving up.
+const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-  const response = await fetch(`/api${path}`, { ...init, headers });
+function csrfToken(): string | null {
+  const match = document.cookie.match(/(?:^|; )deriv4_csrf=([^;]*)/);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+let refreshing: Promise<boolean> | null = null;
+
+async function refreshSession(): Promise<boolean> {
+  refreshing ??= (async () => {
+    const csrf = csrfToken();
+    const response = await fetch("/api/auth/refresh", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: csrf ? { "X-CSRF-Token": csrf } : {},
+    }).catch(() => null);
+    return Boolean(response?.ok);
+  })().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
+export async function logout(): Promise<void> {
+  const csrf = csrfToken();
+  await fetch("/api/auth/logout", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: csrf ? { "X-CSRF-Token": csrf } : {},
+  }).catch(() => undefined);
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+
+  async function send(): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set("Content-Type", "application/json");
+    const csrf = csrfToken();
+    if (csrf && UNSAFE.has(method)) headers.set("X-CSRF-Token", csrf);
+    return fetch(`/api${path}`, { ...init, headers, credentials: "same-origin" });
+  }
+
+  let response = await send();
+  if (response.status === 401 && !path.startsWith("/auth/") && (await refreshSession())) {
+    response = await send();
+  }
   if (response.status === 204) return undefined as T;
 
   const result = await response.json().catch(() => ({}));
@@ -63,6 +106,27 @@ export interface Trade {
   created_at: string;
 }
 
+export interface HorizonOption {
+  duration: number;
+  duration_unit: string;
+  probability: string;
+  ev: string;
+  sample_size: number;
+  wins: number;
+  confidence: number;
+}
+
+export interface CalibrationRow {
+  symbol: string;
+  wins: number;
+  losses: number;
+  trials: number;
+  alpha: number;
+  beta: number;
+  mean: number;
+  updated_at: string;
+}
+
 export interface TradeAnalysis {
   symbol: string;
   market_name: string;
@@ -73,9 +137,18 @@ export interface TradeAnalysis {
   ev: string;
   confidence: number;
   sample_size: number;
+  volatility_regime: "calm" | "normal" | "volatile";
+  realized_volatility: string;
   last_tick: string | null;
   payout: string;
   recommendation: "enter" | "wait";
+  duration: number;
+  duration_unit: string;
+  horizon_scan: HorizonOption[];
+  selected_horizon: HorizonOption | null;
+  auto_horizon: boolean;
+  prior_wins: number;
+  prior_losses: number;
 }
 
 export interface AgentReport {
@@ -102,4 +175,44 @@ export interface AgentRun {
   agents: AgentReport[];
   analysis: TradeAnalysis;
   created_at: string;
+}
+
+export interface AccountSummary {
+  id: number;
+  account_type: "demo" | "live";
+  login_id: string;
+  currency: string;
+  is_active: boolean;
+}
+
+export interface OrderAuditEntry {
+  id: number;
+  trade_id: number | null;
+  source: string;
+  account_type: string;
+  symbol: string;
+  contract_type: string;
+  stake: string;
+  currency: string;
+  outcome: string;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface BacktestResult {
+  symbol: string;
+  contract_type: string;
+  ticks: number;
+  folds: Array<{
+    fold: number;
+    threshold: string;
+    in_sample_win_rate: string;
+    out_of_sample_trades: number;
+    out_of_sample_win_rate: string;
+    out_of_sample_roi: string;
+  }>;
+  out_of_sample_trades: number;
+  out_of_sample_win_rate: string;
+  out_of_sample_roi: string;
+  max_drawdown: string;
 }
