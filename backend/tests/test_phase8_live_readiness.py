@@ -40,13 +40,14 @@ def test_every_provider_reports_every_capability():
         assert names == list(capabilities.CAPABILITIES)
 
 
-def test_binance_admits_it_has_no_instrument_filters():
+def test_binance_reports_the_filters_it_now_parses_and_what_is_still_missing():
     rows = {row.capability: row for row in capabilities.matrix("binance")}
     assert rows["adapter_code"].status == capabilities.IMPLEMENTED
     assert rows["fake_server_tests"].status == capabilities.TESTED
     assert rows["sandbox_connection"].status == capabilities.DATA_REQUIRED
-    assert rows["instruments"].status == capabilities.NOT_IMPLEMENTED
+    assert rows["instruments"].status == capabilities.IMPLEMENTED
     assert "exchangeInfo" in rows["instruments"].evidence
+    assert rows["executions"].status == capabilities.NOT_IMPLEMENTED, "fills are still read from order status only"
 
 
 def test_a_catalogued_only_provider_claims_nothing_but_being_listed():
