@@ -1337,6 +1337,20 @@ CAPABILITIES: tuple[Capability, ...] = (
         "venue and never resubmits. 19 tests including a two-session and an eight-thread contention "
         "test. No real connector is wired yet and no order has been sent.",
     ),
+    Capability(
+        "accounts.permission_scopes",
+        "integrations",
+        "Scope-by-scope permissions and connection methods derived from the one venue catalogue",
+        Status.IMPLEMENTED,
+        "app.accounts.scopes",
+        "tests/test_connection_scopes.py",
+        "connector adapters that can actually exercise each scope",
+        "Read, trading and funding scopes are separate: TRADE never grants WITHDRAW, and no "
+        "provider claims a funding scope because no funding adapter exists. Connection methods are "
+        "derived too — an unimplemented provider offers MANUAL import only, a terminal is never "
+        "reached as an API. 11 tests, most of them iterating the real 17-row catalogue rather than "
+        "fixtures.",
+    ),
 )
 
 
