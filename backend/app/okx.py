@@ -112,6 +112,18 @@ async def account(mode: Mode = "demo", creds: Creds | None = None) -> dict:
     return (result.get("data") or [{}])[0]
 
 
+async def order_status(
+    symbol: str, order_id: str, mode: Mode = "demo", creds: Creds | None = None
+) -> dict:
+    result = await asyncio.to_thread(
+        _signed, mode, "GET", "/trade/order", {"instId": _inst(symbol), "ordId": order_id}, None, creds
+    )
+    data = result.get("data") or []
+    if not data:
+        raise OkxError(f"OKX does not know order {order_id}")
+    return data[0]
+
+
 async def open_orders(mode: Mode = "demo", creds: Creds | None = None) -> list[dict]:
     result = await asyncio.to_thread(
         _signed, mode, "GET", "/trade/orders-pending", {"instType": "SPOT"}, None, creds

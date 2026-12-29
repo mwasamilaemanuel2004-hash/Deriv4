@@ -141,6 +141,15 @@ async def open_orders(
     ]
 
 
+async def order_status(
+    symbol: str, order_id: str, mode: Mode = "demo", creds: Creds | None = None
+) -> dict:
+    """The venue's own view of one order. Absence raises, which reconciliation treats as "unknown to venue"."""
+    return await asyncio.to_thread(
+        _call, mode, "GET", "/api/v3/order", {"symbol": symbol.upper(), "orderId": order_id}, creds
+    )
+
+
 async def cancel_order(
     symbol: str, order_id: str, mode: Mode = "demo", creds: Creds | None = None
 ) -> dict:

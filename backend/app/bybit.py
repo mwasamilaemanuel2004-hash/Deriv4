@@ -139,6 +139,24 @@ async def place_market_order(
     }
 
 
+async def order_status(
+    symbol: str, order_id: str, mode: str = "demo", creds: Creds | None = None
+) -> dict:
+    """Bybit keeps a closed order in history; realtime only shows open ones, so ask history."""
+    result = await asyncio.to_thread(
+        _signed,
+        mode,
+        "GET",
+        "/v5/order/history",
+        {"category": "spot", "symbol": symbol.upper(), "orderId": order_id},
+        creds,
+    )
+    orders = result.get("list") or []
+    if not orders:
+        raise BybitError(f"bybit order {order_id} not found")
+    return orders[0]
+
+
 async def open_orders(
     symbol: str | None = None, mode: str = "demo", creds: Creds | None = None
 ) -> list[dict]:

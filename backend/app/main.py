@@ -27,6 +27,7 @@ from app.calibration import (
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.live_setup import build_readiness
+from app.reconcile import extract_order_id, reconcile_user
 from app.providers import (
     METHODS as PROVIDER_METHODS,
     PERMISSION_MODES as PROVIDER_PERMISSION_MODES,
@@ -129,6 +130,22 @@ def ensure_schema_upgrades() -> None:
             with engine.begin() as connection:
                 connection.execute(
                     text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+                )
+
+    if "order_audit" in inspector.get_table_names():
+        audit_columns = {column["name"] for column in inspector.get_columns("order_audit")}
+        with engine.begin() as connection:
+            if "venue_order_id" not in audit_columns:
+                connection.execute(text("ALTER TABLE order_audit ADD COLUMN venue_order_id VARCHAR(64)"))
+                connection.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_order_audit_venue_order_id "
+                        "ON order_audit (venue_order_id)"
+                    )
+                )
+            if "venue_reported_status" not in audit_columns:
+                connection.execute(
+                    text("ALTER TABLE order_audit ADD COLUMN venue_reported_status VARCHAR(24)")
                 )
 
     if "trading_accounts" in inspector.get_table_names():
@@ -553,6 +570,7 @@ def record_venue_attempt(
     currency: str,
     outcome: str,
     reason: str | None = None,
+    venue_order_id: str | None = None,
 ) -> None:
     db.add(
         OrderAudit(
@@ -566,6 +584,7 @@ def record_venue_attempt(
             currency=currency,
             outcome=outcome,
             reason=(reason or "")[:512] or None,
+            venue_order_id=(str(venue_order_id)[:64] if venue_order_id else None),
         )
     )
     db.commit()
@@ -622,6 +641,7 @@ async def venue_order(
             stake=stake,
             currency="USD",
             outcome="submitted",
+            venue_order_id=extract_order_id(venue_id, order),
         )
     return VenueOrderOut(
         venue=venue_id, mode=mode, accepted=True, stake=stake, currency="USD", order=order

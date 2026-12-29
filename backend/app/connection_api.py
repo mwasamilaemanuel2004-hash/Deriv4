@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from app import binance_spot, bybit, kraken, mt5_bridge, okx, oanda
 from app.config import settings
 from app.connection_models import ConnectionCreateIn, ConnectionOut, ConnectionUpdateIn
+from app.reconcile import extract_order_id, reconcile_user
 from app.connections import (
     creds_for,
     create_connection,
@@ -29,7 +30,7 @@ from app.connections import (
 )
 from app.database import get_db
 from app.locks import user_execution_lock
-from app.models import ConnectionEvent, OrderAudit, User, VenueConnection
+from app.models import ConnectionEvent, OrderAudit, ReconciliationEvent, User, VenueConnection
 from app.providers import provider_by_id
 from app.security import get_current_user
 from app.venue_http import VenueHttpError
@@ -220,6 +221,34 @@ def remove(connection_id: int, user: CurrentUser, db: DbSession) -> None:
     )
 
 
+@router.get("/reconcile/events")
+def reconcile_events(user: CurrentUser, db: DbSession, limit: int = 50) -> list[dict]:
+    """Findings only. Nothing here retries or corrects an order."""
+    rows = db.scalars(
+        select(ReconciliationEvent)
+        .where(ReconciliationEvent.user_id == user.id)
+        .order_by(ReconciliationEvent.id.desc())
+        .limit(min(max(limit, 1), 200))
+    )
+    return [
+        {
+            "id": event.id,
+            "provider_id": event.provider_id,
+            "kind": event.kind,
+            "severity": event.severity,
+            "order_audit_id": event.order_audit_id,
+            "detail": event.detail,
+            "created_at": event.created_at,
+        }
+        for event in rows
+    ]
+
+
+@router.post("/reconcile/run")
+async def reconcile_now(user: CurrentUser, db: DbSession) -> dict:
+    return await reconcile_user(db, user.id)
+
+
 @router.get("/{connection_id}/account")
 async def connection_account(connection_id: int, user: CurrentUser, db: DbSession) -> dict:
     connection = user_connection(db, user, connection_id)
@@ -349,6 +378,7 @@ async def connection_order(
             currency="USD",
             outcome="submitted",
             reason=f"connection={connection.id} status={result.get('status') or 'ack'}",
+            venue_order_id=extract_order_id(connection.provider_id, result),
         )
     )
     db.commit()
