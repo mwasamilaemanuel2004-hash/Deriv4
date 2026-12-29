@@ -182,6 +182,12 @@ Rules the code enforces, not just documents:
 - Provider-side truth still applies: `VENUE_ORDERS_ENABLED` is a master switch and live also needs the venue
   in `VENUE_LIVE_ENABLED`.
 
+### Cross-platform
+
+`docs/platform-status.md` is the honest matrix: web + PWA ship here; APK/AAB, IPA and the Windows installer are
+`BUILD_REQUIRED`/`SIGNING_REQUIRED` and the dashboard says so instead of showing dead download buttons.
+PWA assets live in `frontend/public/` (`manifest.webmanifest`, `sw.js`, icons) and are served from `dist/`.
+
 ### Provider catalogue
 
 `GET /api/providers` (dashboard: "Provider catalogue") lists 35 providers with their connection methods,

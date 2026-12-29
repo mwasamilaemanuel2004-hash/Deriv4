@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import binance_spot, bybit, mt5_bridge, oanda
+from app import binance_spot, bybit, kraken, mt5_bridge, okx, oanda
 from app.config import settings
 from app.connection_models import ConnectionCreateIn, ConnectionOut, ConnectionUpdateIn
 from app.connections import (
@@ -42,6 +42,8 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 ADAPTERS = {
     "binance": "app/binance_spot.py",
     "bybit": "app/bybit.py",
+    "okx": "app/okx.py",
+    "kraken": "app/kraken.py",
     "oanda": "app/oanda.py",
     "mt5_exness": "app/mt5_bridge.py",
 }
@@ -70,6 +72,12 @@ async def fetch_account(provider_id: str, environment: str, creds) -> tuple[str 
     if provider_id == "bybit":
         snapshot = await bybit.account(environment, creds)
         return (snapshot.get("account_type") or "unified"), snapshot
+    if provider_id == "okx":
+        snapshot = await okx.account(environment, creds)
+        return (str(snapshot.get("totalEq") or "") or None), snapshot
+    if provider_id == "kraken":
+        balances = await kraken.account(environment, creds)
+        return (balances.get("ZUSD") and "USD"), {"balances": balances}
     if provider_id == "oanda":
         snapshot = await oanda.account_summary(environment, creds)
         return snapshot.get("account_id"), snapshot
@@ -281,6 +289,14 @@ async def connection_order(
                 result = await bybit.place_market_order(
                     body.symbol, body.side, str(amount), connection.environment, creds
                 )
+            elif connection.provider_id == "okx":
+                result = await okx.place_market_order(
+                    body.symbol, body.side, str(amount), connection.environment, creds
+                )
+            elif connection.provider_id == "kraken":
+                result = await kraken.place_market_order(
+                    body.symbol, body.side, str(amount), connection.environment, creds
+                )
             else:
                 raise HTTPException(
                     status_code=501,
@@ -303,7 +319,7 @@ async def connection_order(
             )
             db.commit()
             raise
-        except (VenueHttpError, binance_spot.BinanceSpotError, bybit.BybitError) as exc:
+        except (VenueHttpError, binance_spot.BinanceSpotError, bybit.BybitError, okx.OkxError, kraken.KrakenError) as exc:
             db.add(
                 OrderAudit(
                     user_id=user.id,

@@ -55,8 +55,12 @@ def test_only_venues_with_an_adapter_claim_trading_permissions():
         else:
             venue = venue_by_id(row.venue_id)
             trading = venue.demo.order_ready or venue.live.order_ready
-            assert (DEMO_TRADING in row.enabled_modes) is trading, row.id
+            # Per environment: a provider without a sandbox must not enable demo trading.
+            assert (DEMO_TRADING in row.enabled_modes) is venue.demo.order_ready, row.id
+            assert (LIVE_TRADING in row.enabled_modes) is venue.live.order_ready, row.id
             assert (row.status == "TESTED") is trading, row.id
+            if trading:
+                assert ("demo" in row.environments) is venue.demo.order_ready, row.id
 
 
 def test_catalogue_never_claims_verified_or_active():
@@ -77,11 +81,16 @@ def test_providers_endpoint_lists_the_catalogue(client):
     by_id = {row["id"]: row for row in body["providers"]}
     assert by_id["binance"]["order_ready"] is True
     assert by_id["binance"]["adapters"] == ["app/binance.py", "app/binance_spot.py"]
-    assert by_id["kraken"]["order_ready"] is False
-    assert by_id["kraken"]["status"] == "NOT_IMPLEMENTED"
-    assert by_id["kraken"]["adapters"] == []
-    assert by_id["kraken"]["enabled_modes"] == ["MANUAL_ONLY"]
-    assert "DEMO_TRADING" in by_id["kraken"]["permission_modes"]
+    assert by_id["gateio"]["order_ready"] is False
+    assert by_id["gateio"]["status"] == "NOT_IMPLEMENTED"
+    assert by_id["gateio"]["adapters"] == []
+    assert by_id["gateio"]["enabled_modes"] == ["MANUAL_ONLY"]
+    assert "DEMO_TRADING" in by_id["gateio"]["permission_modes"]
+    # Kraken ships live-only: no sandbox means no demo connection is offered.
+    assert by_id["kraken"]["order_ready"] is True
+    assert by_id["kraken"]["environments"] == ["live"]
+    assert "DEMO_TRADING" not in by_id["kraken"]["enabled_modes"]
+    assert by_id["okx"]["environments"] == ["demo", "live"]
     assert "LIVE_TRADING" in by_id["binance"]["enabled_modes"]
     assert "LIVE_TRADING" in body["permission_modes"]
 

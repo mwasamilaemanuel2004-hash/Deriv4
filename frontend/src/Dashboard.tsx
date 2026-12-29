@@ -9,6 +9,7 @@ import {
   type ProviderCatalogue, type Trade, type TradeAnalysis, type User, type Venue,
 } from "./api";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { PlatformPanel } from "./PlatformPanel";
 import { groupMarkets } from "./markets";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -720,6 +721,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         </section>
 
         <ConnectionsPanel venues={venues} />
+
+        <PlatformPanel />
 
         <section className="panel catalogue-panel" id="providers">
           <div className="panel-heading">

@@ -95,6 +95,20 @@ Withdrawal and fund-transfer modes are not modelled at all, by design.
 Verified live integration (`VERIFIED`/`ACTIVE`) is **not** claimed for any provider: that needs real
 credentials and a permitted region, neither of which this environment has.
 
+## 6c. Phase 5.5 — OKX and Kraken
+
+| Capability | OKX | Kraken | Evidence |
+| --- | --- | --- | --- |
+| Balance | TESTED | TESTED | `tests/test_okx_kraken.py` with signature-checking fake servers |
+| Market data (ticker) | TESTED | TESTED | same file |
+| Market order | TESTED | TESTED | OKX quote-sized buy, base-sized sell; Kraken quote→base conversion |
+| Demo environment | yes (`x-simulated-trading: 1`) | **no sandbox** — demo connection refused with 409 | registry + `test_kraken_demo_connection_is_refused_because_no_sandbox_exists` |
+| Signature failure | TESTED | TESTED | wrong secret/base64 key raises `VenueHttpError` |
+| Order through a user connection | TESTED | implemented | `test_okx_connection_validates_and_trades_through_its_own_keys` |
+| Live/sandbox with real keys | DATA_REQUIRED | DATA_REQUIRED | no keys, and OKX/Kraken may block this region |
+
+Total backend suite after this phase: **133 passed, 2 skipped**.
+
 ## 7. What is still missing versus the directive
 
 1. Per-user encrypted credentials in the database (`VenueConnection` model) — credentials are currently

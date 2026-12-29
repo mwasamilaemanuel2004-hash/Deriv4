@@ -135,18 +135,9 @@ _TERMINAL_MODES = (
 CATALOGUE: tuple[ProviderSpec, ...] = (
     # ---- crypto exchanges -------------------------------------------------
     _row(
-        "okx", "OKX", "exchange", "https://www.okx.com", "https://www.okx.com/docs-v5/en/",
-        (OFFICIAL_CONNECT, API_KEY), _API_CRYPTO, "NOT_IMPLEMENTED", _API_READ_ONLY,
-    ),
-    _row(
         "coinbase", "Coinbase Advanced Trade", "exchange", "https://www.coinbase.com",
         "https://docs.cdp.coinbase.com/",
         (OFFICIAL_CONNECT, OAUTH, API_KEY), _API_CRYPTO, "NOT_IMPLEMENTED", _API_READ_ONLY, oauth=True,
-    ),
-    _row(
-        "kraken", "Kraken", "exchange", "https://www.kraken.com",
-        "https://docs.kraken.com/api/",
-        (OFFICIAL_CONNECT, API_KEY), _API_CRYPTO, "NOT_IMPLEMENTED", _API_READ_ONLY,
     ),
     _row(
         "kucoin", "KuCoin", "exchange", "https://www.kucoin.com",
@@ -284,8 +275,10 @@ def _from_venue(venue) -> ProviderSpec:
         PUBLIC_MARKET_DATA, READ_ONLY, ACCOUNT_READ, PORTFOLIO_READ, HISTORY_READ,
         POSITION_MANAGEMENT, MANUAL_ONLY,
     ]
-    if trading:
-        modes += [DEMO_TRADING, LIVE_TRADING, ORDER_MANAGEMENT]
+    if venue.demo.order_ready:
+        modes.append(DEMO_TRADING)
+    if venue.live.order_ready:
+        modes += [LIVE_TRADING, ORDER_MANAGEMENT]
     if venue.id == "mt5_exness":
         modes.append(TERMINAL_CONTROL)
     methods = [OFFICIAL_CONNECT, API_KEY if venue.id != "mt5_exness" else TERMINAL_BRIDGE]
@@ -305,7 +298,9 @@ def _from_venue(venue) -> ProviderSpec:
         api_docs=venue.docs,
         methods=tuple(methods),
         oauth=venue.oauth,
-        environments=tuple(env.mode for env in venue.environments()),
+        # Only environments that can actually route orders are offered for connection.
+        environments=tuple(env.mode for env in venue.environments() if env.order_ready)
+        or tuple(env.mode for env in venue.environments()),
         permission_modes=tuple(dict.fromkeys(modes)),
         status="TESTED" if trading else "NOT_IMPLEMENTED",
         notes=venue.notes,

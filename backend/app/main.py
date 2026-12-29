@@ -16,7 +16,7 @@ from app.backtest import run_walk_forward
 from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
-from app import binance, binance_spot, bybit, mt5_bridge, oanda
+from app import binance, binance_spot, bybit, kraken, mt5_bridge, okx, oanda
 from app.connection_api import router as connections_router
 from app.calibration import (
     backfill_from_trades,
@@ -688,6 +688,10 @@ async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> di
         return await oanda.account_summary(mode)
     if venue_id == "bybit":
         return await bybit.account(mode)
+    if venue_id == "okx":
+        return await okx.account(mode)
+    if venue_id == "kraken":
+        return await kraken.account(mode)
     if venue_id == "mt5_exness":
         return await mt5_bridge.account(mode)
     raise HTTPException(
@@ -763,6 +767,50 @@ async def bybit_venue_order(
         symbol=body.symbol.upper(),
         contract_type=body.side,
         stake=stake,
+        place=place,
+    )
+
+
+@app.post("/api/venues/okx/{mode}/orders", response_model=VenueOrderOut)
+async def okx_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await okx.place_market_order(body.symbol, body.side, str(stake), mode=mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="okx",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        currency="USD",
+        place=place,
+    )
+
+
+@app.post("/api/venues/kraken/{mode}/orders", response_model=VenueOrderOut)
+async def kraken_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await kraken.place_market_order(body.symbol, body.side, str(stake), mode=mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="kraken",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        currency="USD",
         place=place,
     )
 
