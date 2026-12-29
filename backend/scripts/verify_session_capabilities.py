@@ -114,6 +114,9 @@ CAPABILITIES = CAPABILITIES + ("accounts.environments",)
 MODULES = MODULES + ("app.execution.bybit_adapter",)
 CAPABILITIES = CAPABILITIES + ("integrations.bybit_demo_adapter",)
 
+MODULES = MODULES + ("app.binance", "app.execution.binance_adapter")
+CAPABILITIES = CAPABILITIES + ("integrations.binance_adapter",)
+
 failures: list[str] = []
 
 

@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **121**
+Total capabilities: **122**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 73 |
+| `implemented` | 74 |
 | `partial` | 20 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -34,7 +34,7 @@ Total capabilities: **121**
 | data | 5 |
 | education | 3 |
 | execution | 6 |
-| integrations | 5 |
+| integrations | 6 |
 | knowledge | 3 |
 | machine_learning | 5 |
 | macro | 3 |
@@ -141,6 +141,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `accounts.permission_scopes` | Scope-by-scope permissions and connection methods derived from the one venue catalogue | `implemented` | `app.accounts.scopes` | `tests/test_connection_scopes.py` | connector adapters that can actually exercise each scope |
 | `accounts.environments` | Demo and live separated by credential, endpoint and an owner-controlled activation ladder | `implemented` | `app.accounts.environments` | `tests/test_environments.py` | a live credential and egress to a live endpoint before any state above LIVE_READY is real |
 | `integrations.bybit_demo_adapter` | Bybit v5 order adapter behind the gateway: submit, lookup, honest submission states | `implemented` | `app.execution.bybit_adapter` | `tests/test_bybit_adapter.py` | BYBIT_DEMO_API_KEY/SECRET and egress to api-demo.bybit.com for any real verification |
+| `integrations.binance_adapter` | Binance Spot adapter (testnet/live): signing, submission, lookup, honest failure states | `implemented` | `app.execution.binance_adapter` | `tests/test_binance_adapter.py` | BINANCE_TESTNET_API_KEY/SECRET and egress to testnet.binance.vision for any real check |
 
 ### knowledge
 

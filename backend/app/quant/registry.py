@@ -1383,6 +1383,20 @@ CAPABILITIES: tuple[Capability, ...] = (
         "gateway path from submit to reconciled fill against a fake venue. Never called a real "
         "endpoint, so the honest status is TESTED, not DEMO_VERIFIED.",
     ),
+    Capability(
+        "integrations.binance_adapter",
+        "integrations",
+        "Binance Spot adapter (testnet/live): signing, submission, lookup, honest failure states",
+        Status.IMPLEMENTED,
+        "app.execution.binance_adapter",
+        "tests/test_binance_adapter.py",
+        "BINANCE_TESTNET_API_KEY/SECRET and egress to testnet.binance.vision for any real check",
+        "Signed query requests per environment with separate hosts and keys. A 4xx carrying a "
+        "Binance error code is a rejection; a 5xx or transport failure is an unknown submission; "
+        "missing keys never reach the network. Lookup needs the symbol, so the adapter records the "
+        "symbol it submitted and raises rather than reporting 'absent' when it does not know it. "
+        "10 fake-server tests. Never called a real endpoint: TESTED, not DEMO_VERIFIED.",
+    ),
 )
 
 
