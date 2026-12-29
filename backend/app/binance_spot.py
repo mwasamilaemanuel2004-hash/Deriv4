@@ -6,6 +6,8 @@ Which one a call uses is always explicit, so nothing falls through to live by ac
 
 import asyncio
 import hashlib
+from dataclasses import dataclass
+from decimal import Decimal
 import hmac
 import time
 import urllib.parse
@@ -62,6 +64,70 @@ def _call(
         raise BinanceSpotError(f"Set {names} for Binance {mode} first.")
     url = f"{_base(mode)}{path}?{_sign(params or {}, secret)}"
     return request_json(method, url, headers={"X-MBX-APIKEY": key})
+
+
+@dataclass(frozen=True)
+class SymbolRules:
+    """The exchange filters that decide whether an order will be accepted, as Decimals."""
+
+    symbol: str
+    status: str
+    tick_size: Decimal | None
+    step_size: Decimal | None
+    min_qty: Decimal | None
+    min_notional: Decimal | None
+
+    @property
+    def tradable(self) -> bool:
+        return self.status == "TRADING"
+
+
+def parse_symbol_rules(payload: dict) -> dict[str, SymbolRules]:
+    rules: dict[str, SymbolRules] = {}
+    for row in payload.get("symbols", []):
+        filters = {item.get("filterType"): item for item in row.get("filters", [])}
+        price = filters.get("PRICE_FILTER", {})
+        lot = filters.get("LOT_SIZE", {})
+        notional = filters.get("NOTIONAL") or filters.get("MIN_NOTIONAL") or {}
+
+        def number(source: dict, key: str) -> Decimal | None:
+            value = source.get(key)
+            return Decimal(str(value)) if value is not None else None
+
+        rules[row["symbol"]] = SymbolRules(
+            symbol=row["symbol"],
+            status=row.get("status", ""),
+            tick_size=number(price, "tickSize"),
+            step_size=number(lot, "stepSize"),
+            min_qty=number(lot, "minQty"),
+            min_notional=number(notional, "minNotional"),
+        )
+    return rules
+
+
+def check_order(rules: SymbolRules, quantity: Decimal, price: Decimal) -> list[str]:
+    """Every reason the exchange would reject this order, in plain words. Empty list means it passes."""
+    problems: list[str] = []
+    if not rules.tradable:
+        problems.append(f"{rules.symbol} is {rules.status or 'unknown'}, not TRADING")
+        return problems
+    if rules.step_size and quantity % rules.step_size != 0:
+        problems.append(f"quantity {quantity} is not a multiple of step size {rules.step_size}")
+    if rules.min_qty is not None and quantity < rules.min_qty:
+        problems.append(f"quantity {quantity} is below the minimum {rules.min_qty}")
+    if rules.tick_size and price % rules.tick_size != 0:
+        problems.append(f"price {price} is not a multiple of tick size {rules.tick_size}")
+    if rules.min_notional is not None and quantity * price < rules.min_notional:
+        problems.append(
+            f"notional {quantity * price} is below the minimum {rules.min_notional}"
+        )
+    return problems
+
+
+async def exchange_info(mode: Mode = "demo") -> dict[str, SymbolRules]:
+    """Public endpoint: no signature, but the same base URL as the environment in use."""
+    payload = await asyncio.to_thread(request_json, "GET", f"{_base(mode)}/api/v3/exchangeInfo")
+    return parse_symbol_rules(payload)
 
 
 async def server_time(mode: Mode = "demo") -> dict:

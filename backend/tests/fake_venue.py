@@ -38,9 +38,34 @@ TICKER = {
 
 EXCHANGE_INFO = {
     "symbols": [
-        {"symbol": "BTCUSDT", "status": "TRADING"},
-        {"symbol": "ETHUSDT", "status": "TRADING"},
-        {"symbol": "DELISTEDUSDT", "status": "BREAK"},
+        {
+            "symbol": "BTCUSDT",
+            "status": "TRADING",
+            "baseAsset": "BTC",
+            "quoteAsset": "USDT",
+            "filters": [
+                {"filterType": "PRICE_FILTER", "tickSize": "0.01000000", "minPrice": "0.01000000"},
+                {
+                    "filterType": "LOT_SIZE",
+                    "stepSize": "0.00001000",
+                    "minQty": "0.00001000",
+                    "maxQty": "9000.00000000",
+                },
+                {"filterType": "NOTIONAL", "minNotional": "5.00000000"},
+            ],
+        },
+        {
+            "symbol": "ETHUSDT",
+            "status": "TRADING",
+            "baseAsset": "ETH",
+            "quoteAsset": "USDT",
+            "filters": [
+                {"filterType": "PRICE_FILTER", "tickSize": "0.01000000"},
+                {"filterType": "LOT_SIZE", "stepSize": "0.00010000", "minQty": "0.00010000"},
+                {"filterType": "NOTIONAL", "minNotional": "5.00000000"},
+            ],
+        },
+        {"symbol": "DELISTEDUSDT", "status": "BREAK", "filters": []},
     ]
 }
 
