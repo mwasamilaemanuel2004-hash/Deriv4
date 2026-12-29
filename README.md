@@ -152,6 +152,36 @@ range was refused: change region or route, not firewall rules. MT5 needs a Windo
 Adding order routing for a venue that says "registry only" is a reviewed change: registry entry,
 fake-server tests that verify the signing or token path, and the same lock, audit, caps and kill switch.
 
+### Your own accounts (connections)
+
+```
+POST   /api/connections                        {provider_id, account_name, environment,
+                                                permission_mode, credentials{}, confirm_live}
+GET    /api/connections
+POST   /api/connections/{id}/validate          re-authenticate (health check / reconnect)
+PATCH  /api/connections/{id}                   {"permission_mode": "...", "confirm_live": bool}
+POST   /api/connections/{id}/revoke            wipe the stored keys
+DELETE /api/connections/{id}
+GET    /api/connections/{id}/account           live snapshot from the provider
+POST   /api/connections/{id}/orders            {symbol, side, amount}
+```
+
+Rules the code enforces, not just documents:
+
+- Secrets are Fernet-encrypted (`TOKEN_ENCRYPTION_KEY`) before they touch the database, and no API response
+  contains a credential value — `public_view` has no field that could carry one.
+- A connection is `connected` only after the provider accepted the keys. Failed validation stores the
+  provider's error, marks the row `error`/`invalid`, and still never echoes the secret.
+- Permission modes are `READ_ONLY`, `READ_TRADE` (demo only) and `LIVE_TRADING` (live only, needs
+  `confirm_live: true` every time it is granted). A mode the provider does not enable is refused with `409`.
+- Revoking wipes the ciphertext and the field list before it flips the status, so a revoked connection cannot
+  be used by any later request.
+- One user's connection ids answer `404` to another user, identical to a missing id.
+- Lifecycle actions are appended to `connection_events` (no secrets); orders land in `order_audit` with
+  `source = conn:<provider>:<environment>`.
+- Provider-side truth still applies: `VENUE_ORDERS_ENABLED` is a master switch and live also needs the venue
+  in `VENUE_LIVE_ENABLED`.
+
 ### Provider catalogue
 
 `GET /api/providers` (dashboard: "Provider catalogue") lists 35 providers with their connection methods,

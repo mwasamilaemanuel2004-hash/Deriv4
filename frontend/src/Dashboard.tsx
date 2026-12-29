@@ -8,6 +8,7 @@ import {
   type BacktestResult, type CalibrationRow, type LiveReadiness, type Market, type OrderAuditEntry,
   type ProviderCatalogue, type Trade, type TradeAnalysis, type User, type Venue,
 } from "./api";
+import { ConnectionsPanel } from "./ConnectionsPanel";
 import { groupMarkets } from "./markets";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -717,6 +718,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             Run <code>scripts/check_egress.sh</code> on the API host for the same view from the shell.
           </p>
         </section>
+
+        <ConnectionsPanel venues={venues} />
 
         <section className="panel catalogue-panel" id="providers">
           <div className="panel-heading">

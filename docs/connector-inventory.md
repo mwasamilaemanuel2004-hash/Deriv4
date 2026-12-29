@@ -74,6 +74,27 @@ Withdrawal and fund-transfer modes are not modelled at all, by design.
 | 27 others | no adapter | adapters written the same way: client, fake-server tests, gates |
 | bybit / binance live | HTTP 403 / 451 from this datacentre range | smoke test from a permitted region |
 
+## 6b. User connections (Phase 5)
+
+| Capability | Status | Evidence |
+| --- | --- | --- |
+| `VenueConnection` model (encrypted secrets, permission mode, health fields) | IMPLEMENTED | `backend/app/models.py` |
+| Encryption at rest with `TOKEN_ENCRYPTION_KEY`, no secret in any response | TESTED | `tests/test_connections.py::test_connection_is_encrypted_at_rest_and_never_returned` |
+| Validation against the provider, honest `error`/`invalid` on failure | TESTED | `test_bad_credentials_mark_the_connection_invalid_without_leaking`, `test_connection_reconnect_after_a_transient_failure` |
+| Permission modes with no silent elevation, live needs confirmation | TESTED | `test_live_trading_needs_explicit_confirmation`, `test_permission_changes_are_explicit_and_audited` |
+| Cross-user isolation (404 for someone else's id) | TESTED | `test_one_user_cannot_touch_another_users_connection` |
+| Revoke wipes keys, delete removes the row | TESTED | `test_revoke_wipes_secrets_and_blocks_everything`, `test_deleting_a_connection_removes_it` |
+| Orders through a connection gated by permission + operator switches | TESTED | `test_orders_through_a_connection_follow_the_permission_mode` |
+| Lifecycle audit (`connection_events`) | TESTED | asserted in the encryption and permission tests |
+| UI: list, connect form, permission change, test, revoke, delete | IMPLEMENTED (build + unit tests, no component test yet) | `frontend/src/ConnectionsPanel.tsx` |
+| Key rotation endpoint | NOT_IMPLEMENTED | rotating `TOKEN_ENCRYPTION_KEY` still requires re-entering credentials |
+| OAuth (Coinbase, cTrader, IBKR) | NOT_IMPLEMENTED | needs provider app registration and a callback URL |
+| OKX / Kraken adapters | NOT_IMPLEMENTED | next block; Bybit is the reference |
+| Reconciliation worker | NOT_IMPLEMENTED | order acks are stored, positions are not polled |
+
+Verified live integration (`VERIFIED`/`ACTIVE`) is **not** claimed for any provider: that needs real
+credentials and a permitted region, neither of which this environment has.
+
 ## 7. What is still missing versus the directive
 
 1. Per-user encrypted credentials in the database (`VenueConnection` model) — credentials are currently

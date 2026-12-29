@@ -17,6 +17,7 @@ from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
 from app import binance, binance_spot, bybit, mt5_bridge, oanda
+from app.connection_api import router as connections_router
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -201,6 +202,7 @@ app = FastAPI(
 )
 app.add_middleware(CsrfMiddleware)
 app.add_middleware(RateLimitMiddleware)
+app.include_router(connections_router)
 logger = logging.getLogger("deriv4.api")
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

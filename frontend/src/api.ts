@@ -162,6 +162,26 @@ export interface ProviderCatalogue {
   methods: string[];
 }
 
+export interface VenueConnection {
+  id: number;
+  provider_id: string;
+  account_name: string;
+  account_label: string | null;
+  environment: "demo" | "live";
+  permission_mode: "READ_ONLY" | "READ_TRADE" | "LIVE_TRADING";
+  credential_fields: string[];
+  connection_status: string;
+  validation_status: string;
+  orders_allowed: boolean;
+  last_balance: Record<string, unknown> | null;
+  last_connected_at: string | null;
+  last_sync_at: string | null;
+  last_error: string | null;
+  revoked_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface VenueOrder {
   venue: string;
   mode: "demo" | "live";
