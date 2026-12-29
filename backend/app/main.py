@@ -26,6 +26,7 @@ from app.calibration import (
 )
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
+from app.intelligence_api import router as intelligence_router
 from app.live_setup import Readiness, build_readiness, connection_checks
 from app.reconcile import extract_order_id, reconcile_user
 from app.reconcile_scheduler import scheduler_loop as reconcile_scheduler_loop
@@ -235,6 +236,7 @@ app.add_middleware(CsrfMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.include_router(connections_router)
 app.include_router(funding_router)
+app.include_router(intelligence_router)
 logger = logging.getLogger("deriv4.api")
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
