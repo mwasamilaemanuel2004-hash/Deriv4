@@ -18,7 +18,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -89,25 +89,43 @@ def hour_window(now: datetime) -> datetime:
     return now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
 
 
-def reserve_slot(
-    db: Session, *, user_id: int, window_start: datetime, cap: int = HOURLY_CAP
-) -> ExecutionSlot | None:
-    """Take the first free slot of the hour, or return None when the cap is reached.
+def reserve_slot(db: Session, *, user_id: int, window_start: datetime, cap: int = HOURLY_CAP) -> int | None:
+    """Reserve one unit of the hourly cap in its own transaction, or return None at the cap.
 
-    Correctness comes from the unique constraint on (user_id, window_start, slot_no): two requests
-    racing for the last slot both try to insert it, and the loser is told so by the database.
+    Correctness comes from the unique constraint on (user_id, window_start, slot_no): racing
+    requests insert the same row and the database picks the winner, which an in-process lock could
+    not do across workers. The reservation commits on its own connection because it must survive a
+    crash mid-submission, and because a refused slot must not roll back the caller's pending work
+    (SQLite savepoints give no such guarantee, so nothing here relies on them).
+
+    The caller must have committed its own pending writes first: the reservation cannot see them,
+    and on SQLite a write held open by the caller blocks this second connection outright.
     """
+    engine = db.get_bind()
     for slot_no in range(max(cap, 0)):
-        slot = ExecutionSlot(
-            user_id=user_id, window_start=window_start, slot_no=slot_no, created_at=datetime.now(UTC)
-        )
-        db.add(slot)
+        own = Session(bind=engine, expire_on_commit=False)
         try:
-            db.flush()
+            own.add(
+                ExecutionSlot(
+                    user_id=user_id, window_start=window_start, slot_no=slot_no, created_at=datetime.now(UTC)
+                )
+            )
+            own.commit()
+            return int(
+                own.scalar(
+                    select(ExecutionSlot.id).where(
+                        ExecutionSlot.user_id == user_id,
+                        ExecutionSlot.window_start == window_start,
+                        ExecutionSlot.slot_no == slot_no,
+                    )
+                )
+                or 0
+            )
         except IntegrityError:
-            db.rollback()
+            own.rollback()
             continue
-        return slot
+        finally:
+            own.close()
     return None
 
 
@@ -117,6 +135,11 @@ def _record(order: Order, state: SubmissionState, reason: str, detail: dict[str,
     history.append({"state": state.value, "reason": reason, "at": datetime.now(UTC).isoformat()})
     order.evidence = {**(order.evidence or {}), **detail, "lifecycle": history}
     order.state = state.value
+
+
+def _scoped_key(user_id: int, key: str) -> str:
+    """An idempotency key belongs to its user; two users may pick the same string."""
+    return f"u{user_id}:{key}"
 
 
 def _currency(source: object) -> str | None:
@@ -152,7 +175,9 @@ def submit(
     _check_ownership(db, user, request.account_id)
 
     if request.idempotency_key:
-        existing = db.scalar(select(Order).where(Order.idempotency_key == request.idempotency_key))
+        existing = db.scalar(
+            select(Order).where(Order.idempotency_key == _scoped_key(user.id, request.idempotency_key))
+        )
         if existing is not None:
             raw_lifecycle = (existing.evidence or {}).get("lifecycle")
             lifecycle = raw_lifecycle if isinstance(raw_lifecycle, list) else []
@@ -170,11 +195,12 @@ def submit(
             )
 
     currency = audit_quote(request.symbol, request.catalogue)
-    slot = reserve_slot(db, user_id=user.id, window_start=hour_window(moment), cap=cap)
-    if slot is None:
+    slot_id = reserve_slot(db, user_id=user.id, window_start=hour_window(moment), cap=cap)
+    if slot_id is None:
         raise GatewayRefusal(Refusal.HOURLY_CAP_REACHED, f"{cap} orders already reserved in this hour")
 
     client_order_id = request.idempotency_key or f"mwasa-{user.id}-{int(moment.timestamp())}"
+    stored_key = _scoped_key(user.id, client_order_id)
     order = Order(
         user_id=user.id,
         account_id=request.account_id,
@@ -186,7 +212,7 @@ def submit(
         status="submitting",
         state=SubmissionState.NOT_SENT.value,
         execution_mode=request.mode,
-        idempotency_key=client_order_id,
+        idempotency_key=stored_key,
         requested_at=moment,
         updated_at=moment,
         submitted_at=moment,
@@ -199,7 +225,7 @@ def submit(
     )
     db.add(order)
     db.flush()
-    slot.order_id = order.id
+    db.execute(update(ExecutionSlot).where(ExecutionSlot.id == slot_id).values(order_id=order.id))
     _record(order, SubmissionState.NOT_SENT, "reserved", {"client_order_id": client_order_id})
     db.commit()
 
@@ -214,8 +240,12 @@ def submit(
                 "mode": request.mode,
             }
         )
-    except VenueHttpError as error:
-        state = error.submission_state
+    except Exception as error:  # noqa: BLE001 - the state of the venue is what matters, not the class
+        state = (
+            error.submission_state
+            if isinstance(error, VenueHttpError)
+            else SubmissionState.SUBMISSION_UNKNOWN
+        )
         if state in {SubmissionState.NOT_SENT, SubmissionState.REJECTED}:
             order.status = "rejected"
             order.rejection_reason = str(error)[:256]
@@ -249,11 +279,13 @@ def submit(
     )
 
 
-def reconcile(db: Session, *, order_id: int, adapter: Adapter) -> Submission:
+def reconcile(db: Session, *, user: User, order_id: int, adapter: Adapter) -> Submission:
     """Ask the venue what actually happened. Never guesses, never resubmits."""
     order = db.get(Order, order_id)
     if order is None:
         raise GatewayRefusal(Refusal.UNKNOWN_ACCOUNT, f"order {order_id} does not exist")
+    if order.user_id != user.id:
+        raise GatewayRefusal(Refusal.NOT_OWNER, f"order {order_id} belongs to another user")
     seen = adapter.get_order(order.idempotency_key)
     if seen is None:
         _record(order, SubmissionState.RECONCILIATION_REQUIRED, "venue has no record yet", {})

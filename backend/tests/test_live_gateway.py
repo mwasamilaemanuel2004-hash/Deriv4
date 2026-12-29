@@ -66,6 +66,8 @@ def make_user(db, email: str) -> User:
     )
     db.add(account)
     db.flush()
+    # The slot reservation commits on its own connection, so the owner must exist for it.
+    db.commit()
     return user
 
 
@@ -290,7 +292,7 @@ class TestReconciliation:
         )
         pending = submit(db, user=user, request=request(db, user), adapter=adapter, now=NOW)
         adapter.order_state = {"status": "filled"}
-        result = reconcile(db, order_id=pending.order_id, adapter=adapter)
+        result = reconcile(db, user=user, order_id=pending.order_id, adapter=adapter)
         assert result.state is SubmissionState.SUBMITTED
         assert db.get(Order, pending.order_id).status == "submitted"
 
@@ -302,7 +304,7 @@ class TestReconciliation:
             )
         )
         pending = submit(db, user=user, request=request(db, user), adapter=adapter, now=NOW)
-        result = reconcile(db, order_id=pending.order_id, adapter=adapter)
+        result = reconcile(db, user=user, order_id=pending.order_id, adapter=adapter)
         assert result.state is SubmissionState.RECONCILIATION_REQUIRED
         assert result.detail["found"] is False
         assert len(adapter.calls) == 1, "reconciliation must not resubmit"
@@ -316,8 +318,68 @@ class TestReconciliation:
         )
         pending = submit(db, user=user, request=request(db, user), adapter=adapter, now=NOW)
         adapter.order_state = {"status": "rejected"}
-        assert reconcile(db, order_id=pending.order_id, adapter=adapter).state is SubmissionState.REJECTED
+        assert (
+            reconcile(db, user=user, order_id=pending.order_id, adapter=adapter).state
+            is SubmissionState.REJECTED
+        )
 
     def test_reconciling_an_unknown_order_is_refused(self, db) -> None:
+        user = make_user(db, "u@example.com")
         with pytest.raises(GatewayRefusal):
-            reconcile(db, order_id=12345, adapter=FakeAdapter())
+            reconcile(db, user=user, order_id=12345, adapter=FakeAdapter())
+
+    def test_reconciling_another_users_order_is_refused(self, db) -> None:
+        owner = make_user(db, "owner@example.com")
+        stranger = make_user(db, "stranger@example.com")
+        adapter = FakeAdapter()
+        placed = submit(db, user=owner, request=request(db, owner), adapter=adapter, now=NOW)
+        with pytest.raises(GatewayRefusal) as caught:
+            reconcile(db, user=stranger, order_id=placed.order_id, adapter=adapter)
+        assert caught.value.refusal is Refusal.NOT_OWNER
+
+
+class TestAuditFindings:
+    """Defects found by reviewing this module rather than by a failing user report."""
+
+    def test_two_users_may_reuse_the_same_idempotency_key(self, db) -> None:
+        first = make_user(db, "a@example.com")
+        second = make_user(db, "b@example.com")
+        adapter = FakeAdapter()
+        one = submit(
+            db, user=first, request=request(db, first, idempotency_key="same"), adapter=adapter, now=NOW
+        )
+        two = submit(
+            db, user=second, request=request(db, second, idempotency_key="same"), adapter=adapter, now=NOW
+        )
+        assert one.order_id != two.order_id
+        assert len(adapter.calls) == 2
+        replay = submit(
+            db, user=second, request=request(db, second, idempotency_key="same"), adapter=adapter, now=NOW
+        )
+        assert replay.order_id == two.order_id, "a replay must never return another user's order"
+
+    def test_an_unexpected_adapter_error_is_an_unknown_submission(self, db) -> None:
+        user = make_user(db, "u@example.com")
+
+        class Exploding:
+            name = "boom"
+
+            def submit(self, order: dict) -> dict:
+                raise KeyError("order_id")
+
+            def get_order(self, client_order_id: str) -> dict | None:
+                return None
+
+        result = submit(db, user=user, request=request(db, user), adapter=Exploding(), now=NOW)
+        assert result.state is SubmissionState.SUBMISSION_UNKNOWN
+        assert db.get(Order, result.order_id).status == "reconciliation_required"
+
+    def test_a_refused_slot_leaves_earlier_work_intact(self, db) -> None:
+        """The reservation writes on its own connection, so a refusal must not undo anything else."""
+        user = make_user(db, "u@example.com")
+        window = live_gateway.hour_window(NOW)
+        assert reserve_slot(db, user_id=user.id, window_start=window, cap=1) is not None
+        db.add(User(email="pending@example.com", password_hash="y" * 20))
+        db.commit()
+        assert reserve_slot(db, user_id=user.id, window_start=window, cap=1) is None
+        assert db.query(User).filter(User.email == "pending@example.com").count() == 1
