@@ -129,6 +129,34 @@ class _Handler(BaseHTTPRequestHandler):
                     },
                 },
             )
+        if path == "/api/v3/order":
+            if not self._binance_signed(parsed.query):
+                return self._send(401, {"code": -1022, "msg": "bad signature"})
+            order_id = parse_qs(parsed.query).get("orderId", [""])[0]
+            if order_id == "987654":
+                return self._send(200, {**ORDER_FILLED, "status": "FILLED"})
+            if order_id == "open-1":
+                return self._send(200, {**ORDER_FILLED, "status": "NEW", "orderId": 111})
+            return self._send(400, {"code": -2013, "msg": "Order does not exist."})
+        if path == "/v5/order/history":
+            if not self._bybit_signed("GET", parsed.query, b""):
+                return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
+            order_id = parse_qs(parsed.query).get("orderId", [""])[0]
+            if order_id != "bybit-order-1":
+                return self._send(200, {"retCode": 0, "result": {"list": []}})
+            return self._send(
+                200,
+                {"retCode": 0, "result": {"list": [{"orderId": "bybit-order-1", "orderStatus": "Filled"}]}},
+            )
+        if path == "/api/v5/trade/order":
+            if not self._okx_signed("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), ""):
+                return self._send(401, {"code": "50113", "msg": "Invalid OK-ACCESS-SIGN"})
+            query_map = parse_qs(parsed.query)
+            if query_map.get("ordId", [""])[0] != "okx-order-1":
+                return self._send(200, {"code": "0", "msg": "", "data": []})
+            return self._send(
+                200, {"code": "0", "msg": "", "data": [{"ordId": "okx-order-1", "state": "filled"}]}
+            )
         if path == "/v5/order/realtime":
             if not self._bybit_signed("GET", parsed.query, b""):
                 return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})

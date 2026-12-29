@@ -37,6 +37,17 @@ os.environ.update(
 )
 
 
+@pytest.fixture()
+def venue_settings():
+    """Mutate settings for one test and restore every field afterwards."""
+    from app.config import settings
+
+    saved = settings.model_copy(deep=True)
+    yield settings
+    for field, value in saved.model_dump().items():
+        setattr(settings, field, value)
+
+
 def pytest_sessionfinish(session: object, exitstatus: object) -> None:
     _SERVER.stop()
     _TMP_DB.unlink(missing_ok=True)

@@ -21,14 +21,6 @@ from tests.fake_venue import (
 )
 
 
-@pytest.fixture()
-def venue_settings():
-    saved = settings.model_copy(deep=True)
-    yield settings
-    for field, value in saved.model_dump().items():
-        setattr(settings, field, value)
-
-
 def okx_creds(**overrides):
     values = {
         "okx_demo_api_key": OKX_KEY,

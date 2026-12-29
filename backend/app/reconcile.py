@@ -68,9 +68,7 @@ def split_source(source: str) -> tuple[str, str] | None:
 
 
 async def _binance_state(mode: str, symbol: str, order_id: str, creds) -> dict:
-    payload = await asyncio.to_thread(
-        binance_spot.order_status, symbol, order_id, mode, creds
-    )
+    payload = await binance_spot.order_status(symbol, order_id, mode, creds)
     return {"state": str(payload.get("status", "UNKNOWN")).upper(), "raw": payload}
 
 
@@ -101,7 +99,10 @@ async def venue_state(provider: str, mode: str, symbol: str, order_id: str, cred
         message = str(exc)
         # "order does not exist" is a real answer: we think we submitted, the venue has never heard of it.
         lowered = message.lower()
-        if "does not exist" in lowered or "not found" in lowered or "unknown order" in lowered:
+        if any(
+            phrase in lowered
+            for phrase in ("does not exist", "not found", "unknown order", "does not know")
+        ):
             return {"state": "MISSING", "raw": None, "detail": message[:200]}
         return {"state": "unreachable", "raw": None, "detail": message[:200]}
 
