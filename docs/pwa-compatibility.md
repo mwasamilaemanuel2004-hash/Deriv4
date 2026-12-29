@@ -11,17 +11,18 @@ reads `frontend/public/pwa-status.json`, `frontend/public/pwa-live.json` and `fr
 
 ## Phase 6.10 acceptance matrix
 
-`CI` = the `PWA compatibility` workflow (run `52550047148` for Phase 6.9, see the PR for the Phase 6.10 run);
-`local` = this sandbox, Linux x86_64.
+`CI` = the `PWA compatibility` workflow, run `52562068707` (Phase 6.10): 49 unit tests, a header/MIME check
+against the real nginx image, and 132 browser tests across six profiles, all PASS. `local` = this sandbox,
+Linux x86_64, 88 browser tests on four binaries.
 
 | Platform / browser | Version | SOURCE | BUILD | AUTOMATED | BROWSER | INSTALL | PHYSICAL | OFFLINE | UPDATE |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Chrome desktop (Linux) | Chromium 131.0.6778.33 | yes | yes | 22/22 local | yes (CDP installability: 0 errors) | via `Page.getInstallabilityErrors` only | no | yes (real offline navigation) | yes (worker swap test) |
 | Chrome mobile emulation (Pixel 7) | Chromium 131.0.6778.33 | yes | yes | 22/22 local | yes (viewport + touch emulation) | not a device | no | yes | yes |
-| Microsoft Edge (Linux build) | Edge 159.0.4402.72 | yes | yes | 22/22 local | yes (real Edge binary) | not run | no | yes | yes |
+| Microsoft Edge (Linux build) | Edge 159.0.4402.72 | yes | yes | 22/22 local + 22/22 CI | yes (real Edge binary) | not run | no | yes | yes |
 | Firefox (Linux) | Firefox 132.0 | yes | yes | 22/22 local | yes (engine APIs, not install prompts) | not supported by Firefox | no | cache proven, navigation refused by harness | yes |
-| Safari engine (Linux CI) | WebKit 18.2 | yes | yes | CI | engine only | not run | no | cache proven, navigation refused by harness | yes |
-| iPhone 14 profile (WebKit, emulated) | WebKit 18.2 | yes | yes | CI | emulation only | not run | no | as above | yes |
+| Safari engine (Linux CI) | WebKit 18.2 | yes | yes | 22/22 CI | engine only | not run | no | cache proven, navigation refused by harness | yes |
+| iPhone 14 profile (WebKit, emulated) | WebKit 18.2 | yes | yes | 22/22 CI | emulation only | not run | no | as above | yes |
 | Safari macOS | unknown | yes | n/a | not run | no | no | no | no | no |
 | iPadOS Safari | unknown | yes | n/a | not run | no | no | no | no | no |
 | Android (real device, Chrome) | unknown | yes | APK/AAB built | no | no | no | no | no | no |
