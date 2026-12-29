@@ -131,18 +131,28 @@ def record(
 
 
 async def reconcile_user(
-    db: Session, user_id: int, *, stale_minutes: int = 15, lookback_hours: int = 48
+    db: Session,
+    user_id: int,
+    *,
+    stale_minutes: int = 15,
+    lookback_hours: int = 48,
+    connection_id: int | None = None,
+    only_audit_ids: set[int] | None = None,
 ) -> dict:
     cutoff = datetime.now(timezone.utc) - timedelta(hours=lookback_hours)
-    rows = list(
-        db.scalars(
-            select(OrderAudit).where(
-                OrderAudit.user_id == user_id,
-                OrderAudit.outcome.in_(("submitted", "partially_filled")),
-                OrderAudit.created_at >= cutoff,
-            )
-        )
+    query = select(OrderAudit).where(
+        OrderAudit.user_id == user_id,
+        OrderAudit.outcome.in_(("submitted", "partially_filled")),
+        OrderAudit.created_at >= cutoff,
     )
+    # Per-account reconciliation: the audit row records which connection placed it.
+    if connection_id is not None:
+        query = query.where(OrderAudit.reason.like(f"%connection={connection_id}%"))
+    if only_audit_ids is not None:
+        if not only_audit_ids:
+            return {"checked": 0, "updated": 0, "duplicates": 0, "stale": 0, "missing": 0, "unsupported": 0}
+        query = query.where(OrderAudit.id.in_(only_audit_ids))
+    rows = list(db.scalars(query))
 
     summary = {"checked": 0, "updated": 0, "duplicates": 0, "stale": 0, "missing": 0, "unsupported": 0}
     seen: dict[str, list[OrderAudit]] = {}

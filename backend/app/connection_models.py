@@ -21,6 +21,12 @@ class ConnectionUpdateIn(BaseModel):
     confirm_live: bool = False
 
 
+class CredentialRotationIn(BaseModel):
+    """New secret values only. The permission mode and account identity are unchanged by a rotation."""
+
+    credentials: dict[str, str] = Field(default_factory=dict)
+
+
 class ConnectionOut(BaseModel):
     id: int
     provider_id: str

@@ -5,6 +5,7 @@ API response goes through `public_view`, which never includes credential values.
 """
 
 import json
+import re
 from datetime import datetime, timezone
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -36,6 +37,9 @@ DISCONNECTED = "disconnected"
 ERROR = "error"
 PENDING = "pending"
 REVOKED = "revoked"
+
+
+_HTTP_STATUS = re.compile(r"HTTP (\d{3})")
 
 
 def _fernet() -> Fernet:
@@ -262,3 +266,129 @@ def revoke_connection(db: Session, connection: VenueConnection) -> VenueConnecti
 def delete_connection(db: Session, connection: VenueConnection) -> None:
     db.delete(connection)
     db.commit()
+
+# ---- health ---------------------------------------------------------------------------------------
+# Computed from what we actually observed, never from what we hope. A connection is only `healthy` when a
+# provider call succeeded recently; anything else names the specific reason.
+HEALTHY = "healthy"
+STALE = "stale"
+AUTH_EXPIRED = "auth_expired"
+RATE_LIMITED = "rate_limited"
+UNREACHABLE = "unreachable"
+REJECTED = "rejected"
+UNVERIFIED = "unverified"
+REVOKED_HEALTH = "revoked"
+
+
+def classify_error(error: object) -> str:
+    """Turn a provider failure into one of the health reasons above."""
+    status = getattr(error, "status", None)
+    message = str(error)
+    if status is None:
+        found = _HTTP_STATUS.search(message)
+        if found:
+            status = int(found.group(1))
+    message = message.lower()
+    if status in (401, 403) or any(
+        phrase in message
+        for phrase in (
+            "invalid api",
+            "api key",
+            "signature",
+            "unauthorized",
+            "authentication",
+            "invalid key",
+            "invalid signature",
+            "permission denied",
+        )
+    ):
+        return AUTH_EXPIRED
+    if status == 429 or "rate limit" in message or "too many requests" in message:
+        return RATE_LIMITED
+    if status is None or "unreachable" in message or "timed out" in message or "timeout" in message:
+        return UNREACHABLE
+    return REJECTED
+
+
+def connection_health(
+    connection: VenueConnection, *, stale_seconds: int | None = None
+) -> dict:
+    """One honest health verdict per connection, with the evidence behind it."""
+    stale_after = settings.connection_stale_seconds if stale_seconds is None else stale_seconds
+    now = _now()
+
+    def payload(state: str, detail: str, *, age: float | None = None) -> dict:
+        return {
+            "id": connection.id,
+            "provider_id": connection.provider_id,
+            "account_name": connection.account_name,
+            "environment": connection.environment,
+            "permission_mode": connection.permission_mode,
+            "connection_status": connection.connection_status,
+            "validation_status": connection.validation_status,
+            "health": state,
+            "detail": detail,
+            "orders_allowed": orders_allowed(connection),
+            "last_sync_at": connection.last_sync_at,
+            "last_sync_age_seconds": age,
+            "last_error": connection.last_error,
+        }
+
+    if connection.revoked_at is not None or connection.connection_status == REVOKED:
+        return payload(REVOKED_HEALTH, "Credentials were revoked; nothing can trade on this connection.")
+
+    if connection.connection_status == ERROR:
+        reason = classify_error(connection.last_error or "")
+        detail = {
+            AUTH_EXPIRED: "The provider rejected the credentials (expired, revoked or wrong permissions).",
+            RATE_LIMITED: "The provider is rate limiting this key; health returns after the next successful call.",
+            UNREACHABLE: "The provider could not be reached; this is not evidence about the account itself.",
+        }.get(reason, "The last provider call failed; see last_error.")
+        return payload(reason, detail)
+
+    if connection.connection_status != CONNECTED:
+        return payload(UNVERIFIED, "Stored but never validated against the provider.")
+
+    last_sync = connection.last_sync_at
+    age: float | None = None
+    if last_sync is not None:
+        if last_sync.tzinfo is None:
+            last_sync = last_sync.replace(tzinfo=timezone.utc)
+        age = (now - last_sync).total_seconds()
+    if age is None or age > stale_after:
+        return payload(
+            STALE,
+            f"Last successful provider call was {int(age) if age is not None else 'unknown'}s ago "
+            f"(stale after {stale_after}s).",
+            age=age,
+        )
+    return payload(HEALTHY, f"Last provider call succeeded {int(age)}s ago.", age=age)
+
+
+def rotate_credentials(
+    db: Session, connection: VenueConnection, credentials: dict[str, str]
+) -> VenueConnection:
+    """Replace the stored secrets without touching the permission mode or the account identity.
+
+    Rotation is how a user recovers from an expired key. It must not be a way to revive a revoked
+    connection, because revocation deliberately destroyed the secrets and the audit trail says so.
+    """
+    if connection.revoked_at is not None or connection.connection_status == REVOKED:
+        raise HTTPException(
+            status_code=409,
+            detail="A revoked connection cannot be rotated. Create a new connection instead.",
+        )
+    needed = required_fields(connection.provider_id, connection.environment)
+    provided = {name: credentials.get(name, "").strip() for name in needed}
+    missing = [name for name, value in provided.items() if not value]
+    if missing:
+        raise HTTPException(status_code=422, detail=f"Missing credential fields: {', '.join(missing)}.")
+
+    connection.encrypted_credentials = encrypt_credentials(provided)
+    connection.credential_fields = needed
+    connection.connection_status = PENDING
+    connection.validation_status = "unvalidated"
+    connection.last_error = None
+    db.commit()
+    db.refresh(connection)
+    return connection

@@ -14,9 +14,16 @@ from sqlalchemy.orm import Session
 
 from app import binance_spot, bybit, kraken, mt5_bridge, okx, oanda
 from app.config import settings
-from app.connection_models import ConnectionCreateIn, ConnectionOut, ConnectionUpdateIn
+from app.connection_models import (
+    ConnectionCreateIn,
+    ConnectionOut,
+    ConnectionUpdateIn,
+    CredentialRotationIn,
+)
 from app.reconcile import extract_order_id, reconcile_user
+from app import reconcile_scheduler
 from app.connections import (
+    connection_health,
     creds_for,
     create_connection,
     delete_connection,
@@ -25,6 +32,7 @@ from app.connections import (
     orders_allowed,
     public_view,
     revoke_connection,
+    rotate_credentials,
     update_permissions,
     user_connection,
 )
@@ -390,3 +398,58 @@ async def connection_order(
         "confirmed": str(result.get("status", "")).upper() in {"FILLED", "PARTIALLY_FILLED"},
         "order": result,
     }
+
+@router.get("/health")
+def connections_health(user: CurrentUser, db: DbSession) -> dict:
+    """Every connection with a computed health verdict, plus how many sit in each state.
+
+    This is the answer to "can the desk trade right now, and if not, why" — not a green badge.
+    """
+    rows = list(
+        db.scalars(
+            select(VenueConnection)
+            .where(VenueConnection.user_id == user.id)
+            .order_by(VenueConnection.id)
+        )
+    )
+    items = [connection_health(row) for row in rows]
+    summary: dict[str, int] = {}
+    for item in items:
+        summary[item["health"]] = summary.get(item["health"], 0) + 1
+    return {"connections": items, "summary": summary, "total": len(items)}
+
+
+@router.post("/{connection_id}/credentials", response_model=ConnectionOut)
+def rotate_connection_credentials(
+    connection_id: int, body: CredentialRotationIn, user: CurrentUser, db: DbSession
+) -> ConnectionOut:
+    connection = user_connection(db, user, connection_id)
+    rotate_credentials(db, connection, body.credentials)
+    record_event(
+        db,
+        user,
+        connection_id=connection.id,
+        provider_id=connection.provider_id,
+        action="credentials-rotated",
+        detail=f"fields={','.join(connection.credential_fields or [])}",
+    )
+    return public_view(connection)
+
+
+@router.post("/{connection_id}/reconcile")
+async def reconcile_one_connection(connection_id: int, user: CurrentUser, db: DbSession) -> dict:
+    connection = user_connection(db, user, connection_id)
+    if connection.revoked_at is not None:
+        raise HTTPException(
+            status_code=409, detail="A revoked connection has no orders to reconcile."
+        )
+    summary = await reconcile_user(db, user.id, connection_id=connection.id)
+    summary["connection_id"] = connection.id
+    summary["provider_id"] = connection.provider_id
+    return summary
+
+
+@router.get("/reconcile/scheduler")
+def reconcile_scheduler_status(user: CurrentUser, db: DbSession) -> dict:
+    """Schedule configuration plus how many of *this user's* orders are due right now."""
+    return reconcile_scheduler.status(db, user_id=user.id)

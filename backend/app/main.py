@@ -28,6 +28,7 @@ from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.live_setup import build_readiness
 from app.reconcile import extract_order_id, reconcile_user
+from app.reconcile_scheduler import scheduler_loop as reconcile_scheduler_loop
 from app.providers import (
     METHODS as PROVIDER_METHODS,
     PERMISSION_MODES as PROVIDER_PERMISSION_MODES,
@@ -201,12 +202,17 @@ async def lifespan(_: FastAPI):
     ensure_schema_upgrades()
     configure_breakers()
     retention_task = asyncio.create_task(retention_loop())
+    tasks = [retention_task]
+    if settings.reconcile_scheduler_enabled:
+        tasks.append(asyncio.create_task(reconcile_scheduler_loop()))
     try:
         yield
     finally:
-        retention_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await retention_task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(
