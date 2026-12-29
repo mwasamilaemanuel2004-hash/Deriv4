@@ -98,3 +98,41 @@ Status vocabulary (one per row, never merged into a single badge):
 
 Only what the table above marks "added in". Nothing that was working was replaced, and no provider was
 labelled connected without a probe.
+
+## Delivered, with the test that proves it
+
+| Item | Code | Proof |
+| --- | --- | --- |
+| Connection health computed from observations (`healthy` / `stale` / `auth_expired` / `rate_limited` / `unreachable` / `rejected` / `unverified` / `revoked`) | `app/connections.py::connection_health`, `GET /api/connections/health` | `tests/test_phase7_connections.py` (health section) |
+| Credential rotation that keeps the permission mode, refuses revoked connections and never logs values | `app/connections.py::rotate_credentials`, `POST /api/connections/{id}/credentials` | same file, rotation section |
+| Per-account reconciliation | `POST /api/connections/{id}/reconcile` | same file, per-account section |
+| Scheduled reconciliation, opt-in, with settle delay and re-check window | `app/reconcile_scheduler.py`, `RECONCILE_SCHEDULER_ENABLED` | same file, scheduler section |
+| Funding capability per provider with an official handoff | `app/funding.py`, `GET /api/funding` | `tests/test_phase7_funding.py` |
+| Funding permissions on their own axis, refused while no funding API exists | `app/connections.py::update_funding_permissions`, `POST /api/connections/{id}/funding-permissions` | same file |
+| Panel shows health, funding handoff, reconcile and rotation | `frontend/src/ConnectionsPanel.tsx` | `frontend/src/__tests__/ConnectionsPanel.test.tsx`, Playwright suite |
+
+## Gap register: what is still NOT implemented, and why
+
+These are refusals, not oversights. Each one needs either a licensed partner, a signed agreement, or a
+reviewed change that cannot be tested from this repository.
+
+| Item | Status | Reason it is not claimed |
+| --- | --- | --- |
+| Existing accounts / import from a provider session | NOT_IMPLEMENTED | Importing an existing account means holding a provider session or API key that was never issued for this app. Every catalogue provider issues keys per application; there is no import API. |
+| Universal connectivity beyond the shipped adapters | PARTIAL | 35 providers are catalogued with honest per-environment status; only the adapters that exist can be verified. Adding an adapter without a live probe would be fabrication. |
+| Live trading for providers without a live adapter | BLOCKED | `orders_allowed` requires a live-capable adapter plus `LIVE_TRADING` plus `VENUE_ORDERS_ENABLED`. Nothing bypasses that gate. |
+| MCP servers / external tool connectivity | NOT_IMPLEMENTED | No MCP client, registry or trust model exists in the backend. A half-built client that cannot be verified against a real server would repeat exactly the failure mode Phase 6.9 fixed. |
+| Deposit / withdrawal execution | NOT_SUPPORTED_THROUGH_API | No catalogue provider publishes a funding API for third-party apps. The endpoint answers 501 with the provider's own page. |
+| Automatic retry of failed orders | NEVER | Out of scope by design: reconciliation reports, it does not re-submit. |
+| Post-hoc loss attribution ("why did this run lose") | DEGRADED | Reviewers explain blocked runs; there is no attribution engine over closed trades. |
+
+## Verification runs (this branch)
+
+| Command | Result |
+| --- | --- |
+| `cd backend && python -m pytest -q tests` | 175 passed, 2 skipped |
+| `cd frontend && npm test` | 52 passed |
+| `cd frontend && npx tsc --noEmit` | clean |
+| `cd frontend && npm run build` | built |
+| `cd frontend && npx playwright test` | 66 passed |
+
