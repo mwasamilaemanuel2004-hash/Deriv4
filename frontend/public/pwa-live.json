@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-29T15:03:08.319Z",
+  "verified_at": "2026-12-29T15:19:34.447Z",
   "url": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
   "origin": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
   "https": true,
@@ -21,9 +21,13 @@
   "service_worker": {
     "supported": true,
     "scope": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev/",
-    "state": null,
-    "controller": null,
-    "script": null
+    "state": "activated",
+    "controller": "activated",
+    "script": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev/sw.js",
+    "caches": [
+      "mwasa-pages-v4",
+      "mwasa-static-v4"
+    ]
   },
   "rendered": {
     "rootChildren": 1,

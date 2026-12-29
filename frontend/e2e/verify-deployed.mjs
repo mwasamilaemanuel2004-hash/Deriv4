@@ -30,26 +30,25 @@ const installability = await session.send("Page.getInstallabilityErrors");
 const manifestIcons = await session.send("Page.getManifestIcons").catch(() => ({ primaryIcon: null }));
 
 const origin = new URL(url).origin;
+// Poll inside the page: an outer waitForFunction raced with activation and reported "no worker" while one was live.
 let worker = { supported: false };
 try {
-  await page.waitForFunction(
-    async () => {
-      if (!("serviceWorker" in navigator)) return false;
-      const registration = await navigator.serviceWorker.getRegistration();
-      return Boolean(registration?.active && navigator.serviceWorker.controller);
-    },
-    undefined,
-    { timeout: 30_000 },
-  ).catch(() => undefined);
   worker = await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) return { supported: false };
-    const registration = await navigator.serviceWorker.getRegistration();
+    const deadline = Date.now() + 30_000;
+    let registration = await navigator.serviceWorker.getRegistration();
+    while (Date.now() < deadline) {
+      registration = await navigator.serviceWorker.getRegistration();
+      if (registration?.active?.state === "activated") break;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
     return {
       supported: true,
       scope: registration?.scope ?? null,
       state: registration?.active?.state ?? null,
       controller: navigator.serviceWorker.controller?.state ?? null,
       script: registration?.active?.scriptURL ?? null,
+      caches: await caches.keys(),
     };
   });
 } catch (error) {

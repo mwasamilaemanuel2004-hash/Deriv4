@@ -51,7 +51,7 @@ These were real defects, not missing files:
 | Edge Android | yes (same engine) | no | no | no | unknown | no device |
 | Firefox desktop 132 | yes | 10/10 | yes (scope/SW/update) | no | **no by design** (no prompt API) | Firefox has no install UI |
 | Firefox Android | yes | no | no | no | manual menu entry | no device |
-| Safari engine (WebKit 18, CI headless) | yes | 10/10 (`pwa-e2e` run 52549475988) | yes (scope/SW/update/offline caches) | no | Add to Dock on macOS 17+ | real macOS Safari and iOS not exercised |
+| Safari engine (WebKit 18.2, CI headless) | yes | 10/10 (`pwa-e2e` run 52550047148) | yes (scope/SW/update/offline caches) | no | Add to Dock on macOS 17+ | real macOS Safari and iOS not exercised |
 | iPhone Safari | yes (manual instructions) | **no** | no | **no** | Add to Home Screen | no device or simulator |
 | iPad Safari | yes (iPadOS detection) | **no** | no | **no** | Add to Home Screen | no device or simulator |
 
