@@ -11,6 +11,14 @@ export class ApiError extends Error {
 // calls echo the CSRF cookie in a header, and a 401 triggers one refresh attempt before giving up.
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
+// Empty for the web build (same origin). A desktop/Android bundle sets VITE_API_BASE at build time so the
+// wrapper can talk to the deployment the operator names, without hard-coding a host in source.
+const API_BASE = ((import.meta.env?.VITE_API_BASE as string | undefined) ?? "").replace(/\/$/, "");
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 function csrfToken(): string | null {
   const match = document.cookie.match(/(?:^|; )deriv4_csrf=([^;]*)/);
   return match ? decodeURIComponent(match[1]) : null;
@@ -21,7 +29,7 @@ let refreshing: Promise<boolean> | null = null;
 async function refreshSession(): Promise<boolean> {
   refreshing ??= (async () => {
     const csrf = csrfToken();
-    const response = await fetch("/api/auth/refresh", {
+    const response = await fetch(apiUrl("/api/auth/refresh"), {
       method: "POST",
       credentials: "same-origin",
       headers: csrf ? { "X-CSRF-Token": csrf } : {},
@@ -35,7 +43,7 @@ async function refreshSession(): Promise<boolean> {
 
 export async function logout(): Promise<void> {
   const csrf = csrfToken();
-  await fetch("/api/auth/logout", {
+  await fetch(apiUrl("/api/auth/logout"), {
     method: "POST",
     credentials: "same-origin",
     headers: csrf ? { "X-CSRF-Token": csrf } : {},
@@ -50,7 +58,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set("Content-Type", "application/json");
     const csrf = csrfToken();
     if (csrf && UNSAFE.has(method)) headers.set("X-CSRF-Token", csrf);
-    return fetch(`/api${path}`, { ...init, headers, credentials: "same-origin" });
+    return fetch(apiUrl(`/api${path}`), { ...init, headers, credentials: "same-origin" });
   }
 
   let response = await send();
