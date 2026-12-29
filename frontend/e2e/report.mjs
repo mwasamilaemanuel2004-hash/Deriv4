@@ -3,7 +3,7 @@
  * Nothing is invented: a browser row exists only if that project actually ran.
  */
 import { readFileSync, writeFileSync } from "node:fs";
-import { chromium, firefox } from "@playwright/test";
+import { chromium, firefox, webkit } from "@playwright/test";
 
 const results = JSON.parse(readFileSync(new URL("../e2e-results.json", import.meta.url), "utf8"));
 const manifest = JSON.parse(readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"));
@@ -11,7 +11,7 @@ const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 const swVersion = sw.match(/const SW_VERSION = "([^"]+)"/)?.[1] ?? null;
 
 const engineVersions = {};
-for (const [engine, launcher] of [["Chromium", chromium], ["Firefox", firefox]]) {
+for (const [engine, launcher] of [["Chromium", chromium], ["Firefox", firefox], ["WebKit", webkit]]) {
   try {
     const browser = await launcher.launch();
     engineVersions[engine] = browser.version();
@@ -43,11 +43,19 @@ function walk(suite) {
 }
 for (const suite of results.suites ?? []) walk(suite);
 
-const engineFor = (project) => (project.startsWith("firefox") ? "Firefox" : "Chromium");
+// A project must map to its own engine; falling back to Chromium silently mislabelled WebKit rows as Firefox.
+const engineFor = (project) =>
+  project.startsWith("firefox") ? "Firefox" : project.startsWith("webkit") ? "WebKit" : "Chromium";
+const labelFor = (project) => {
+  if (project === "chromium") return "Chrome (headless)";
+  if (project === "chromium-mobile") return "Chrome mobile emulation (Pixel 7)";
+  if (project === "firefox") return "Firefox (headless)";
+  if (project === "webkit") return "Safari engine (WebKit, headless)";
+  return project;
+};
 const browsers = [...byProject.entries()]
   .map(([project, entry]) => ({
-    browser:
-      project === "chromium" ? "Chrome (headless)" : project === "chromium-mobile" ? "Chrome mobile emulation (Pixel 7)" : "Firefox (headless)",
+    browser: labelFor(project),
     engine: engineFor(project),
     version: engineVersions[engineFor(project)] ?? "unknown",
     result: entry.checks.every((check) => check.passed) ? "PASS" : "FAIL",
@@ -59,7 +67,7 @@ const payload = {
   generated_at: new Date().toISOString().slice(0, 10),
   manifest_id: manifest.id,
   sw_version: swVersion,
-  source: "playwright (chromium, chromium-mobile, firefox)",
+  source: `playwright (${[...byProject.keys()].join(", ")})`,
   browsers,
   not_run: [
     "WebKit/Safari engine: Playwright's WebKit needs libicu66/libevent-2.1-7, absent from this image; CI runs it with --with-deps.",
