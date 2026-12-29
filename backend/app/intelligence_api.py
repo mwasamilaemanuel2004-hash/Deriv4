@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import detection, diagnosis, performance
+from app import capabilities, detection, diagnosis, performance
 from app.database import get_db
 from app.models import OrderAudit, ReconciliationEvent, TickSample, Trade, User
 from app.security import get_current_user
@@ -20,6 +20,25 @@ router = APIRouter(prefix="/api/intelligence", tags=["intelligence"])
 
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+@router.get("/capabilities")
+def provider_capabilities() -> dict:
+    """What each provider can do today, and what every claim rests on."""
+    return {"summary": capabilities.summary(), "providers": capabilities.all_matrices()}
+
+
+@router.get("/capabilities/{provider_id}")
+def provider_capability(provider_id: str) -> dict:
+    try:
+        rows = capabilities.matrix(provider_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="No such provider in the catalogue.") from exc
+    return {
+        "provider_id": provider_id,
+        "capabilities": [row.as_dict() for row in rows],
+        "verified": [row.capability for row in rows if row.status == capabilities.VERIFIED],
+    }
 
 
 @router.get("/performance")

@@ -440,6 +440,15 @@ def rotate_connection_credentials(
     return public_view(connection)
 
 
+@router.get("/{connection_id}/live-readiness")
+def connection_live_readiness(connection_id: int, user: CurrentUser, db: DbSession) -> dict:
+    """Every gate between this account and a real-money order, with the exact blocker named."""
+    from app.live_readiness import evaluate
+
+    connection = user_connection(db, user, connection_id)
+    return evaluate(db, user.id, connection)
+
+
 @router.post("/{connection_id}/reconcile")
 async def reconcile_one_connection(connection_id: int, user: CurrentUser, db: DbSession) -> dict:
     connection = user_connection(db, user, connection_id)
