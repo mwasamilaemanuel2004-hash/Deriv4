@@ -4,6 +4,7 @@ Binance checks the HMAC signature the client sends, and OANDA checks the bearer 
 path fails the test instead of passing silently.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -18,6 +19,11 @@ BYBIT_SECRET = "bybit-test-secret"
 BRIDGE_SECRET = "bridge-test-secret"
 BINANCE_SECRET = "test-secret"
 OANDA_TOKEN = "oanda-test-token"
+OKX_KEY = "okx-test-key"
+OKX_SECRET = "okx-test-secret"
+OKX_PASSPHRASE = "okx-test-passphrase"
+KRAKEN_KEY = "kraken-test-key"
+KRAKEN_PRIVATE = base64.b64encode(b"kraken-test-private-secret-32b").decode()
 OANDA_ACCOUNT = "101-001-1234567-001"
 
 TICKER = {
@@ -123,10 +129,75 @@ class _Handler(BaseHTTPRequestHandler):
                     },
                 },
             )
+        if path == "/api/v3/order":
+            if not self._binance_signed(parsed.query):
+                return self._send(401, {"code": -1022, "msg": "bad signature"})
+            order_id = parse_qs(parsed.query).get("orderId", [""])[0]
+            if order_id == "987654":
+                return self._send(200, {**ORDER_FILLED, "status": "FILLED"})
+            if order_id == "open-1":
+                return self._send(200, {**ORDER_FILLED, "status": "NEW", "orderId": 111})
+            return self._send(400, {"code": -2013, "msg": "Order does not exist."})
+        if path == "/v5/order/history":
+            if not self._bybit_signed("GET", parsed.query, b""):
+                return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
+            order_id = parse_qs(parsed.query).get("orderId", [""])[0]
+            if order_id != "bybit-order-1":
+                return self._send(200, {"retCode": 0, "result": {"list": []}})
+            return self._send(
+                200,
+                {"retCode": 0, "result": {"list": [{"orderId": "bybit-order-1", "orderStatus": "Filled"}]}},
+            )
+        if path == "/api/v5/trade/order":
+            if not self._okx_signed("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), ""):
+                return self._send(401, {"code": "50113", "msg": "Invalid OK-ACCESS-SIGN"})
+            query_map = parse_qs(parsed.query)
+            if query_map.get("ordId", [""])[0] != "okx-order-1":
+                return self._send(200, {"code": "0", "msg": "", "data": []})
+            return self._send(
+                200, {"code": "0", "msg": "", "data": [{"ordId": "okx-order-1", "state": "filled"}]}
+            )
         if path == "/v5/order/realtime":
             if not self._bybit_signed("GET", parsed.query, b""):
                 return self._send(401, {"retCode": 10003, "retMsg": "invalid signature"})
             return self._send(200, {"retCode": 0, "retMsg": "OK", "result": {"list": []}})
+        if path == "/api/v5/market/ticker":
+            if query.get("instId", [""])[0] != "BTC-USDT":
+                return self._send(200, {"code": "51001", "msg": "Instrument ID does not exist"})
+            return self._send(200, {"code": "0", "msg": "", "data": [{"instId": "BTC-USDT",
+                                                                     "last": "50000"}]})
+        if path == "/api/v5/account/balance":
+            if not self._okx_signed("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), ""):
+                return self._send(401, {"code": "50113", "msg": "Invalid OK-ACCESS-SIGN"})
+            return self._send(
+                200,
+                {
+                    "code": "0",
+                    "msg": "",
+                    "data": [
+                        {
+                            "totalEq": "1250.5",
+                            "details": [
+                                {"ccy": "USDT", "availBal": "1200", "eq": "1250.5"},
+                                {"ccy": "BTC", "availBal": "0.001", "eq": "0.001"},
+                            ],
+                        }
+                    ],
+                },
+            )
+        if path == "/api/v5/trade/orders-pending":
+            if not self._okx_signed("GET", parsed.path + ("?" + parsed.query if parsed.query else ""), ""):
+                return self._send(401, {"code": "50113", "msg": "Invalid OK-ACCESS-SIGN"})
+            return self._send(200, {"code": "0", "msg": "", "data": []})
+
+        if path == "/0/public/Ticker":
+            if query.get("pair", [""])[0] != "XBTUSDT":
+                return self._send(200, {"error": ["EQuery:Unknown asset pair"], "result": {}})
+            return self._send(
+                200,
+                {"error": [], "result": {"XXBTZUSD": {"c": ["50000.0", "0.01"], "a": ["50001.0"]}}},
+            )
+
         if path == "/api/v3/time":
             return self._send(200, {"serverTime": 1730000000000})
         if path == "/api/v3/ping":
@@ -207,6 +278,32 @@ class _Handler(BaseHTTPRequestHandler):
                 },
             )
 
+        if parsed.path == "/api/v5/trade/order":
+            if not self._okx_signed("POST", parsed.path, raw.decode()):
+                return self._send(401, {"code": "50113", "msg": "Invalid OK-ACCESS-SIGN"})
+            if body.get("ordType") != "market" or body.get("tdMode") != "cash":
+                return self._send(200, {"code": "0", "data": [{"sCode": "51000", "sMsg": "bad order"}]})
+            self.server.last_order = body  # tests assert on the sizing
+            return self._send(
+                200, {"code": "0", "msg": "", "data": [{"ordId": "okx-order-1", "sCode": "0", "sMsg": ""}]}
+            )
+
+        if parsed.path in {"/0/private/Balance", "/0/private/AddOrder", "/0/private/OpenOrders"}:
+            if not self._kraken_signed(parsed.path, raw.decode()):
+                return self._send(200, {"error": ["EAPI:Invalid key"], "result": {}})
+            if parsed.path == "/0/private/Balance":
+                return self._send(200, {"error": [], "result": {"ZUSD": "1000.0000", "XXBT": "0.01000000"}})
+            if parsed.path == "/0/private/OpenOrders":
+                return self._send(200, {"error": [], "result": {"open": {}}})
+            params = parse_qs(raw.decode())
+            if params.get("ordertype", [""])[0] != "market":
+                return self._send(200, {"error": ["EGeneral:Invalid arguments"], "result": {}})
+            self.server.last_order = {key: value[0] for key, value in params.items()}
+            return self._send(
+                200,
+                {"error": [], "result": {"txid": ["KRAKEN-ORDER-1"], "descr": {"order": "buy 0.001 XBTUSDT"}}},
+            )
+
         if parsed.path.endswith("/orders"):
             if not self._oanda_authed():
                 return self._send(401, {"errorMessage": "bad token"})
@@ -242,6 +339,38 @@ class _Handler(BaseHTTPRequestHandler):
             f"{timestamp}{BYBIT_KEY}{recv_window}{payload}".encode(),
             hashlib.sha256,
         ).hexdigest()
+        return hmac.compare_digest(expected, signature)
+
+    def _okx_signed(self, method: str, request_path: str, body: str) -> bool:
+        if self.headers.get("OK-ACCESS-KEY") != OKX_KEY:
+            return False
+        if self.headers.get("OK-ACCESS-PASSPHRASE") != OKX_PASSPHRASE:
+            return False
+        timestamp = self.headers.get("OK-ACCESS-TIMESTAMP", "")
+        signature = self.headers.get("OK-ACCESS-SIGN", "")
+        if not timestamp or not signature:
+            return False
+        expected = base64.b64encode(
+            hmac.new(
+                OKX_SECRET.encode(), f"{timestamp}{method.upper()}{request_path}{body}".encode(),
+                hashlib.sha256,
+            ).digest()
+        ).decode()
+        return hmac.compare_digest(expected, signature)
+
+    def _kraken_signed(self, path: str, postdata: str) -> bool:
+        if self.headers.get("API-Key") != KRAKEN_KEY:
+            return False
+        signature = self.headers.get("API-Sign", "")
+        if not signature:
+            return False
+        expected = base64.b64encode(
+            hmac.new(
+                base64.b64decode(KRAKEN_PRIVATE),
+                path.encode() + hashlib.sha256(postdata.encode()).digest(),
+                hashlib.sha512,
+            ).digest()
+        ).decode()
         return hmac.compare_digest(expected, signature)
 
     def _oanda_authed(self) -> bool:

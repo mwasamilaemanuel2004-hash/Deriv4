@@ -1,0 +1,70 @@
+name: PWA compatibility
+
+on:
+  push:
+    branches: [feature/provider-catalogue-permissions]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/pwa-e2e.yml"
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # --with-deps is what makes WebKit (the Safari engine) runnable; it needs libicu66/libevent-2.1-7.
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Microsoft Edge (optional)
+        id: edge
+        continue-on-error: true
+        run: npx playwright install msedge
+      - run: npm run build
+      - name: Unit tests (validation, malformed responses, error boundary)
+        run: npm test
+      - name: Header and MIME contract (real nginx)
+        # nginx replaces inherited add_header sets per block, so this runs the shipped config rather than
+        # trusting the file by inspection.
+        run: |
+          docker run -d --name headers -p 8080:80 \
+            -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+            -v "$PWD/security-headers.conf:/etc/nginx/snippets/security-headers.conf:ro" \
+            -v "$PWD/dist:/usr/share/nginx/html:ro" nginx:1.27-alpine
+          for _ in $(seq 1 20); do curl -sf -o /dev/null http://127.0.0.1:8080/ && break; sleep 1; done
+          node e2e/check-headers.mjs http://127.0.0.1:8080 || { docker logs headers; exit 1; }
+          docker rm -f headers
+      - name: Run the PWA suite across Chromium, Firefox, WebKit and Edge
+        env:
+          PW_WEBKIT: "1"
+          # Only enable the Edge project when the binary actually installed.
+          PW_EDGE: ${{ steps.edge.outcome == 'success' && '1' || '' }}
+        run: npx playwright test
+      - name: Write the evidence files
+        run: node e2e/report.mjs
+      - name: Fail if any browser profile did not pass
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("../docs/pwa-verification.json"))
+          for browser in data["browsers"]:
+              print(f"{browser['browser']:<38} {browser['engine']:<10} {browser['version']:<16} {browser['result']}")
+          failed = [b["browser"] for b in data["browsers"] if b["result"] != "PASS"]
+          if failed:
+              print("failed:", failed)
+              sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa-evidence
+          path: |
+            docs/pwa-verification.json
+            frontend/e2e-results.json

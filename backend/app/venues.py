@@ -55,6 +55,8 @@ class VenueSpec:
     notes: str
     read_only_ready: bool = False
     trade_path: str = "not implemented"
+    official_url: str = ""
+    oauth: bool = False
 
     def environments(self) -> tuple[EnvSpec, EnvSpec]:
         return (self.demo, self.live)
@@ -70,6 +72,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="WebSocket buy/proposal",
         auth="API token per account, encrypted at rest",
         docs="https://api.deriv.com",
+        official_url="https://deriv.com",
         demo=EnvSpec(
             mode="demo",
             host="ws.derivws.com (virtual accounts)",
@@ -98,6 +101,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="REST signed (HMAC SHA256)",
         auth="API key + secret per environment",
         docs="https://developers.binance.com/docs/binance-spot-api-docs",
+        official_url="https://www.binance.com",
         demo=EnvSpec(
             mode="demo",
             host="testnet.binance.vision",
@@ -126,6 +130,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="REST v5 signed (HMAC)",
         auth="API key + secret per environment",
         docs="https://bybit-exchange.github.io/docs/v5/intro",
+        official_url="https://www.bybit.com",
         demo=EnvSpec(
             mode="demo",
             host="api-demo.bybit.com",
@@ -153,6 +158,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="REST v20 (bearer token)",
         auth="Personal access token per environment",
         docs="https://developer.oanda.com/rest-live-v20/introduction/",
+        official_url="https://www.oanda.com",
         demo=EnvSpec(
             mode="demo",
             host="api-fxpractice.oanda.com",
@@ -180,6 +186,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="FIX 4.4",
         auth="Account credentials over a FIX session",
         docs="https://www.fxcm.com/markets/api/",
+        official_url="https://www.fxcm.com",
         demo=EnvSpec(
             mode="demo",
             host="FIX demo session",
@@ -204,6 +211,8 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="Web API / TWS API",
         auth="OAuth 1.0a or a gateway session with 2FA",
         docs="https://www.interactivebrokers.com/campus/ibkr-api-page/",
+        official_url="https://www.interactivebrokers.com",
+        oauth=True,
         demo=EnvSpec(
             mode="demo",
             host="api.ibkr.com (paper account)",
@@ -228,6 +237,8 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="Open API gRPC over TLS",
         auth="OAuth application + per-broker account id",
         docs="https://help.ctrader.com/open-api/",
+        official_url="https://ctrader.com",
+        oauth=True,
         demo=EnvSpec(
             mode="demo",
             host="demo.ctraderapi.com:5035",
@@ -245,6 +256,62 @@ VENUES: tuple[VenueSpec, ...] = (
         notes="Not wired: needs a protobuf client and OAuth token refresh.",
     ),
     VenueSpec(
+        id="okx",
+        name="OKX",
+        asset_classes=("crypto",),
+        market_data="REST public (/api/v5/market/*)",
+        trading="REST signed (HMAC SHA256, base64)",
+        auth="API key + secret + passphrase per environment",
+        docs="https://www.okx.com/docs-v5/en/",
+        official_url="https://www.okx.com",
+        demo=EnvSpec(
+            mode="demo",
+            host="www.okx.com (x-simulated-trading: 1)",
+            probe_url="https://www.okx.com/api/v5/public/time",
+            credentials=("OKX_DEMO_API_KEY", "OKX_DEMO_API_SECRET", "OKX_DEMO_PASSPHRASE"),
+            notes="Demo trading is the same host plus the simulated-trading header; keys are demo keys.",
+            order_ready=True,
+        ),
+        live=EnvSpec(
+            mode="live",
+            host="www.okx.com",
+            probe_url="https://www.okx.com/api/v5/public/time",
+            credentials=("OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE"),
+            notes="Live keys need Trade permission and an IP allowlist; withdrawal scope stays off.",
+            order_ready=True,
+        ),
+        notes="Spot market orders are quote-sized on buy, base-sized on sell using the last price.",
+        trade_path="implemented (demo + live)",
+    ),
+    VenueSpec(
+        id="kraken",
+        name="Kraken",
+        asset_classes=("crypto",),
+        market_data="REST public (/0/public/*)",
+        trading="REST signed (API-Sign: HMAC SHA512)",
+        auth="API key + private key (base64)",
+        docs="https://docs.kraken.com/api/",
+        official_url="https://www.kraken.com",
+        demo=EnvSpec(
+            mode="demo",
+            host="api.kraken.com (no sandbox published)",
+            probe_url="https://api.kraken.com/0/public/Time",
+            credentials=("KRAKEN_API_KEY", "KRAKEN_API_PRIVATE_KEY"),
+            notes="Kraken publishes no spot sandbox, so there is no demo book to route to.",
+            order_ready=False,
+        ),
+        live=EnvSpec(
+            mode="live",
+            host="api.kraken.com",
+            probe_url="https://api.kraken.com/0/public/Time",
+            credentials=("KRAKEN_API_KEY", "KRAKEN_API_PRIVATE_KEY"),
+            notes="Orders are live-only; volumes are converted from quote value at the last price.",
+            order_ready=True,
+        ),
+        notes="Live-only by provider design: a 'demo' connection is refused instead of hitting the real book.",
+        trade_path="implemented (live only; no provider sandbox)",
+    ),
+    VenueSpec(
         id="mt5_exness",
         name="MetaTrader 5 (Exness and other MT5 brokers)",
         asset_classes=("forex", "metals", "indices", "crypto", "stocks"),
@@ -252,6 +319,7 @@ VENUES: tuple[VenueSpec, ...] = (
         trading="MT5 terminal protocol",
         auth="Broker login + password + server name",
         docs="https://www.mql5.com/en/docs/python_metatrader5",
+        official_url="https://www.exness.com",
         demo=EnvSpec(
             mode="demo",
             host="broker demo server",

@@ -1,0 +1,105 @@
+{
+  "generated_at": "2026-12-29T15:58:56.453Z",
+  "built_from_commit": "32e99ca",
+  "release": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/tag/v0.1.0-phase6",
+  "hashed_files": true,
+  "all_ok": true,
+  "artifacts": [
+    {
+      "name": "Web application",
+      "platform": "web",
+      "link": "not-published",
+      "ok": true
+    },
+    {
+      "name": "Installable web app (PWA)",
+      "platform": "pwa",
+      "link": "not-published",
+      "ok": true
+    },
+    {
+      "name": "Android APK (debug-signed)",
+      "platform": "android",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-debug.apk",
+      "sha256": "aa16ff19e206c1e775e1cefc416b08b06b9e2a6d4f7f72a0adcc91f2b14d1643",
+      "status": 200,
+      "size_bytes": 3843666,
+      "size_matches": true,
+      "sha256_actual": "aa16ff19e206c1e775e1cefc416b08b06b9e2a6d4f7f72a0adcc91f2b14d1643",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "Android AAB (release, unsigned)",
+      "platform": "android",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-release.aab",
+      "sha256": "9f37bc28d5407ed5f8d97c2a4df4a13791b48f600f2a60632d5b80d8ff801f11",
+      "status": 200,
+      "size_bytes": 2849229,
+      "size_matches": true,
+      "sha256_actual": "9f37bc28d5407ed5f8d97c2a4df4a13791b48f600f2a60632d5b80d8ff801f11",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "Windows installer (NSIS, x64)",
+      "platform": "windows",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-setup.exe",
+      "sha256": "adc40810eefc49dc6fed374d14368a0cae8294d47c1efcdc731a4798e820c3cc",
+      "status": 200,
+      "size_bytes": 1186229,
+      "size_matches": true,
+      "sha256_actual": "adc40810eefc49dc6fed374d14368a0cae8294d47c1efcdc731a4798e820c3cc",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "Windows portable (x64)",
+      "platform": "windows",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-portable.exe",
+      "sha256": "1d00d6e1d4dc0d4fec7ef66f05e81c121fb9d91836a7460ea7ce4eb0793aa6de",
+      "status": 200,
+      "size_bytes": 3168256,
+      "size_matches": true,
+      "sha256_actual": "1d00d6e1d4dc0d4fec7ef66f05e81c121fb9d91836a7460ea7ce4eb0793aa6de",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "Linux .deb (amd64)",
+      "platform": "linux",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.deb",
+      "sha256": "e56ccb8d80ef3f369e1b86fd812bbcfed5604ef333b1ff3679f9719fb544277e",
+      "status": 200,
+      "size_bytes": 1596100,
+      "size_matches": true,
+      "sha256_actual": "e56ccb8d80ef3f369e1b86fd812bbcfed5604ef333b1ff3679f9719fb544277e",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "Linux AppImage (amd64)",
+      "platform": "linux",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.AppImage",
+      "sha256": "863815a3b50dcc69bd54ed52b6e64b87de2bfcd5bb20eb47ef6479fda179a096",
+      "status": 200,
+      "size_bytes": 85228024,
+      "size_matches": true,
+      "sha256_actual": "863815a3b50dcc69bd54ed52b6e64b87de2bfcd5bb20eb47ef6479fda179a096",
+      "sha256_matches": true,
+      "ok": true
+    },
+    {
+      "name": "iOS / iPadOS",
+      "platform": "ios",
+      "link": "not-published",
+      "ok": true
+    },
+    {
+      "name": "macOS desktop",
+      "platform": "macos",
+      "link": "not-published",
+      "ok": true
+    }
+  ]
+}

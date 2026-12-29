@@ -11,6 +11,7 @@ import time
 import urllib.parse
 
 from app.config import settings
+from app.creds import Creds
 from app.venue_http import VenueHttpError, request_json
 
 Mode = str
@@ -25,7 +26,11 @@ def _base(mode: Mode) -> str:
     return url.rstrip("/")
 
 
-def _keys(mode: Mode) -> tuple[str, str]:
+def _keys(mode: Mode, creds: Creds | None = None) -> tuple[str, str]:
+    if creds is not None:
+        if mode == "demo":
+            return creds.get("binance_api_key"), creds.get("binance_api_secret")
+        return creds.get("binance_live_api_key"), creds.get("binance_live_api_secret")
     if mode == "demo":
         return settings.binance_api_key, settings.binance_api_secret
     return settings.binance_live_api_key, settings.binance_live_api_secret
@@ -40,8 +45,14 @@ def _sign(params: dict[str, str], secret: str) -> str:
     return f"{encoded}&signature={signature}"
 
 
-def _call(mode: Mode, method: str, path: str, params: dict[str, str] | None = None) -> dict:
-    key, secret = _keys(mode)
+def _call(
+    mode: Mode,
+    method: str,
+    path: str,
+    params: dict[str, str] | None = None,
+    creds: Creds | None = None,
+) -> dict:
+    key, secret = _keys(mode, creds)
     if not key or not secret:
         names = (
             "BINANCE_API_KEY/BINANCE_API_SECRET"
@@ -59,8 +70,8 @@ async def server_time(mode: Mode = "demo") -> dict:
     )
 
 
-async def account(mode: Mode = "demo") -> dict:
-    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/account")
+async def account(mode: Mode = "demo", creds: Creds | None = None) -> dict:
+    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/account", None, creds)
     balances = [
         {"asset": entry["asset"], "free": entry["free"], "locked": entry["locked"]}
         for entry in payload.get("balances", [])
@@ -78,7 +89,7 @@ async def account(mode: Mode = "demo") -> dict:
 
 
 async def place_market_order(
-    symbol: str, side: str, quote_amount: str, mode: Mode = "demo"
+    symbol: str, side: str, quote_amount: str, mode: Mode = "demo", creds: Creds | None = None
 ) -> dict:
     """Market order sized in quote currency, so the stake cap maps straight onto quoteOrderQty."""
     side = side.upper()
@@ -96,6 +107,7 @@ async def place_market_order(
             "quoteOrderQty": str(quote_amount),
             "newOrderRespType": "FULL",
         },
+        creds,
     )
     return {
         "venue": "binance",
@@ -110,9 +122,11 @@ async def place_market_order(
     }
 
 
-async def open_orders(symbol: str | None = None, mode: Mode = "demo") -> list[dict]:
+async def open_orders(
+    symbol: str | None = None, mode: Mode = "demo", creds: Creds | None = None
+) -> list[dict]:
     params = {"symbol": symbol.upper()} if symbol else {}
-    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/openOrders", params)
+    payload = await asyncio.to_thread(_call, mode, "GET", "/api/v3/openOrders", params, creds)
     return [
         {
             "order_id": order.get("orderId"),
@@ -127,9 +141,25 @@ async def open_orders(symbol: str | None = None, mode: Mode = "demo") -> list[di
     ]
 
 
-async def cancel_order(symbol: str, order_id: str, mode: Mode = "demo") -> dict:
+async def order_status(
+    symbol: str, order_id: str, mode: Mode = "demo", creds: Creds | None = None
+) -> dict:
+    """The venue's own view of one order. Absence raises, which reconciliation treats as "unknown to venue"."""
+    return await asyncio.to_thread(
+        _call, mode, "GET", "/api/v3/order", {"symbol": symbol.upper(), "orderId": order_id}, creds
+    )
+
+
+async def cancel_order(
+    symbol: str, order_id: str, mode: Mode = "demo", creds: Creds | None = None
+) -> dict:
     payload = await asyncio.to_thread(
-        _call, mode, "DELETE", "/api/v3/order", {"symbol": symbol.upper(), "orderId": str(order_id)}
+        _call,
+        mode,
+        "DELETE",
+        "/api/v3/order",
+        {"symbol": symbol.upper(), "orderId": str(order_id)},
+        creds,
     )
     return {"order_id": payload.get("orderId"), "status": payload.get("status")}
 

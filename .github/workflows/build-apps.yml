@@ -1,0 +1,197 @@
+name: Build apps
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feature/provider-catalogue-permissions]
+    paths:
+      - "desktop/**"
+      - "mobile/**"
+      - "frontend/**"
+      - ".github/workflows/build-apps.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  pwa-check:
+    name: PWA assets
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build the web client
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - name: Verify manifest, service worker and icons are shipped
+        run: |
+          set -eu
+          test -f frontend/dist/manifest.webmanifest
+          test -f frontend/dist/sw.js
+          test -f frontend/dist/icon-192.png
+          test -f frontend/dist/icon-512.png
+          python3 - <<'PY'
+          import json, pathlib
+          manifest = json.loads(pathlib.Path("frontend/dist/manifest.webmanifest").read_text())
+          assert manifest["display"] == "standalone", manifest["display"]
+          # start_url carries a source tag, so it is checked against the scope instead of the literal "/".
+          assert manifest["scope"] == "/", manifest["scope"]
+          assert manifest["start_url"].startswith("/"), manifest["start_url"]
+          assert manifest.get("id"), "a stable install identity is required"
+          png = [i for i in manifest["icons"] if i["type"] == "image/png"]
+          assert len(png) >= 4, png
+          assert any(int(i["sizes"].split("x")[0]) >= 144 for i in png), png
+          assert any("maskable" in (i.get("purpose") or "") for i in png), png
+          sw = pathlib.Path("frontend/dist/sw.js").read_text()
+          assert "SW_VERSION" in sw and "precacheShell" in sw, "worker must precache the shell"
+          print("manifest ok:", manifest["name"], [icon["sizes"] for icon in png])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa-dist
+          path: frontend/dist
+
+  desktop-windows:
+    name: Windows desktop (NSIS)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Build the web client the shell bundles
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - name: Install Tauri CLI
+        run: |
+          cd desktop
+          npm install
+      - name: Build the NSIS installer
+        run: |
+          cd desktop
+          npx tauri build --bundles nsis
+      - name: Checksums and metadata
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $files = Get-ChildItem -Recurse -Path desktop/src-tauri/target/release -Include *.exe
+          $meta = @()
+          foreach ($f in $files) {
+            Copy-Item $f.FullName "artifacts/$($f.Name)"
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            $meta += [pscustomobject]@{ name = $f.Name; size = $f.Length; sha256 = $hash }
+            Write-Host "$($f.Name) $($f.Length) bytes sha256=$hash"
+          }
+          $json = @{ platform = "windows"; arch = "x64"; commit = "${{ github.sha }}"; files = $meta }
+          $json | ConvertTo-Json -Depth 5 | Out-File -Encoding utf8 artifacts/windows.json
+          Get-ChildItem desktop/src-tauri/target/release/bundle/nsis -Include *.exe -Recurse |
+            ForEach-Object { Copy-Item $_.FullName "artifacts/$($_.Name)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwasa-windows
+          path: artifacts
+
+  desktop-linux:
+    name: Linux desktop (.deb / AppImage)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Linux bundle dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf \
+            libgtk-3-dev build-essential curl wget file libssl-dev
+      - name: Build the web client
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - name: Install Tauri CLI and build bundles
+        run: |
+          cd desktop
+          npm install
+          npx tauri build --bundles deb appimage
+      - name: Checksums
+        run: |
+          mkdir -p artifacts
+          find desktop/src-tauri/target/release/bundle -type f \( -name "*.deb" -o -name "*.AppImage" \) -exec cp {} artifacts/ \;
+          cd artifacts && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwasa-linux
+          path: artifacts
+
+  android:
+    name: Android (APK + AAB)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Use the runner's Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" | tail -3
+      - name: Build the web client
+        run: |
+          cd frontend
+          npm ci
+          npm run build
+      - name: Create the Android project
+        run: |
+          cd mobile
+          npm install
+          npx cap add android
+          npx cap sync android
+      - name: App identity and permissions
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import pathlib, re
+          conf = pathlib.Path("mobile/android/app/src/main/AndroidManifest.xml")
+          text = conf.read_text()
+          assert 'android.permission.INTERNET' in text or 'INTERNET' in text, "INTERNET permission missing"
+          print("manifest has INTERNET:", "INTERNET" in text)
+          build = pathlib.Path("mobile/android/app/build.gradle")
+          gradle = build.read_text()
+          assert 'ai.mwasa.mobile' in gradle, "applicationId missing"
+          print("applicationId ok")
+          PY
+      - name: Gradle build (debug APK + release AAB)
+        run: |
+          cd mobile/android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug bundleRelease
+      - name: Checksums
+        run: |
+          mkdir -p artifacts
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk artifacts/ || true
+          cp mobile/android/app/build/outputs/bundle/release/app-release.aab artifacts/ || true
+          cd artifacts && ls -la && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mwasa-android
+          path: artifacts

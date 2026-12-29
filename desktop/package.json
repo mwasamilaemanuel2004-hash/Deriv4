@@ -1,0 +1,15 @@
+{
+  "name": "mwasa-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tauri shell for the MWASA AI web client",
+  "scripts": {
+    "build": "tauri build",
+    "build:windows": "tauri build --bundles nsis",
+    "build:linux": "tauri build --bundles deb appimage",
+    "dev": "tauri dev"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

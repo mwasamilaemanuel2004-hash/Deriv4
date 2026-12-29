@@ -12,6 +12,7 @@ import time
 import urllib.parse
 
 from app.config import settings
+from app.creds import Creds
 from app.venue_http import VenueHttpError, request_json
 
 
@@ -24,14 +25,20 @@ def _base(mode: str) -> str:
     return url.rstrip("/")
 
 
-def _keys(mode: str) -> tuple[str, str]:
+def _keys(mode: str, creds: Creds | None = None) -> tuple[str, str]:
+    if creds is not None:
+        if mode == "demo":
+            return creds.get("bybit_demo_api_key"), creds.get("bybit_demo_api_secret")
+        return creds.get("bybit_api_key"), creds.get("bybit_api_secret")
     if mode == "demo":
         return settings.bybit_demo_api_key, settings.bybit_demo_api_secret
     return settings.bybit_api_key, settings.bybit_api_secret
 
 
-def _signed(mode: str, method: str, path: str, params: dict | None = None) -> dict:
-    key, secret = _keys(mode)
+def _signed(
+    mode: str, method: str, path: str, params: dict | None = None, creds: Creds | None = None
+) -> dict:
+    key, secret = _keys(mode, creds)
     if not key or not secret:
         names = (
             "BYBIT_DEMO_API_KEY/BYBIT_DEMO_API_SECRET"
@@ -74,9 +81,9 @@ async def server_time(mode: str = "demo") -> dict:
     return {"venue": "bybit", "mode": mode, "host": _base(mode), **payload.get("result", {})}
 
 
-async def account(mode: str = "demo") -> dict:
+async def account(mode: str = "demo", creds: Creds | None = None) -> dict:
     result = await asyncio.to_thread(
-        _signed, mode, "GET", "/v5/account/wallet-balance", {"accountType": "UNIFIED"}
+        _signed, mode, "GET", "/v5/account/wallet-balance", {"accountType": "UNIFIED"}, creds
     )
     wallets = result.get("list") or []
     coins = []
@@ -100,7 +107,9 @@ async def account(mode: str = "demo") -> dict:
     }
 
 
-async def place_market_order(symbol: str, side: str, quote_amount: str, mode: str = "demo") -> dict:
+async def place_market_order(
+    symbol: str, side: str, quote_amount: str, mode: str = "demo", creds: Creds | None = None
+) -> dict:
     """Spot market order sized in quote coin, so quote_amount maps onto qty with marketUnit=quoteCoin."""
     side = side.capitalize()
     if side not in {"Buy", "Sell"}:
@@ -118,6 +127,7 @@ async def place_market_order(symbol: str, side: str, quote_amount: str, mode: st
             "qty": str(quote_amount),
             "marketUnit": "quoteCoin",
         },
+        creds,
     )
     return {
         "venue": "bybit",
@@ -129,11 +139,31 @@ async def place_market_order(symbol: str, side: str, quote_amount: str, mode: st
     }
 
 
-async def open_orders(symbol: str | None = None, mode: str = "demo") -> list[dict]:
+async def order_status(
+    symbol: str, order_id: str, mode: str = "demo", creds: Creds | None = None
+) -> dict:
+    """Bybit keeps a closed order in history; realtime only shows open ones, so ask history."""
+    result = await asyncio.to_thread(
+        _signed,
+        mode,
+        "GET",
+        "/v5/order/history",
+        {"category": "spot", "symbol": symbol.upper(), "orderId": order_id},
+        creds,
+    )
+    orders = result.get("list") or []
+    if not orders:
+        raise BybitError(f"bybit order {order_id} not found")
+    return orders[0]
+
+
+async def open_orders(
+    symbol: str | None = None, mode: str = "demo", creds: Creds | None = None
+) -> list[dict]:
     params = {"category": "spot"}
     if symbol:
         params["symbol"] = symbol.upper()
-    result = await asyncio.to_thread(_signed, mode, "GET", "/v5/order/realtime", params)
+    result = await asyncio.to_thread(_signed, mode, "GET", "/v5/order/realtime", params, creds)
     return [
         {
             "order_id": order.get("orderId"),

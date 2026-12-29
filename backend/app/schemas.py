@@ -252,6 +252,33 @@ class VenueTickerOut(BaseModel):
     quote_volume: str | None = None
 
 
+class ProviderOut(BaseModel):
+    id: str
+    name: str
+    category: str
+    official_url: str
+    api_docs: str
+    methods: list[str]
+    oauth: bool
+    environments: list[str]
+    permission_modes: list[str]
+    enabled_modes: list[str]
+    status: str
+    notes: str
+    venue_id: str | None = None
+    country: str = ""
+    order_ready: bool = False
+    adapters: list[str] = []
+
+
+class ProviderCatalogueOut(BaseModel):
+    providers: list[ProviderOut]
+    categories: dict[str, int]
+    statuses: dict[str, int]
+    permission_modes: list[str]
+    methods: list[str]
+
+
 class VenueOrderOut(BaseModel):
     venue: str
     mode: Literal["demo", "live"]
