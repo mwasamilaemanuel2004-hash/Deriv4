@@ -184,6 +184,9 @@ Rules the code enforces, not just documents:
 
 ### Cross-platform
 
+Installers, APK and AAB come from `.github/workflows/build-apps.yml` and are published on the
+[v0.1.0-phase6 pre-release](https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/tag/v0.1.0-phase6) with
+SHA-256 checksums; the dashboard Installation Centre reads `frontend/public/artifacts.json`.
 `docs/platform-status.md` is the honest matrix: web + PWA ship here; APK/AAB, IPA and the Windows installer are
 `BUILD_REQUIRED`/`SIGNING_REQUIRED` and the dashboard says so instead of showing dead download buttons.
 PWA assets live in `frontend/public/` (`manifest.webmanifest`, `sw.js`, icons) and are served from `dist/`.

@@ -109,6 +109,25 @@ credentials and a permitted region, neither of which this environment has.
 
 Total backend suite after this phase: **133 passed, 2 skipped**.
 
+## 6d. Reconciliation worker (Phase 5.8)
+
+`app/reconcile.py` compares `order_audit` rows with the venue's own order state and records findings in
+`reconciliation_events`. It never places, cancels or retries an order.
+
+| Finding | Severity | Rule |
+| --- | --- | --- |
+| `missing_order` | critical | audit says submitted, venue does not know the id → row becomes `unconfirmed` |
+| `duplicate_order` | critical | one venue order id across several audit rows |
+| `stale_order` | warning | still open after `stale_minutes` (default 15) — outcome stays `submitted`, never "filled" |
+| `state_changed` | info | venue reports filled/cancelled/rejected → audit outcome follows the venue |
+| unsupported venue | none | no order-status endpoint (kraken, mt5, oanda) → counted, never guessed |
+
+Adapters gained `order_status`: binance (`/api/v3/order`), bybit (`/v5/order/history`), okx (`/api/v5/trade/order`).
+`order_audit` gained `venue_order_id` and `venue_reported_status`, added in place by `ensure_schema_upgrades`.
+API: `POST /api/connections/reconcile/run`, `GET /api/connections/reconcile/events` (user-scoped).
+Six tests in `tests/test_reconcile.py` cover the five rules plus user isolation. A scheduler is **not** wired:
+the run is operator-triggered today.
+
 ## 7. What is still missing versus the directive
 
 1. Per-user encrypted credentials in the database (`VenueConnection` model) — credentials are currently

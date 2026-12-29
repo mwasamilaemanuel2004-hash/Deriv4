@@ -1,0 +1,121 @@
+{
+  "version": "0.1.0",
+  "commit": "32e99ca",
+  "generated_at": "2026-12-29",
+  "release": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/tag/v0.1.0-phase6",
+  "artifacts": [
+    {
+      "platform": "web",
+      "name": "Web application",
+      "status": "AVAILABLE",
+      "arch": "any",
+      "detail": "Served by the nginx container in this deployment. No installation needed."
+    },
+    {
+      "platform": "pwa",
+      "name": "Installable web app (PWA)",
+      "status": "INSTALLABLE",
+      "arch": "any",
+      "instructions": "Android/desktop: browser menu \u2192 Install. iOS Safari: Share \u2192 Add to Home Screen. HTTPS required.",
+      "detail": "manifest.webmanifest + service worker + icons are served by this build."
+    },
+    {
+      "platform": "android",
+      "name": "Android APK (debug-signed)",
+      "status": "VERIFIED",
+      "arch": "universal",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 3843666,
+      "sha256": "aa16ff19e206c1e775e1cefc416b08b06b9e2a6d4f7f72a0adcc91f2b14d1643",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-debug.apk",
+      "instructions": "Enable install from unknown sources, then open the APK. Package ai.mwasa.mobile.",
+      "detail": "Debug keystore. Not Play-ready; see the AAB for that.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "android",
+      "name": "Android AAB (release, unsigned)",
+      "status": "VERIFIED",
+      "arch": "universal",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 2849229,
+      "sha256": "9f37bc28d5407ed5f8d97c2a4df4a13791b48f600f2a60632d5b80d8ff801f11",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-release.aab",
+      "instructions": "Upload to Play Console with your own upload key; the bundle itself is unsigned.",
+      "detail": "Bundle contains base/manifest/AndroidManifest.xml and the bundled web client.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "windows",
+      "name": "Windows installer (NSIS, x64)",
+      "status": "VERIFIED",
+      "arch": "x64",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 1186229,
+      "sha256": "adc40810eefc49dc6fed374d14368a0cae8294d47c1efcdc731a4798e820c3cc",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-setup.exe",
+      "instructions": "Run the installer (per-user, no admin). Unsigned, so SmartScreen warns.",
+      "detail": "Windows 10/11 x64. Verified as a PE executable carrying the NSIS installer signature.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "windows",
+      "name": "Windows portable (x64)",
+      "status": "VERIFIED",
+      "arch": "x64",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 3168256,
+      "sha256": "1d00d6e1d4dc0d4fec7ef66f05e81c121fb9d91836a7460ea7ce4eb0793aa6de",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-portable.exe",
+      "instructions": "Download and run; nothing is installed.",
+      "detail": "Same binary the installer wraps.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "linux",
+      "name": "Linux .deb (amd64)",
+      "status": "VERIFIED",
+      "arch": "amd64",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 1596100,
+      "sha256": "e56ccb8d80ef3f369e1b86fd812bbcfed5604ef333b1ff3679f9719fb544277e",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.deb",
+      "instructions": "sudo dpkg -i MWASA-AI_0.1.0_linux-amd64.deb",
+      "detail": "Verified as a Debian 2.0 ar archive.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "linux",
+      "name": "Linux AppImage (amd64)",
+      "status": "VERIFIED",
+      "arch": "amd64",
+      "version": "0.1.0",
+      "build": "52539511679",
+      "size_bytes": 85228024,
+      "sha256": "863815a3b50dcc69bd54ed52b6e64b87de2bfcd5bb20eb47ef6479fda179a096",
+      "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.AppImage",
+      "instructions": "chmod +x the file, then run it.",
+      "detail": "Verified as an ELF executable.",
+      "verified_at": "2026-12-29"
+    },
+    {
+      "platform": "ios",
+      "name": "iOS / iPadOS",
+      "status": "SIGNING_REQUIRED",
+      "arch": "arm64",
+      "detail": "A native IPA needs macOS + Xcode + an Apple developer account. Safari Add to Home Screen works today."
+    },
+    {
+      "platform": "macos",
+      "name": "macOS desktop",
+      "status": "BUILD_REQUIRED",
+      "arch": "universal",
+      "detail": "Tauri can build it, but the bundle must be produced and signed on macOS. Not attempted here."
+    }
+  ]
+}
