@@ -1321,6 +1321,22 @@ CAPABILITIES: tuple[Capability, ...] = (
         "audit record can say currency unavailable rather than invent USD. Wiring it into the "
         "order route waits on ADR-0001.",
     ),
+    Capability(
+        "execution.live_gateway",
+        "execution",
+        "One live execution path: ownership, live gate, idempotency, atomic hourly cap, states, reconcile",
+        Status.PARTIAL,
+        "app.execution.live_gateway",
+        "tests/test_live_gateway.py",
+        "a venue adapter implementing Adapter.submit/get_order, and owner approval to enable live mode",
+        "submit() enforces account ownership (TradingAccount.user_id, default deny), refuses live "
+        "mode while live_trading_enabled is false, replays an idempotency key instead of resubmitting, "
+        "reserves the hourly slot through a unique (user, hour, slot) constraint so two workers cannot "
+        "take the last slot, commits the order as SUBMITTING before calling the venue, and records "
+        "SUBMISSION_UNKNOWN as reconciliation_required instead of a rejection. reconcile() asks the "
+        "venue and never resubmits. 19 tests including a two-session and an eight-thread contention "
+        "test. No real connector is wired yet and no order has been sent.",
+    ),
 )
 
 

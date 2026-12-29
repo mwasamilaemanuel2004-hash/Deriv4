@@ -1326,3 +1326,22 @@ class ExchangeRateRecord(Base):
     rate: Mapped[Decimal] = mapped_column(Numeric(24, 8))
     as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     source: Mapped[str] = mapped_column(String(48), default="manual")
+
+
+class ExecutionSlot(Base):
+    """A reserved unit of the per-user hourly execution cap.
+
+    The cap is enforced by a unique constraint rather than by a read-then-write check: two concurrent
+    requests for the last slot both attempt to insert the same ``(user, hour, slot)`` row and only one
+    can commit. That holds across processes and workers, which an in-process lock would not.
+    """
+
+    __tablename__ = "execution_slots"
+    __table_args__ = (UniqueConstraint("user_id", "window_start", "slot_no", name="uq_execution_slots_slot"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    slot_no: Mapped[int] = mapped_column(Integer)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

@@ -17,12 +17,12 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **117**
+Total capabilities: **118**
 
 | Status | Count |
 | --- | --- |
 | `implemented` | 70 |
-| `partial` | 18 |
+| `partial` | 19 |
 | `data_required` | 7 |
 | `research_only` | 3 |
 | `not_implemented` | 16 |
@@ -33,7 +33,7 @@ Total capabilities: **117**
 | capital | 3 |
 | data | 5 |
 | education | 3 |
-| execution | 5 |
+| execution | 6 |
 | integrations | 2 |
 | knowledge | 3 |
 | machine_learning | 5 |
@@ -130,6 +130,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `execution.authorization_gate` | Eligibility, dynamic risk and the kernel screen before any order row exists | `implemented` | `app.execution.authorization` | `tests/test_execution_authorization.py` | an OrderIntent plus a RiskContext, or an explicit request |
 | `execution.venue_http_submission_states` | Submission states instead of blind retries: an order POST is never sent twice | `partial` | `app.venue_http` | `tests/test_pr11_integrations.py` | wiring into the execution gateway before any live route uses it |
 | `instruments.audit_currency` | Quote currency resolved from metadata; unknown stays unknown instead of defaulting to USD | `implemented` | `app.instruments.currency` | `tests/test_audit_currency.py` | instrument catalogue for symbols whose quote is not inferable from a known suffix |
+| `execution.live_gateway` | One live execution path: ownership, live gate, idempotency, atomic hourly cap, states, reconcile | `partial` | `app.execution.live_gateway` | `tests/test_live_gateway.py` | a venue adapter implementing Adapter.submit/get_order, and owner approval to enable live mode |
 
 ### integrations
 

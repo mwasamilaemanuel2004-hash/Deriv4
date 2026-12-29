@@ -102,6 +102,9 @@ CAPABILITIES = CAPABILITIES + (
 MODULES = MODULES + ("app.instruments.currency",)
 CAPABILITIES = CAPABILITIES + ("instruments.audit_currency",)
 
+MODULES = MODULES + ("app.execution.live_gateway",)
+CAPABILITIES = CAPABILITIES + ("execution.live_gateway",)
+
 failures: list[str] = []
 
 
