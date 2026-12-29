@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **120**
+Total capabilities: **121**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 72 |
+| `implemented` | 73 |
 | `partial` | 20 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -34,7 +34,7 @@ Total capabilities: **120**
 | data | 5 |
 | education | 3 |
 | execution | 6 |
-| integrations | 4 |
+| integrations | 5 |
 | knowledge | 3 |
 | machine_learning | 5 |
 | macro | 3 |
@@ -130,7 +130,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `execution.authorization_gate` | Eligibility, dynamic risk and the kernel screen before any order row exists | `implemented` | `app.execution.authorization` | `tests/test_execution_authorization.py` | an OrderIntent plus a RiskContext, or an explicit request |
 | `execution.venue_http_submission_states` | Submission states instead of blind retries: an order POST is never sent twice | `partial` | `app.venue_http` | `tests/test_pr11_integrations.py` | wiring into the execution gateway before any live route uses it |
 | `instruments.audit_currency` | Quote currency resolved from metadata; unknown stays unknown instead of defaulting to USD | `implemented` | `app.instruments.currency` | `tests/test_audit_currency.py` | instrument catalogue for symbols whose quote is not inferable from a known suffix |
-| `execution.live_gateway` | One live execution path: ownership, live gate, idempotency, atomic hourly cap, states, reconcile | `partial` | `app.execution.live_gateway` | `tests/test_live_gateway.py` | a venue adapter implementing Adapter.submit/get_order, and owner approval to enable live mode |
+| `execution.live_gateway` | One live execution path: ownership, live gate, idempotency, atomic hourly cap, states, reconcile | `partial` | `app.execution.live_gateway` | `tests/test_live_gateway.py` | real demo credentials and egress; the Bybit demo adapter exists but has never spoken to the venue |
 
 ### integrations
 
@@ -140,6 +140,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `integrations.mt5_bridge` | MT5 bridge client and reference bridge with Decimal money and a non-crashing HMAC check | `partial` | `app.mt5_bridge, integrations/mt5_bridge/bridge.py` | `tests/test_pr11_integrations.py` | a Windows host running the MT5 terminal and the bridge, plus MT5_BRIDGE_SECRET |
 | `accounts.permission_scopes` | Scope-by-scope permissions and connection methods derived from the one venue catalogue | `implemented` | `app.accounts.scopes` | `tests/test_connection_scopes.py` | connector adapters that can actually exercise each scope |
 | `accounts.environments` | Demo and live separated by credential, endpoint and an owner-controlled activation ladder | `implemented` | `app.accounts.environments` | `tests/test_environments.py` | a live credential and egress to a live endpoint before any state above LIVE_READY is real |
+| `integrations.bybit_demo_adapter` | Bybit v5 order adapter behind the gateway: submit, lookup, honest submission states | `implemented` | `app.execution.bybit_adapter` | `tests/test_bybit_adapter.py` | BYBIT_DEMO_API_KEY/SECRET and egress to api-demo.bybit.com for any real verification |
 
 ### knowledge
 

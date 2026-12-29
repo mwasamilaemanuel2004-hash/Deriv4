@@ -111,6 +111,9 @@ CAPABILITIES = CAPABILITIES + ("accounts.permission_scopes",)
 MODULES = MODULES + ("app.accounts.environments",)
 CAPABILITIES = CAPABILITIES + ("accounts.environments",)
 
+MODULES = MODULES + ("app.execution.bybit_adapter",)
+CAPABILITIES = CAPABILITIES + ("integrations.bybit_demo_adapter",)
+
 failures: list[str] = []
 
 

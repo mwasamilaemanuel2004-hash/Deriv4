@@ -13,6 +13,7 @@ import hmac
 import json
 import time
 import urllib.parse
+from decimal import Decimal
 from typing import Any
 
 from app.config import settings
@@ -23,6 +24,14 @@ MAX_ORDER_PAGES = 20
 
 class BybitError(RuntimeError):
     """The venue answered, but not with success."""
+
+
+class BybitTransportError(BybitError):
+    """The request may or may not have reached the venue. Carries what is known about its fate."""
+
+    def __init__(self, message: str, *, submission_state: SubmissionState) -> None:
+        super().__init__(message)
+        self.submission_state = submission_state
 
 
 class BybitResponseError(BybitError):
@@ -91,7 +100,9 @@ def _signed(mode: str, method: str, path: str, params: dict | None = None) -> di
     try:
         response = request_json(method, url, headers=headers, body_text=body)
     except VenueHttpError as exc:
-        raise BybitError(f"{path} {exc.submission_state.value}: {exc}") from exc
+        raise BybitTransportError(
+            f"{path} {exc.submission_state.value}: {exc}", submission_state=exc.submission_state
+        ) from exc
     return _result(response, f"{method} {path}")
 
 
@@ -236,3 +247,79 @@ __all__ = [
     "place_market_order",
     "server_time",
 ]
+
+
+async def place_order(
+    symbol: str,
+    side: str,
+    quantity: str | Decimal,
+    mode: str = "demo",
+    order_link_id: str | None = None,
+    order_type: str = "Market",
+    category: str = "spot",
+    time_in_force: str | None = None,
+) -> dict[str, Any]:
+    """Base-quantity order. ``orderLinkId`` is what makes an uncertain submission reconcilable."""
+    side = side.capitalize()
+    if side not in {"Buy", "Sell"}:
+        raise BybitError("side must be BUY or SELL.")
+    payload: dict[str, Any] = {
+        "category": category,
+        "symbol": symbol.upper(),
+        "side": side,
+        "orderType": order_type,
+        "qty": str(quantity),
+    }
+    if time_in_force:
+        payload["timeInForce"] = time_in_force
+    if order_link_id:
+        payload["orderLinkId"] = order_link_id
+    result = await asyncio.to_thread(_signed, mode, "POST", "/v5/order/create", payload)
+    order_id = result.get("orderId")
+    if not order_id:
+        raise BybitResponseError("order/create: result carried no orderId")
+    return {
+        "venue": "bybit",
+        "mode": mode,
+        "symbol": symbol.upper(),
+        "side": side,
+        "order_id": order_id,
+        "order_link_id": result.get("orderLinkId"),
+        "submission_state": SubmissionState.SUBMITTED.value,
+    }
+
+
+def _order_row(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "order_id": row.get("orderId"),
+        "order_link_id": row.get("orderLinkId"),
+        "symbol": row.get("symbol"),
+        "status": row.get("orderStatus"),
+        "quantity": row.get("qty"),
+        "filled_quantity": row.get("cumExecQty"),
+        "average_price": row.get("avgPrice"),
+        "cumulative_fee": row.get("cumFeeDetail"),
+        "updated_time": row.get("updatedTime"),
+        "reject_reason": row.get("rejectReason"),
+    }
+
+
+async def order_by_link_id(
+    order_link_id: str, mode: str = "demo", category: str = "spot", symbol: str | None = None
+) -> dict[str, Any] | None:
+    """Look an order up by our own id. ``None`` means the venue has no such order, nothing more.
+
+    A transport failure raises: "not found" and "could not ask" are different facts, and only the
+    first may be used to conclude that an order was never accepted.
+    """
+    params: dict[str, Any] = {"category": category, "orderLinkId": order_link_id, "limit": "50"}
+    if symbol:
+        params["symbol"] = symbol.upper()
+    result = await asyncio.to_thread(_signed, mode, "GET", "/v5/order/history", params)
+    rows = result.get("list")
+    if not isinstance(rows, list):
+        raise BybitResponseError("order/history: list was not a list")
+    for row in rows:
+        if isinstance(row, dict) and row.get("orderLinkId") == order_link_id:
+            return _order_row(row)
+    return None

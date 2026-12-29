@@ -1331,7 +1331,7 @@ CAPABILITIES: tuple[Capability, ...] = (
         Status.PARTIAL,
         "app.execution.live_gateway",
         "tests/test_live_gateway.py",
-        "a venue adapter implementing Adapter.submit/get_order, and owner approval to enable live mode",
+        "real demo credentials and egress; the Bybit demo adapter exists but has never spoken to the venue",
         "submit() enforces account ownership (TradingAccount.user_id, default deny), refuses live "
         "mode while live_trading_enabled is false, replays an idempotency key instead of resubmitting, "
         "reserves the hourly slot through a unique (user, hour, slot) constraint so two workers cannot "
@@ -1367,6 +1367,21 @@ CAPABILITIES: tuple[Capability, ...] = (
         "account has climbed and cannot skip a rung; only the owner gate turns LIVE_READY into "
         "LIVE_ENABLED, and may_submit refuses live orders in every earlier state. 20 tests. No live "
         "credential exists here, so no account is past LIVE_DISABLED.",
+    ),
+    Capability(
+        "integrations.bybit_demo_adapter",
+        "integrations",
+        "Bybit v5 order adapter behind the gateway: submit, lookup, honest submission states",
+        Status.IMPLEMENTED,
+        "app.execution.bybit_adapter",
+        "tests/test_bybit_adapter.py",
+        "BYBIT_DEMO_API_KEY/SECRET and egress to api-demo.bybit.com for any real verification",
+        "Implements the gateway's two calls by delegating to app.bybit, so signing, endpoint choice "
+        "and response validation stay in one place. A venue retCode is a rejection; a timeout after "
+        "sending is SUBMISSION_UNKNOWN; a missing key is NOT_SENT and never reaches the network; a "
+        "failed lookup raises instead of reporting the order absent. 13 tests, including the full "
+        "gateway path from submit to reconciled fill against a fake venue. Never called a real "
+        "endpoint, so the honest status is TESTED, not DEMO_VERIFIED.",
     ),
 )
 

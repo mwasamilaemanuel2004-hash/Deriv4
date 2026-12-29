@@ -143,8 +143,8 @@ def _record(order: Order, state: SubmissionState, reason: str, detail: dict[str,
 DUPLICATE_WINDOW = timedelta(seconds=60)
 
 
-def _check_quantity(quantity: float) -> None:
-    if quantity != quantity or quantity in {float("inf"), float("-inf")}:
+def _check_quantity(quantity: Decimal | float) -> None:
+    if quantity != quantity or quantity in {Decimal("Infinity"), Decimal("-Infinity")}:
         raise GatewayRefusal(Refusal.INVALID_QUANTITY, f"not a finite number: {quantity!r}")
     if quantity <= 0:
         raise GatewayRefusal(Refusal.INVALID_QUANTITY, str(quantity))
@@ -335,7 +335,9 @@ def reconcile(db: Session, *, user: User, order_id: int, adapter: Adapter) -> Su
         raise GatewayRefusal(Refusal.UNKNOWN_ACCOUNT, f"order {order_id} does not exist")
     if order.user_id != user.id:
         raise GatewayRefusal(Refusal.NOT_OWNER, f"order {order_id} belongs to another user")
-    seen = adapter.get_order(order.idempotency_key)
+    # The stored key is namespaced to its owner; the venue only ever saw the client's own id.
+    venue_key = str(order.idempotency_key).split(":", 1)[-1]
+    seen = adapter.get_order(venue_key)
     if seen is None:
         _record(order, SubmissionState.RECONCILIATION_REQUIRED, "venue has no record yet", {})
         db.commit()
