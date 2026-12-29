@@ -1308,6 +1308,19 @@ CAPABILITIES: tuple[Capability, ...] = (
         "non-ASCII header is a 401 rather than a TypeError, and nothing dispatches before it "
         "passes. Tested with a live HTTP server; no real terminal is available here.",
     ),
+    Capability(
+        "instruments.audit_currency",
+        "execution",
+        "Quote currency resolved from metadata; unknown stays unknown instead of defaulting to USD",
+        Status.IMPLEMENTED,
+        "app.instruments.currency",
+        "tests/test_audit_currency.py",
+        "instrument catalogue for symbols whose quote is not inferable from a known suffix",
+        "An explicit catalogue entry wins; otherwise the longest known quote asset suffix "
+        "(USDT, USDC, JPY, TZS, XAU, ...). Indices and equities return None with a reason, so an "
+        "audit record can say currency unavailable rather than invent USD. Wiring it into the "
+        "order route waits on ADR-0001.",
+    ),
 )
 
 

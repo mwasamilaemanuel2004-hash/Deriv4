@@ -23,6 +23,18 @@ class Settings(BaseSettings):
     token_encryption_rotation_keys: str = ""
     # Live broker orders stay disabled unless an operator opts in explicitly.
     live_trading_enabled: bool = False
+
+    # Venue connectivity. Empty means "not configured", never "enabled": a connector with no
+    # credential stays unavailable and says so.
+    bybit_demo_url: str = "https://api-demo.bybit.com"
+    bybit_live_url: str = "https://api.bybit.com"
+    bybit_demo_api_key: str = ""
+    bybit_demo_api_secret: str = ""
+    bybit_api_key: str = ""
+    bybit_api_secret: str = ""
+    mt5_demo_bridge_url: str = ""
+    mt5_live_bridge_url: str = ""
+    mt5_bridge_secret: str = ""
     rate_limit_auth_per_minute: int = Field(default=10, ge=1)
     rate_limit_default_per_minute: int = Field(default=120, ge=1)
     audit_log_enabled: bool = True

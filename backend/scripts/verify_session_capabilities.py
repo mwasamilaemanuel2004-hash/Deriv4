@@ -99,6 +99,9 @@ CAPABILITIES = CAPABILITIES + (
     "integrations.mt5_bridge",
 )
 
+MODULES = MODULES + ("app.instruments.currency",)
+CAPABILITIES = CAPABILITIES + ("instruments.audit_currency",)
+
 failures: list[str] = []
 
 
