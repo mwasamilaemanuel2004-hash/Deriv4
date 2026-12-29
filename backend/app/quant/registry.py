@@ -1351,6 +1351,20 @@ CAPABILITIES: tuple[Capability, ...] = (
         "reached as an API. 11 tests, most of them iterating the real 17-row catalogue rather than "
         "fixtures.",
     ),
+    Capability(
+        "accounts.environments",
+        "integrations",
+        "Demo and live separated by credential, endpoint and an owner-controlled activation ladder",
+        Status.IMPLEMENTED,
+        "app.accounts.environments",
+        "tests/test_environments.py",
+        "a live credential and egress to a live endpoint before any state above LIVE_READY is real",
+        "resolve_credentials refuses a demo key on a production host, a live key on a demo host, "
+        "one endpoint shared by both, and identical keys. activation_state reports how far a live "
+        "account has climbed and cannot skip a rung; only the owner gate turns LIVE_READY into "
+        "LIVE_ENABLED, and may_submit refuses live orders in every earlier state. 20 tests. No live "
+        "credential exists here, so no account is past LIVE_DISABLED.",
+    ),
 )
 
 

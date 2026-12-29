@@ -108,6 +108,9 @@ CAPABILITIES = CAPABILITIES + ("execution.live_gateway",)
 MODULES = MODULES + ("app.accounts.scopes",)
 CAPABILITIES = CAPABILITIES + ("accounts.permission_scopes",)
 
+MODULES = MODULES + ("app.accounts.environments",)
+CAPABILITIES = CAPABILITIES + ("accounts.environments",)
+
 failures: list[str] = []
 
 

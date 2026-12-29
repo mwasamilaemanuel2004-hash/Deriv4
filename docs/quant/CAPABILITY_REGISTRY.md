@@ -17,11 +17,11 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **119**
+Total capabilities: **120**
 
 | Status | Count |
 | --- | --- |
-| `implemented` | 71 |
+| `implemented` | 72 |
 | `partial` | 19 |
 | `data_required` | 7 |
 | `research_only` | 3 |
@@ -34,7 +34,7 @@ Total capabilities: **119**
 | data | 5 |
 | education | 3 |
 | execution | 6 |
-| integrations | 3 |
+| integrations | 4 |
 | knowledge | 3 |
 | machine_learning | 5 |
 | macro | 3 |
@@ -139,6 +139,7 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `integrations.bybit_client` | Bybit v5 client with validated responses, cursor pagination and client order ids | `partial` | `app.bybit` | `tests/test_pr11_integrations.py` | BYBIT_API_KEY/BYBIT_API_SECRET or the demo pair, plus wiring into the execution gateway |
 | `integrations.mt5_bridge` | MT5 bridge client and reference bridge with Decimal money and a non-crashing HMAC check | `partial` | `app.mt5_bridge, integrations/mt5_bridge/bridge.py` | `tests/test_pr11_integrations.py` | a Windows host running the MT5 terminal and the bridge, plus MT5_BRIDGE_SECRET |
 | `accounts.permission_scopes` | Scope-by-scope permissions and connection methods derived from the one venue catalogue | `implemented` | `app.accounts.scopes` | `tests/test_connection_scopes.py` | connector adapters that can actually exercise each scope |
+| `accounts.environments` | Demo and live separated by credential, endpoint and an owner-controlled activation ladder | `implemented` | `app.accounts.environments` | `tests/test_environments.py` | a live credential and egress to a live endpoint before any state above LIVE_READY is real |
 
 ### knowledge
 
