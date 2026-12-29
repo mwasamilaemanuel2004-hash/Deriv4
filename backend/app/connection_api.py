@@ -8,17 +8,20 @@ from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app import binance_spot, bybit, kraken, mt5_bridge, okx, oanda
 from app.config import settings
+from app import funding
 from app.connection_models import (
     ConnectionCreateIn,
     ConnectionOut,
     ConnectionUpdateIn,
     CredentialRotationIn,
+    FundingPermissionIn,
 )
 from app.reconcile import extract_order_id, reconcile_user
 from app import reconcile_scheduler
@@ -33,6 +36,7 @@ from app.connections import (
     public_view,
     revoke_connection,
     rotate_credentials,
+    update_funding_permissions,
     update_permissions,
     user_connection,
 )
@@ -453,3 +457,85 @@ async def reconcile_one_connection(connection_id: int, user: CurrentUser, db: Db
 def reconcile_scheduler_status(user: CurrentUser, db: DbSession) -> dict:
     """Schedule configuration plus how many of *this user's* orders are due right now."""
     return reconcile_scheduler.status(db, user_id=user.id)
+
+@router.get("/{connection_id}/funding")
+def connection_funding(connection_id: int, user: CurrentUser, db: DbSession) -> dict:
+    """What this connection may do with money, and where the user has to go to actually do it."""
+    connection = user_connection(db, user, connection_id)
+    capability = funding.capability(connection.provider_id)
+    return {
+        "connection_id": connection.id,
+        "provider_id": connection.provider_id,
+        "environment": connection.environment,
+        "permission_mode": connection.permission_mode,
+        "funding_permissions": list(connection.funding_permissions or []),
+        "capability": capability.as_dict(),
+    }
+
+
+@router.post("/{connection_id}/funding-permissions", response_model=ConnectionOut)
+def set_funding_permissions(
+    connection_id: int, body: FundingPermissionIn, user: CurrentUser, db: DbSession
+) -> ConnectionOut:
+    connection = user_connection(db, user, connection_id)
+    update_funding_permissions(db, connection, body.permissions, confirm=body.confirm)
+    record_event(
+        db,
+        user,
+        connection_id=connection.id,
+        provider_id=connection.provider_id,
+        action="funding-permissions",
+        detail=f"permissions={','.join(connection.funding_permissions or []) or 'none'}",
+    )
+    return public_view(connection)
+
+
+@router.post("/{connection_id}/funding/{action}")
+def funding_request(
+    connection_id: int, action: str, user: CurrentUser, db: DbSession, confirm: bool = False
+) -> JSONResponse:
+    """A deposit/withdrawal/transfer request. Answers 501 with the official page; never a fake success."""
+    if action not in {"deposit", "withdraw", "transfer"}:
+        raise HTTPException(
+            status_code=404, detail="action must be one of deposit, withdraw, transfer."
+        )
+    connection = user_connection(db, user, connection_id)
+    permission = {"deposit": funding.DEPOSIT, "withdraw": funding.WITHDRAWAL, "transfer": funding.TRANSFER}[
+        action
+    ]
+    if permission not in (connection.funding_permissions or []):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"This connection has no {permission} permission. Granting it is refused while "
+                f"{connection.provider_id} has no funding API: {funding.capability(connection.provider_id).reason}"
+            ),
+        )
+    # Reached only if a reviewed funding adapter granted the permission; even then the confirmation is explicit.
+    if permission in funding.CONFIRMATION_REQUIRED and not confirm:
+        raise HTTPException(
+            status_code=400, detail=f"{permission} moves money: send confirm=true to acknowledge it."
+        )
+    record_event(
+        db,
+        user,
+        connection_id=connection.id,
+        provider_id=connection.provider_id,
+        action=f"funding-{action}-refused",
+        detail="no provider funding API is implemented",
+    )
+    return JSONResponse(status_code=501, content=funding.handoff(connection.provider_id, action))
+
+
+funding_router = APIRouter(prefix="/api/funding", tags=["funding"])
+
+
+@funding_router.get("")
+def list_funding_capabilities(user: CurrentUser) -> dict:
+    """Every provider's funding position, so nobody has to guess which one can move money."""
+    return {"providers": funding.capabilities(), "permissions": list(funding.ALL_PERMISSIONS)}
+
+
+@funding_router.get("/{provider_id}")
+def provider_funding_capability(provider_id: str, user: CurrentUser) -> dict:
+    return funding.capability(provider_id).as_dict()

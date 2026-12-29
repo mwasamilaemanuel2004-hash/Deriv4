@@ -17,7 +17,7 @@ from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
 from app import binance, binance_spot, bybit, kraken, mt5_bridge, okx, oanda
-from app.connection_api import router as connections_router
+from app.connection_api import funding_router, router as connections_router
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -149,6 +149,14 @@ def ensure_schema_upgrades() -> None:
                     text("ALTER TABLE order_audit ADD COLUMN venue_reported_status VARCHAR(24)")
                 )
 
+    if "venue_connections" in inspector.get_table_names():
+        connection_columns = {column["name"] for column in inspector.get_columns("venue_connections")}
+        if "funding_permissions" not in connection_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE venue_connections ADD COLUMN funding_permissions JSON")
+                )
+
     if "trading_accounts" in inspector.get_table_names():
         account_columns = {column["name"] for column in inspector.get_columns("trading_accounts")}
         with engine.begin() as connection:
@@ -226,6 +234,7 @@ app = FastAPI(
 app.add_middleware(CsrfMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.include_router(connections_router)
+app.include_router(funding_router)
 logger = logging.getLogger("deriv4.api")
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]

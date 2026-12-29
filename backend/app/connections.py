@@ -107,6 +107,7 @@ def public_view(connection: VenueConnection, *, balances: bool = False) -> dict:
         "environment": connection.environment,
         "permission_mode": connection.permission_mode,
         "credential_fields": list(connection.credential_fields or []),
+        "funding_permissions": list(connection.funding_permissions or []),
         "connection_status": connection.connection_status,
         "validation_status": connection.validation_status,
         "orders_allowed": orders_allowed(connection),
@@ -389,6 +390,47 @@ def rotate_credentials(
     connection.connection_status = PENDING
     connection.validation_status = "unvalidated"
     connection.last_error = None
+    db.commit()
+    db.refresh(connection)
+    return connection
+
+
+def update_funding_permissions(
+    db: Session, connection: VenueConnection, permissions: list[str], *, confirm: bool = False
+) -> VenueConnection:
+    """Grant or clear funding permissions, on the separate axis from trading permission.
+
+    Today no provider in the catalogue can move money through an API, so every grant is refused with the
+    provider's own reason and handoff URL. The code path exists so that adding a real funding adapter is a
+    reviewed change to `app/funding.py`, not a silent widening of trading permissions.
+    """
+    from app import funding
+
+    if connection.revoked_at is not None or connection.connection_status == REVOKED:
+        raise HTTPException(status_code=409, detail="A revoked connection cannot hold permissions.")
+
+    cleaned = [item for item in dict.fromkeys(permissions) if item]
+    unknown = [item for item in cleaned if item not in funding.ALL_PERMISSIONS]
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown funding permissions: {unknown}. Known: {list(funding.ALL_PERMISSIONS)}.",
+        )
+    if funding.TRADING in cleaned:
+        raise HTTPException(
+            status_code=422,
+            detail="TRADING is the connection's permission_mode, not a funding permission.",
+        )
+    for item in cleaned:
+        if item in funding.FUNDING_PERMISSIONS:
+            funding.require_supported(connection.provider_id, item)
+            if item in funding.CONFIRMATION_REQUIRED and not confirm:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{item} moves money: send confirm=true to acknowledge it explicitly.",
+                )
+
+    connection.funding_permissions = cleaned
     db.commit()
     db.refresh(connection)
     return connection

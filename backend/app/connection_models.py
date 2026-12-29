@@ -21,6 +21,11 @@ class ConnectionUpdateIn(BaseModel):
     confirm_live: bool = False
 
 
+class FundingPermissionIn(BaseModel):
+    permissions: list[str] = Field(default_factory=list)
+    confirm: bool = False
+
+
 class CredentialRotationIn(BaseModel):
     """New secret values only. The permission mode and account identity are unchanged by a rotation."""
 
@@ -35,6 +40,7 @@ class ConnectionOut(BaseModel):
     environment: Literal["demo", "live"]
     permission_mode: str
     credential_fields: list[str]
+    funding_permissions: list[str] = Field(default_factory=list)
     connection_status: str
     validation_status: str
     orders_allowed: bool

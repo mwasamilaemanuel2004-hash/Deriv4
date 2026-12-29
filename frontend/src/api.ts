@@ -288,6 +288,34 @@ export interface VenueConnection {
   updated_at: string;
 }
 
+export interface ConnectionHealth {
+  id: number;
+  provider_id: string;
+  account_name: string;
+  environment: string;
+  permission_mode: string;
+  connection_status: string;
+  validation_status: string;
+  health: string;
+  detail: string;
+  orders_allowed: boolean;
+  last_sync_at: string | null;
+  last_sync_age_seconds: number | null;
+  last_error: string | null;
+}
+
+export interface FundingCapability {
+  provider_id: string;
+  status: string;
+  api_supported: boolean;
+  deposit: boolean;
+  withdrawal: boolean;
+  transfer: boolean;
+  handoff_url: string;
+  reason: string;
+  docs: string;
+}
+
 export interface VenueOrder {
   venue: string;
   mode: "demo" | "live";

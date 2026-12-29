@@ -257,3 +257,31 @@ export const venueConnectionSchema = v.object({
   created_at: v.string(),
   updated_at: v.string(),
 });
+
+export const connectionHealthSchema = v.object({
+  id: v.integer(),
+  provider_id: v.string(),
+  account_name: v.string(),
+  environment: v.string(),
+  permission_mode: v.string(),
+  connection_status: v.string(),
+  validation_status: v.string(),
+  health: v.string(),
+  detail: v.string(),
+  orders_allowed: v.boolean(),
+  last_sync_at: optionalNullable(v.string()),
+  last_sync_age_seconds: optionalNullable(v.number()),
+  last_error: optionalNullable(v.string()),
+});
+
+export const fundingCapabilitySchema = v.object({
+  provider_id: v.string(),
+  status: v.string(),
+  api_supported: v.boolean(),
+  deposit: v.boolean(),
+  withdrawal: v.boolean(),
+  transfer: v.boolean(),
+  handoff_url: v.string(),
+  reason: v.string(),
+  docs: v.string(),
+});

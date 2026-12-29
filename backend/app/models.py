@@ -127,6 +127,8 @@ class VenueConnection(Base):
     permission_mode: Mapped[str] = mapped_column(String(16))
     encrypted_credentials: Mapped[str] = mapped_column(String(4096), default="")
     credential_fields: Mapped[list] = mapped_column(JSON, default=list)
+    # Funding permissions live on their own axis: trading rights never imply the right to move money.
+    funding_permissions: Mapped[list] = mapped_column(JSON, default=list)
     account_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     connection_status: Mapped[str] = mapped_column(String(16), default="pending")
     validation_status: Mapped[str] = mapped_column(String(16), default="unvalidated")

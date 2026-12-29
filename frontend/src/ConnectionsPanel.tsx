@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, apiValidated, type Venue, type VenueConnection } from "./api";
-import { venueConnectionSchema } from "./schemas";
+import {
+  api,
+  ApiError,
+  apiValidated,
+  type ConnectionHealth,
+  type FundingCapability,
+  type Venue,
+  type VenueConnection,
+} from "./api";
+import { connectionHealthSchema, fundingCapabilitySchema, venueConnectionSchema } from "./schemas";
 import { v } from "./validate";
 
 const PERMISSIONS = ["READ_ONLY", "READ_TRADE", "LIVE_TRADING"] as const;
@@ -12,6 +20,23 @@ const permissionCopy: Record<Permission, string> = {
   LIVE_TRADING: "Read, plus orders on a live account. Needs confirmation.",
 };
 
+const healthCopy: Record<string, string> = {
+  healthy: "provider call succeeded recently",
+  stale: "no recent provider call",
+  auth_expired: "provider rejected the keys",
+  rate_limited: "provider is throttling this key",
+  unreachable: "provider could not be reached",
+  unverified: "stored, never validated",
+  revoked: "keys revoked",
+  rejected: "provider rejected the request",
+};
+
+function healthClass(health: string) {
+  if (health === "healthy") return "tested";
+  if (health === "unverified" || health === "stale") return "data_required";
+  return "blocked";
+}
+
 function statusClass(status: string) {
   if (status === "connected") return "tested";
   if (status === "error") return "blocked";
@@ -21,6 +46,11 @@ function statusClass(status: string) {
 
 export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
   const [connections, setConnections] = useState<VenueConnection[]>([]);
+  const [health, setHealth] = useState<Record<number, ConnectionHealth>>({});
+  const [funding, setFunding] = useState<Record<string, FundingCapability>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [rotating, setRotating] = useState<number | null>(null);
+  const [rotationFields, setRotationFields] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | "new" | null>(null);
 
@@ -46,12 +76,86 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
       setConnections(await apiValidated("/connections", v.array(venueConnectionSchema)));
     } catch (exc) {
       setError(exc instanceof ApiError ? exc.message : "Could not load connections.");
+      return;
+    }
+    // Health and funding are separate answers on purpose: a stored connection is not a working one, and a
+    // trading permission is not a funding permission. Failing to read either must not blank the list.
+    try {
+      const payload = await apiValidated(
+        "/connections/health",
+        v.object({
+          connections: v.array(connectionHealthSchema),
+          summary: v.record(v.number()),
+          total: v.integer(),
+        }),
+      );
+      setHealth(Object.fromEntries(payload.connections.map((item) => [item.id, item])));
+    } catch {
+      setHealth({});
+    }
+    try {
+      const payload = await apiValidated(
+        "/funding",
+        v.object({ providers: v.array(fundingCapabilitySchema), permissions: v.array(v.string()) }),
+      );
+      setFunding(Object.fromEntries(payload.providers.map((item) => [item.provider_id, item])));
+    } catch {
+      setFunding({});
     }
   }, []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  async function reconcile(id: number) {
+    setBusy(id);
+    setError(null);
+    setNotice(null);
+    try {
+      const summary = await apiValidated(
+        `/connections/${id}/reconcile`,
+        v.object({
+          checked: v.number(),
+          updated: v.number(),
+          duplicates: v.number(),
+          stale: v.number(),
+          missing: v.number(),
+          unsupported: v.number(),
+        }),
+      );
+      setNotice(
+        `Reconciled ${summary.checked} order(s): ${summary.updated} updated, ${summary.missing} missing at the ` +
+          `venue, ${summary.stale} still open, ${summary.unsupported} unsupported.`,
+      );
+      await load();
+    } catch (exc) {
+      setError(exc instanceof ApiError ? exc.message : "Reconciliation failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function rotate(event: React.FormEvent, connection: VenueConnection) {
+    event.preventDefault();
+    setBusy(connection.id);
+    setError(null);
+    setNotice(null);
+    try {
+      await api(`/connections/${connection.id}/credentials`, {
+        method: "POST",
+        body: JSON.stringify({ credentials: rotationFields }),
+      });
+      setNotice(`New keys stored for ${connection.account_name}. Test the connection to verify them.`);
+      setRotating(null);
+      setRotationFields({});
+      await load();
+    } catch (exc) {
+      setError(exc instanceof ApiError ? exc.message : "Rotation failed.");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function act(id: number, path: string, init?: RequestInit) {
     setBusy(id);
@@ -110,6 +214,7 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
       </div>
 
       {error && <p className="form-error">{error}</p>}
+      {notice && <p className="venue-footnote">{notice}</p>}
 
       {connections.length === 0 ? (
         <div className="empty-state">
@@ -132,6 +237,14 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
                   {connection.connection_status}
                 </span>
               </header>
+              {health[connection.id] && (
+                <p className="venue-footnote">
+                  <span className={`provider-status ${healthClass(health[connection.id].health)}`}>
+                    {health[connection.id].health}
+                  </span>{" "}
+                  {healthCopy[health[connection.id].health] ?? health[connection.id].detail}
+                </p>
+              )}
               <dl>
                 <div>
                   <dt>Permission</dt>
@@ -145,7 +258,25 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
                   <dt>Last sync</dt>
                   <dd>{connection.last_sync_at ? new Date(connection.last_sync_at).toLocaleString() : "never"}</dd>
                 </div>
+                <div>
+                  <dt>Funding</dt>
+                  <dd>
+                    {(() => {
+                      const capability = funding[connection.provider_id];
+                      if (!capability) return "unknown";
+                      if (capability.api_supported) return "available through this API";
+                      return (
+                        <a href={capability.handoff_url} target="_blank" rel="noreferrer noopener">
+                          not available here: use the provider's page
+                        </a>
+                      );
+                    })()}
+                  </dd>
+                </div>
               </dl>
+              {funding[connection.provider_id] && !funding[connection.provider_id].api_supported && (
+                <p className="venue-footnote">{funding[connection.provider_id].reason}</p>
+              )}
               {connection.last_error && <p className="connection-error">{connection.last_error}</p>}
               <div className="connection-actions">
                 <select
@@ -171,6 +302,25 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
                   type="button"
                   className="button subtle"
                   disabled={busy === connection.id || connection.connection_status === "revoked"}
+                  onClick={() => void reconcile(connection.id)}
+                >
+                  Reconcile orders
+                </button>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy === connection.id || connection.connection_status === "revoked"}
+                  onClick={() => {
+                    setRotating(rotating === connection.id ? null : connection.id);
+                    setRotationFields({});
+                  }}
+                >
+                  Rotate keys
+                </button>
+                <button
+                  type="button"
+                  className="button subtle"
+                  disabled={busy === connection.id || connection.connection_status === "revoked"}
                   onClick={() => void act(connection.id, "/validate", { method: "POST" })}
                 >
                   Test connection
@@ -192,6 +342,35 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
                   Delete
                 </button>
               </div>
+              {rotating === connection.id && (
+                <form className="connection-form" onSubmit={(event) => void rotate(event, connection)}>
+                  <h4>Replace the stored keys</h4>
+                  <p className="venue-footnote">
+                    Rotation keeps the permission mode and account identity. The new keys are not used until
+                    the connection is tested.
+                  </p>
+                  {(connection.credential_fields ?? []).map((name) => (
+                    <label key={name}>
+                      {name}
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        value={rotationFields[name.toLowerCase()] ?? ""}
+                        onChange={(event) =>
+                          setRotationFields((current) => ({
+                            ...current,
+                            [name.toLowerCase()]: event.target.value,
+                          }))
+                        }
+                        required
+                      />
+                    </label>
+                  ))}
+                  <button type="submit" className="button" disabled={busy === connection.id}>
+                    Store new keys
+                  </button>
+                </form>
+              )}
             </article>
           ))}
         </div>
