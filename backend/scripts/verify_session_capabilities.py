@@ -92,6 +92,13 @@ CAPABILITIES = CAPABILITIES + (
     "quant.arbitrage_net_edge",
 )
 
+MODULES = MODULES + ("app.venue_http", "app.bybit", "app.mt5_bridge")
+CAPABILITIES = CAPABILITIES + (
+    "execution.venue_http_submission_states",
+    "integrations.bybit_client",
+    "integrations.mt5_bridge",
+)
+
 failures: list[str] = []
 
 

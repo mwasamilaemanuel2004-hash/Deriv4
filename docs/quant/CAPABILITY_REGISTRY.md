@@ -17,12 +17,12 @@ test named in the entry exist and the test asserts behaviour, not merely importa
 
 ## Summary
 
-Total capabilities: **113**
+Total capabilities: **116**
 
 | Status | Count |
 | --- | --- |
 | `implemented` | 69 |
-| `partial` | 15 |
+| `partial` | 18 |
 | `data_required` | 7 |
 | `research_only` | 3 |
 | `not_implemented` | 16 |
@@ -33,7 +33,8 @@ Total capabilities: **113**
 | capital | 3 |
 | data | 5 |
 | education | 3 |
-| execution | 3 |
+| execution | 4 |
+| integrations | 2 |
 | knowledge | 3 |
 | machine_learning | 5 |
 | macro | 3 |
@@ -127,6 +128,14 @@ A row is `partial` when its entries disagree; the weaker entry wins.
 | `execution.live_orders` | Live order submission | `unavailable` | `none` | `none` | broker execution API and authorization |
 | `execution.native_kernel` | C++ book-walk and pre-trade kernel with a Python reference and parity tests | `implemented` | `app.execution.native_kernel` | `tests/test_execution_native_kernel.py` | a sorted book, or packed int64 arrays |
 | `execution.authorization_gate` | Eligibility, dynamic risk and the kernel screen before any order row exists | `implemented` | `app.execution.authorization` | `tests/test_execution_authorization.py` | an OrderIntent plus a RiskContext, or an explicit request |
+| `execution.venue_http_submission_states` | Submission states instead of blind retries: an order POST is never sent twice | `partial` | `app.venue_http` | `tests/test_pr11_integrations.py` | wiring into the execution gateway before any live route uses it |
+
+### integrations
+
+| Key | Capability | Status | Implementation | Evidence | Data requirement |
+| --- | --- | --- | --- | --- | --- |
+| `integrations.bybit_client` | Bybit v5 client with validated responses, cursor pagination and client order ids | `partial` | `app.bybit` | `tests/test_pr11_integrations.py` | BYBIT_API_KEY/BYBIT_API_SECRET or the demo pair, plus wiring into the execution gateway |
+| `integrations.mt5_bridge` | MT5 bridge client and reference bridge with Decimal money and a non-crashing HMAC check | `partial` | `app.mt5_bridge, integrations/mt5_bridge/bridge.py` | `tests/test_pr11_integrations.py` | a Windows host running the MT5 terminal and the bridge, plus MT5_BRIDGE_SECRET |
 
 ### knowledge
 

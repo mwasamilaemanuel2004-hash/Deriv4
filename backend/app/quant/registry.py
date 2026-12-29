@@ -1269,6 +1269,45 @@ CAPABILITIES: tuple[Capability, ...] = (
         "transfer and funding costs. Stale quotes, thin depth, lot mismatch and crossed books "
         "are rejected. Fills are simulated and labelled paper; no order is submitted.",
     ),
+    Capability(
+        "execution.venue_http_submission_states",
+        "execution",
+        "Submission states instead of blind retries: an order POST is never sent twice",
+        Status.PARTIAL,
+        "app.venue_http",
+        "tests/test_pr11_integrations.py",
+        "wiring into the execution gateway before any live route uses it",
+        "A transport failure on a non-idempotent request is SUBMISSION_UNKNOWN and is not retried; "
+        "only GET/HEAD/OPTIONS or an explicitly idempotent call may repeat. Ported from PR #11, "
+        "which retried a timed-out order POST. Tested here; the gateway still needs to consume "
+        "these states before this is ACTIVE.",
+    ),
+    Capability(
+        "integrations.bybit_client",
+        "integrations",
+        "Bybit v5 client with validated responses, cursor pagination and client order ids",
+        Status.PARTIAL,
+        "app.bybit",
+        "tests/test_pr11_integrations.py",
+        "BYBIT_API_KEY/BYBIT_API_SECRET or the demo pair, plus wiring into the execution gateway",
+        "retCode is checked on every response including the public clock read; a null result or a "
+        "missing list is an error, not an empty account; open orders follow the cursor, stop on a "
+        "repeated cursor and report complete=False rather than pretending a partial list is whole. "
+        "orderLinkId is sent so an uncertain submission can be reconciled.",
+    ),
+    Capability(
+        "integrations.mt5_bridge",
+        "integrations",
+        "MT5 bridge client and reference bridge with Decimal money and a non-crashing HMAC check",
+        Status.PARTIAL,
+        "app.mt5_bridge, integrations/mt5_bridge/bridge.py",
+        "tests/test_pr11_integrations.py",
+        "a Windows host running the MT5 terminal and the bridge, plus MT5_BRIDGE_SECRET",
+        "Volume crosses the wire as a decimal string, never a float; NaN and infinities are "
+        "rejected before any request is built. The bridge compares the signature as bytes, so a "
+        "non-ASCII header is a 401 rather than a TypeError, and nothing dispatches before it "
+        "passes. Tested with a live HTTP server; no real terminal is available here.",
+    ),
 )
 
 
