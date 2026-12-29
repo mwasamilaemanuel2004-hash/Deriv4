@@ -1,10 +1,44 @@
+import { logError } from "./errorLog";
+import { summarize, type Result, type Validator } from "./validate";
+
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
   ) {
     super(message);
+    this.name = "ApiError";
   }
+}
+
+/** The server answered 2xx but the body was not the JSON we were promised (empty, HTML, truncated, wrong type). */
+export class ApiMalformedResponseError extends Error {
+  constructor(
+    readonly path: string,
+    readonly problems: string[],
+  ) {
+    super(`The server returned an unreadable response for ${path}. Nothing is shown rather than a guess.`);
+    this.name = "ApiMalformedResponseError";
+  }
+}
+
+/** The server answered 2xx with JSON that does not satisfy the schema the UI needs. */
+export class ApiSchemaError extends Error {
+  constructor(
+    readonly path: string,
+    readonly problems: string[],
+  ) {
+    super(
+      `${path} returned data that does not match the expected shape (${summarize(problems)}). ` +
+        "The section is left empty instead of showing invented values.",
+    );
+    this.name = "ApiSchemaError";
+  }
+}
+
+/** True when the failure means "this section has no trustworthy data", as opposed to a user/action error. */
+export function isDataIntegrityError(reason: unknown): boolean {
+  return reason instanceof ApiSchemaError || reason instanceof ApiMalformedResponseError;
 }
 
 // The session lives in httpOnly cookies, so this client never sees the access token. State-changing
@@ -52,6 +86,7 @@ export async function logout(): Promise<void> {
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const method = (init.method ?? "GET").toUpperCase();
+  const scope = `${method} ${path}`;
 
   async function send(): Promise<Response> {
     const headers = new Headers(init.headers);
@@ -61,19 +96,82 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     return fetch(apiUrl(`/api${path}`), { ...init, headers, credentials: "same-origin" });
   }
 
-  let response = await send();
-  if (response.status === 401 && !path.startsWith("/auth/") && (await refreshSession())) {
+  let response: Response;
+  try {
     response = await send();
+    if (response.status === 401 && !path.startsWith("/auth/") && (await refreshSession())) {
+      response = await send();
+    }
+  } catch (reason) {
+    logError({
+      kind: navigator.onLine === false ? "offline" : "network",
+      source: scope,
+      message: reason instanceof Error ? reason.message : "The request did not reach the server.",
+    });
+    throw new ApiError(
+      navigator.onLine === false
+        ? "You are offline. Live account data and trading are unavailable until the connection returns."
+        : "The server could not be reached.",
+      0,
+    );
   }
+
   if (response.status === 204) return undefined as T;
 
-  const result = await response.json().catch(() => ({}));
+  const text = await response.text();
+  let parsed: unknown = undefined;
+  let parseFailed = false;
+  if (text.trim().length) {
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      parseFailed = true;
+    }
+  }
+
   if (!response.ok) {
+    const detail = parsed && typeof parsed === "object" ? (parsed as { detail?: unknown }).detail : undefined;
     const message =
-      typeof result.detail === "string" ? result.detail : "The request could not be completed.";
+      typeof detail === "string"
+        ? detail
+        : response.status >= 500
+          ? "The server failed while handling this request."
+          : "The request could not be completed.";
+    logError({ kind: "http", source: scope, message, status: response.status });
     throw new ApiError(message, response.status);
   }
-  return result as T;
+
+  // A 2xx with no body, invalid JSON, or a bare JSON primitive used to be cast straight into typed state, which
+  // is how a malformed response white-screened the dashboard. It now fails loudly and visibly instead.
+  if (parseFailed || parsed === undefined) {
+    const problems = [parseFailed ? "body is not valid JSON" : "body is empty", `content-type=${response.headers.get("content-type") ?? "unknown"}`];
+    logError({ kind: "malformed-json", source: scope, message: "unreadable success response", status: response.status, problems });
+    throw new ApiMalformedResponseError(path, problems);
+  }
+  return parsed as T;
+}
+
+/**
+ * Validated read: the payload must satisfy `schema` before any component sees it. A mismatch throws
+ * ApiSchemaError, so the caller can show "unavailable" instead of rendering undefined fields as zeros.
+ */
+export async function apiValidated<T>(
+  path: string,
+  schema: Validator<T>,
+  init: RequestInit = {},
+): Promise<T> {
+  const payload = await api<unknown>(path, init);
+  const result: Result<T> = schema(payload);
+  if (!result.ok) {
+    logError({
+      kind: "schema",
+      source: `${(init.method ?? "GET").toUpperCase()} ${path}`,
+      message: "payload does not match the expected schema",
+      problems: result.problems,
+    });
+    throw new ApiSchemaError(path, result.problems);
+  }
+  return result.data;
 }
 
 export interface User {

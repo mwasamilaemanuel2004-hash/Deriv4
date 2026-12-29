@@ -1,11 +1,34 @@
 # PWA compatibility and installation
 
-Statuses are separate on purpose: **IMPLEMENTED** (code exists), **TESTED** (automated check ran),
-**BROWSER_VERIFIED** (an engine's own APIs agreed), **DEVICE_VERIFIED** (real hardware), **INSTALLABLE**
-(Chrome's installability API returned zero errors), **BLOCKED** (something external stops it).
+Statuses are separate on purpose and never collapse into "works": **SOURCE_IMPLEMENTED** (code exists),
+**BUILD_SUCCESS** (the build produced the artifact), **AUTOMATED_TESTED** (an automated check ran),
+**BROWSER_VERIFIED** (that browser engine itself agreed), **INSTALLATION_VERIFIED** (an install flow ran and the
+result was observed), **PHYSICAL_DEVICE_VERIFIED** (real hardware), **OFFLINE_VERIFIED**, **UPDATE_VERIFIED**.
 
 Evidence files: `docs/pwa-verification.json` (headless engines), `docs/pwa-live-verification.json` (deployed
-origin). The dashboard reads `frontend/public/pwa-status.json` and `frontend/public/pwa-live.json`.
+origin), `docs/artifacts-verification.json` (download links and SHA-256 of every published binary). The dashboard
+reads `frontend/public/pwa-status.json`, `frontend/public/pwa-live.json` and `frontend/public/artifacts.json`.
+
+## Phase 6.10 acceptance matrix
+
+`CI` = the `PWA compatibility` workflow (run `52550047148` for Phase 6.9, see the PR for the Phase 6.10 run);
+`local` = this sandbox, Linux x86_64.
+
+| Platform / browser | Version | SOURCE | BUILD | AUTOMATED | BROWSER | INSTALL | PHYSICAL | OFFLINE | UPDATE |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Chrome desktop (Linux) | Chromium 131.0.6778.33 | yes | yes | 22/22 local | yes (CDP installability: 0 errors) | via `Page.getInstallabilityErrors` only | no | yes (real offline navigation) | yes (worker swap test) |
+| Chrome mobile emulation (Pixel 7) | Chromium 131.0.6778.33 | yes | yes | 22/22 local | yes (viewport + touch emulation) | not a device | no | yes | yes |
+| Microsoft Edge (Linux build) | Edge 159.0.4402.72 | yes | yes | 22/22 local | yes (real Edge binary) | not run | no | yes | yes |
+| Firefox (Linux) | Firefox 132.0 | yes | yes | 22/22 local | yes (engine APIs, not install prompts) | not supported by Firefox | no | cache proven, navigation refused by harness | yes |
+| Safari engine (Linux CI) | WebKit 18.2 | yes | yes | CI | engine only | not run | no | cache proven, navigation refused by harness | yes |
+| iPhone 14 profile (WebKit, emulated) | WebKit 18.2 | yes | yes | CI | emulation only | not run | no | as above | yes |
+| Safari macOS | unknown | yes | n/a | not run | no | no | no | no | no |
+| iPadOS Safari | unknown | yes | n/a | not run | no | no | no | no | no |
+| Android (real device, Chrome) | unknown | yes | APK/AAB built | no | no | no | no | no | no |
+| Windows (Chrome or Edge) | unknown | yes | NSIS built | no | no | no | no | no | no |
+
+What is deliberately not claimed: WebKit on Linux is not macOS Safari; Chromium is not Edge on Windows; an
+emulated Pixel 7 is not an Android device; a green CI run is not an installation on hardware.
 
 ## Why installation was failing before this phase
 

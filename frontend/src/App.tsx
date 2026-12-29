@@ -1,7 +1,15 @@
 import { useEffect, useState } from "react";
 import { Activity, ArrowRight, ShieldCheck } from "lucide-react";
-import { api, logout, type User } from "./api";
+import { apiValidated, logout, type User } from "./api";
+import { userSchema } from "./schemas";
+import { v } from "./validate";
 import { Dashboard } from "./Dashboard";
+import { ErrorBoundary } from "./ErrorBoundary";
+
+const authResponseSchema = v.object({
+  access_token: v.nonEmptyString(),
+  user: userSchema,
+});
 
 interface AuthResponse {
   access_token: string;
@@ -20,7 +28,7 @@ export function AuthPanel({ onLogin }: { onLogin: (data: AuthResponse) => void }
     setError("");
     setBusy(true);
     try {
-      const data = await api<AuthResponse>(`/auth/${mode}`, {
+      const data = await apiValidated(`/auth/${mode}`, authResponseSchema, {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
@@ -70,7 +78,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    api<User>("/auth/me")
+    apiValidated("/auth/me", userSchema)
       .then(setUser)
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
@@ -85,5 +93,13 @@ export default function App() {
   }
 
   if (loading) return <div className="loading-screen"><span className="spinner" /> Loading workspace...</div>;
-  return user ? <Dashboard user={user} onLogout={signOut} /> : <AuthPanel onLogin={signIn} />;
+  return user ? (
+    <ErrorBoundary area="Trading workspace">
+      <Dashboard user={user} onLogout={signOut} />
+    </ErrorBoundary>
+  ) : (
+    <ErrorBoundary area="Sign-in">
+      <AuthPanel onLogin={signIn} />
+    </ErrorBoundary>
+  );
 }

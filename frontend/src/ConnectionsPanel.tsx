@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api, ApiError, type Venue, type VenueConnection } from "./api";
+import { api, ApiError, apiValidated, type Venue, type VenueConnection } from "./api";
+import { venueConnectionSchema } from "./schemas";
+import { v } from "./validate";
 
 const PERMISSIONS = ["READ_ONLY", "READ_TRADE", "LIVE_TRADING"] as const;
 type Permission = (typeof PERMISSIONS)[number];
@@ -41,7 +43,7 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
 
   const load = useCallback(async () => {
     try {
-      setConnections(await api<VenueConnection[]>("/connections"));
+      setConnections(await apiValidated("/connections", v.array(venueConnectionSchema)));
     } catch (exc) {
       setError(exc instanceof ApiError ? exc.message : "Could not load connections.");
     }
@@ -69,7 +71,7 @@ export function ConnectionsPanel({ venues }: { venues: Venue[] | null }) {
     setBusy("new");
     setError(null);
     try {
-      await api<VenueConnection>("/connections", {
+      await apiValidated("/connections", venueConnectionSchema, {
         method: "POST",
         body: JSON.stringify({
           provider_id: providerId,

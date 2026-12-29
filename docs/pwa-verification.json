@@ -2,7 +2,7 @@
   "generated_at": "2026-12-29",
   "manifest_id": "/?source=pwa",
   "sw_version": "4",
-  "source": "playwright (chromium, chromium-mobile, firefox)",
+  "source": "playwright (chromium, chromium-mobile, firefox, edge)",
   "browsers": [
     {
       "browser": "Chrome (headless)",
@@ -10,6 +10,26 @@
       "version": "131.0.6778.33",
       "result": "PASS",
       "checks": [
+        {
+          "name": "every published download carries checksum, size, version and instructions",
+          "passed": true
+        },
+        {
+          "name": "a platform without an artifact is never advertised as verified",
+          "passed": true
+        },
+        {
+          "name": "every platform states compatibility and known limitations",
+          "passed": true
+        },
+        {
+          "name": "the catalogue names the commit its artifacts were built from",
+          "passed": true
+        },
+        {
+          "name": "the panel only renders a download button for a verified, linked artifact",
+          "passed": true
+        },
         {
           "name": "manifest declares an installable identity with PNG icons",
           "passed": true
@@ -48,6 +68,34 @@
         },
         {
           "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        },
+        {
+          "name": "a malformed-json payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a empty payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a missing-fields payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a nulls payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a wrong-types payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a valid account with broken collections keeps the balance but disables trading",
+          "passed": true
+        },
+        {
+          "name": "offline: no trading, and no API or credential data in any cache",
           "passed": true
         }
       ]
@@ -59,6 +107,26 @@
       "result": "PASS",
       "checks": [
         {
+          "name": "every published download carries checksum, size, version and instructions",
+          "passed": true
+        },
+        {
+          "name": "a platform without an artifact is never advertised as verified",
+          "passed": true
+        },
+        {
+          "name": "every platform states compatibility and known limitations",
+          "passed": true
+        },
+        {
+          "name": "the catalogue names the commit its artifacts were built from",
+          "passed": true
+        },
+        {
+          "name": "the panel only renders a download button for a verified, linked artifact",
+          "passed": true
+        },
+        {
           "name": "manifest declares an installable identity with PNG icons",
           "passed": true
         },
@@ -96,6 +164,34 @@
         },
         {
           "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        },
+        {
+          "name": "a malformed-json payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a empty payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a missing-fields payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a nulls payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a wrong-types payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a valid account with broken collections keeps the balance but disables trading",
+          "passed": true
+        },
+        {
+          "name": "offline: no trading, and no API or credential data in any cache",
           "passed": true
         }
       ]
@@ -107,6 +203,26 @@
       "result": "PASS",
       "checks": [
         {
+          "name": "every published download carries checksum, size, version and instructions",
+          "passed": true
+        },
+        {
+          "name": "a platform without an artifact is never advertised as verified",
+          "passed": true
+        },
+        {
+          "name": "every platform states compatibility and known limitations",
+          "passed": true
+        },
+        {
+          "name": "the catalogue names the commit its artifacts were built from",
+          "passed": true
+        },
+        {
+          "name": "the panel only renders a download button for a verified, linked artifact",
+          "passed": true
+        },
+        {
           "name": "manifest declares an installable identity with PNG icons",
           "passed": true
         },
@@ -144,6 +260,130 @@
         },
         {
           "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        },
+        {
+          "name": "a malformed-json payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a empty payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a missing-fields payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a nulls payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a wrong-types payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a valid account with broken collections keeps the balance but disables trading",
+          "passed": true
+        },
+        {
+          "name": "offline: no trading, and no API or credential data in any cache",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "browser": "Microsoft Edge (real binary, Linux shell)",
+      "engine": "Edge",
+      "version": "159.0.4402.72",
+      "result": "PASS",
+      "checks": [
+        {
+          "name": "every published download carries checksum, size, version and instructions",
+          "passed": true
+        },
+        {
+          "name": "a platform without an artifact is never advertised as verified",
+          "passed": true
+        },
+        {
+          "name": "every platform states compatibility and known limitations",
+          "passed": true
+        },
+        {
+          "name": "the catalogue names the commit its artifacts were built from",
+          "passed": true
+        },
+        {
+          "name": "the panel only renders a download button for a verified, linked artifact",
+          "passed": true
+        },
+        {
+          "name": "manifest declares an installable identity with PNG icons",
+          "passed": true
+        },
+        {
+          "name": "apple touch icon and theme metadata are in the document head",
+          "passed": true
+        },
+        {
+          "name": "service worker registers at root scope and controls the page",
+          "passed": true
+        },
+        {
+          "name": "offline reload serves the application shell, not a browser error",
+          "passed": true
+        },
+        {
+          "name": "API responses are never cached and fail offline instead of looking live",
+          "passed": true
+        },
+        {
+          "name": "a new service worker is detected, waits, and only takes over when asked",
+          "passed": true
+        },
+        {
+          "name": "cache invalidation drops caches from older versions",
+          "passed": true
+        },
+        {
+          "name": "standalone display mode is detected without a user agent claim",
+          "passed": true
+        },
+        {
+          "name": "mobile viewport has no horizontal overflow and renders the sign-in screen",
+          "passed": true
+        },
+        {
+          "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        },
+        {
+          "name": "a malformed-json payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a empty payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a missing-fields payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a nulls payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a wrong-types payload renders a recovery notice, not a blank page",
+          "passed": true
+        },
+        {
+          "name": "a valid account with broken collections keeps the balance but disables trading",
+          "passed": true
+        },
+        {
+          "name": "offline: no trading, and no API or credential data in any cache",
           "passed": true
         }
       ]

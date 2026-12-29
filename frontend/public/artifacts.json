@@ -1,6 +1,5 @@
 {
   "version": "0.1.0",
-  "commit": "32e99ca",
   "generated_at": "2026-12-29",
   "release": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/tag/v0.1.0-phase6",
   "artifacts": [
@@ -9,7 +8,10 @@
       "name": "Web application",
       "status": "AVAILABLE",
       "arch": "any",
-      "detail": "Served by the nginx container in this deployment. No installation needed."
+      "detail": "Served by the nginx container in this deployment. No installation needed.",
+      "version": "0.1.0",
+      "compatibility": "Any evergreen browser with ES2020 and service workers.",
+      "limitations": "Needs a network connection for account data; nothing is cached from /api."
     },
     {
       "platform": "pwa",
@@ -17,7 +19,10 @@
       "status": "INSTALLABLE",
       "arch": "any",
       "instructions": "Android/desktop: browser menu \u2192 Install. iOS Safari: Share \u2192 Add to Home Screen. HTTPS required.",
-      "detail": "manifest.webmanifest + service worker + icons are served by this build."
+      "detail": "manifest.webmanifest + service worker + icons are served by this build.",
+      "version": "0.1.0",
+      "compatibility": "Chrome/Edge 108+, Firefox 115+, Safari 16.4+ (Add to Dock on macOS), iOS/iPadOS 16.4+.",
+      "limitations": "iOS installs from Share \u2192 Add to Home Screen; no push notifications are implemented."
     },
     {
       "platform": "android",
@@ -31,7 +36,15 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-debug.apk",
       "instructions": "Enable install from unknown sources, then open the APK. Package ai.mwasa.mobile.",
       "detail": "Debug keystore. Not Play-ready; see the AAB for that.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Android 7.0+ (Tauri WebView); package ai.mwasa.mobile.",
+      "limitations": "Debug keystore, not Play-signed. Installation on a real device was not performed in this environment."
     },
     {
       "platform": "android",
@@ -45,7 +58,15 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_android-release.aab",
       "instructions": "Upload to Play Console with your own upload key; the bundle itself is unsigned.",
       "detail": "Bundle contains base/manifest/AndroidManifest.xml and the bundled web client.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Android 7.0+ once signed with your upload key.",
+      "limitations": "Unsigned bundle: Play Console needs your own upload key and signing setup."
     },
     {
       "platform": "windows",
@@ -59,7 +80,15 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-setup.exe",
       "instructions": "Run the installer (per-user, no admin). Unsigned, so SmartScreen warns.",
       "detail": "Windows 10/11 x64. Verified as a PE executable carrying the NSIS installer signature.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Windows 10/11 x64.",
+      "limitations": "Unsigned: SmartScreen warns until a code-signing certificate is added. Launch on real Windows not verified here."
     },
     {
       "platform": "windows",
@@ -73,7 +102,15 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_windows-x64-portable.exe",
       "instructions": "Download and run; nothing is installed.",
       "detail": "Same binary the installer wraps.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Windows 10/11 x64, no installer required.",
+      "limitations": "Unsigned executable; SmartScreen may block it until the user allows it."
     },
     {
       "platform": "linux",
@@ -87,7 +124,15 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.deb",
       "instructions": "sudo dpkg -i MWASA-AI_0.1.0_linux-amd64.deb",
       "detail": "Verified as a Debian 2.0 ar archive.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Debian/Ubuntu amd64 with glibc 2.31+.",
+      "limitations": "Unsigned package; apt warns unless you trust the file."
     },
     {
       "platform": "linux",
@@ -101,21 +146,39 @@
       "url": "https://github.com/mwasamilaemanuel2004-hash/Deriv4/releases/download/v0.1.0-phase6/MWASA-AI_0.1.0_linux-amd64.AppImage",
       "instructions": "chmod +x the file, then run it.",
       "detail": "Verified as an ELF executable.",
-      "verified_at": "2026-12-29"
+      "verified_at": "2026-12-29",
+      "verification": {
+        "link_status": 200,
+        "size_matches": true,
+        "sha256_matches": true,
+        "checked_at": "2026-12-29"
+      },
+      "compatibility": "Most glibc-based x86_64 distributions; needs FUSE or --appimage-extract-and-run.",
+      "limitations": "Unsigned; desktop integration is manual on some distributions."
     },
     {
       "platform": "ios",
       "name": "iOS / iPadOS",
       "status": "SIGNING_REQUIRED",
       "arch": "arm64",
-      "detail": "A native IPA needs macOS + Xcode + an Apple developer account. Safari Add to Home Screen works today."
+      "detail": "A native IPA needs macOS + Xcode + an Apple developer account. Safari Add to Home Screen works today.",
+      "version": "0.1.0",
+      "instructions": "Use Safari: Share \u2192 Add to Home Screen.",
+      "compatibility": "iOS/iPadOS Safari 16.4+ as a PWA.",
+      "limitations": "No signed IPA: needs macOS, Xcode and an Apple developer account."
     },
     {
       "platform": "macos",
       "name": "macOS desktop",
       "status": "BUILD_REQUIRED",
       "arch": "universal",
-      "detail": "Tauri can build it, but the bundle must be produced and signed on macOS. Not attempted here."
+      "detail": "Tauri can build it, but the bundle must be produced and signed on macOS. Not attempted here.",
+      "version": "0.1.0",
+      "instructions": "No macOS bundle exists yet; use Safari's Add to Dock for the PWA.",
+      "compatibility": "Safari 17+ Add to Dock (not exercised on real macOS).",
+      "limitations": "Tauri bundles must be built and signed on macOS; not attempted."
     }
-  ]
+  ],
+  "built_from_commit": "32e99ca",
+  "checksums_verified_at": "2026-12-29"
 }

@@ -11,9 +11,15 @@ const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
 const swVersion = sw.match(/const SW_VERSION = "([^"]+)"/)?.[1] ?? null;
 
 const engineVersions = {};
-for (const [engine, launcher] of [["Chromium", chromium], ["Firefox", firefox], ["WebKit", webkit]]) {
+for (const [engine, launcher, options] of [
+  ["Chromium", chromium, {}],
+  ["Firefox", firefox, {}],
+  ["WebKit", webkit, {}],
+  // Edge ships its own version number, which must not be reported as the bundled Chromium one.
+  ["Edge", chromium, { channel: "msedge" }],
+]) {
   try {
-    const browser = await launcher.launch();
+    const browser = await launcher.launch(options);
     engineVersions[engine] = browser.version();
     await browser.close();
   } catch {
@@ -44,13 +50,19 @@ function walk(suite) {
 for (const suite of results.suites ?? []) walk(suite);
 
 // A project must map to its own engine; falling back to Chromium silently mislabelled WebKit rows as Firefox.
-const engineFor = (project) =>
-  project.startsWith("firefox") ? "Firefox" : project.startsWith("webkit") ? "WebKit" : "Chromium";
+const engineFor = (project) => {
+  if (project.startsWith("firefox")) return "Firefox";
+  if (project.startsWith("webkit")) return "WebKit";
+  if (project.startsWith("edge")) return "Edge";
+  return "Chromium";
+};
 const labelFor = (project) => {
   if (project === "chromium") return "Chrome (headless)";
   if (project === "chromium-mobile") return "Chrome mobile emulation (Pixel 7)";
   if (project === "firefox") return "Firefox (headless)";
   if (project === "webkit") return "Safari engine (WebKit, headless)";
+  if (project === "webkit-mobile") return "iPhone 14 profile on WebKit (emulated)";
+  if (project === "edge") return "Microsoft Edge (real binary, Linux shell)";
   return project;
 };
 const browsers = [...byProject.entries()]

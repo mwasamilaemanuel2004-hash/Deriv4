@@ -77,6 +77,34 @@ try {
 }
 
 const parsed = manifest.data ? JSON.parse(manifest.data) : {};
+// The white-screen defect, checked against the deployment itself: a 2xx with an unusable body must produce a
+// recovery notice, never a blank page and never a guessed balance.
+const resilience = { checked: false, ok: false, detail: "" };
+try {
+  const broken = await context.newPage();
+  await broken.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ id: 1, email: "probe@example.com" }),
+      });
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ status: "ok" }) });
+  });
+  await broken.goto(origin + "/", { waitUntil: "load", timeout: 60_000 });
+  await broken.waitForSelector("text=Some data could not be verified", { timeout: 30_000 });
+  const balance = await broken.locator(".balance-card .stat-value").innerText();
+  const root = await broken.evaluate(() => document.getElementById("root")?.childElementCount ?? 0);
+  resilience.checked = true;
+  resilience.ok = root > 0 && balance.trim() === "—";
+  resilience.detail = `root children=${root}, balance cell="${balance.trim()}"`;
+  await broken.close();
+} catch (error) {
+  resilience.detail = String(error).split("\n")[0].slice(0, 200);
+}
+
 const report = {
   verified_at: new Date().toISOString(),
   url,
@@ -94,6 +122,7 @@ const report = {
   service_worker: worker,
   rendered,
   offline_launch: offlineShell,
+  malformed_api_recovery: resilience,
   csp_violations: cspViolations,
   console_errors: consoleErrors.filter((line) => !/favicon|manifest/i.test(line)),
 };

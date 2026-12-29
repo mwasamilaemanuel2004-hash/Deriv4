@@ -25,11 +25,20 @@ interface Artifact {
   instructions?: string;
   verified_at?: string;
   detail?: string;
+  compatibility?: string;
+  limitations?: string;
+  verification?: {
+    link_status?: number;
+    size_matches?: boolean;
+    sha256_matches?: boolean;
+    checked_at?: string;
+  };
 }
 
 interface ArtifactCatalogue {
   version?: string;
-  commit?: string;
+  built_from_commit?: string;
+  checksums_verified_at?: string;
   generated_at?: string;
   artifacts: Artifact[];
 }
@@ -118,7 +127,7 @@ export function PlatformPanel() {
           <div className="stat">
             <span className="stat-label">Build</span>
             <strong>{catalogue.version}</strong>
-            <small>{(catalogue.commit ?? "").slice(0, 7)}</small>
+            <small>{(catalogue.built_from_commit ?? "").slice(0, 7)}</small>
           </div>
         ) : null}
       </div>
@@ -127,8 +136,9 @@ export function PlatformPanel() {
           <thead>
             <tr>
               <th>Platform</th>
+              <th>Version</th>
               <th>Status</th>
-              <th>Details</th>
+              <th>Compatibility and limits</th>
               <th>Download</th>
             </tr>
           </thead>
@@ -140,16 +150,26 @@ export function PlatformPanel() {
                   <br />
                   <small>{artifact.arch ?? artifact.platform}</small>
                 </td>
+                <td>{artifact.version ?? "—"}</td>
                 <td>
                   <span className={`provider-status ${classes[artifact.status]}`}>{artifact.status}</span>
                 </td>
                 <td>
-                  <small>{artifact.detail ?? artifact.instructions ?? ""}</small>
+                  <small>{artifact.compatibility ?? artifact.detail ?? artifact.instructions ?? ""}</small>
+                  {artifact.limitations ? (
+                    <>
+                      <br />
+                      <small>Limits: {artifact.limitations}</small>
+                    </>
+                  ) : null}
                   {artifact.sha256 ? (
                     <>
                       <br />
                       <small title={artifact.sha256}>
                         SHA-256 {artifact.sha256.slice(0, 16)}… · {humanSize(artifact.size_bytes)}
+                        {artifact.verification?.sha256_matches
+                          ? ` · re-verified ${artifact.verification.checked_at}`
+                          : " · not re-verified"}
                       </small>
                     </>
                   ) : null}
@@ -175,6 +195,7 @@ export function PlatformPanel() {
             ? "Web manifest served: this deployment is installable as a PWA."
             : "Web manifest not served; PWA installability is not confirmed."}
         {catalogue?.generated_at ? ` Artifact list generated ${catalogue.generated_at}.` : ""}
+        {catalogue?.checksums_verified_at ? ` Checksums re-verified ${catalogue.checksums_verified_at}.` : ""}
       </p>
     </section>
   );

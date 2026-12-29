@@ -1,5 +1,5 @@
 {
-  "verified_at": "2026-12-29T15:19:34.447Z",
+  "verified_at": "2026-12-29T16:02:56.776Z",
   "url": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
   "origin": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
   "https": true,
@@ -37,6 +37,11 @@
   "offline_launch": {
     "ok": true,
     "title": "MWASA AI | Trading workspace"
+  },
+  "malformed_api_recovery": {
+    "checked": true,
+    "ok": true,
+    "detail": "root children=1, balance cell=\"—\""
   },
   "csp_violations": [],
   "console_errors": [

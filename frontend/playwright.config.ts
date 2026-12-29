@@ -24,6 +24,14 @@ export default defineConfig({
     { name: "chromium-mobile", use: { ...devices["Pixel 7"] } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
     // WebKit needs extra system libraries; CI installs them with --with-deps, this sandbox cannot.
-    ...(process.env.PW_WEBKIT ? [{ name: "webkit", use: { ...devices["Desktop Safari"] } }] : []),
+    ...(process.env.PW_WEBKIT
+      ? [
+          { name: "webkit", use: { ...devices["Desktop Safari"] } },
+          // iPhone profile on the Safari engine: viewport and touch behaviour, not a real device.
+          { name: "webkit-mobile", use: { ...devices["iPhone 14"] } },
+        ]
+      : []),
+    // A real Edge binary (not Chromium wearing an Edge user agent). Opt-in because it is an extra download.
+    ...(process.env.PW_EDGE ? [{ name: "edge", use: { ...devices["Desktop Edge"], channel: "msedge" } }] : []),
   ],
 });
