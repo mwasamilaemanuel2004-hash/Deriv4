@@ -28,10 +28,20 @@ NOW = datetime(2026, 12, 26, 10, 30, tzinfo=UTC)
 class FakeAdapter:
     name = "fake"
 
-    def __init__(self, *, error: VenueHttpError | None = None, order_state: dict | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        error: VenueHttpError | None = None,
+        order_state: dict | None = None,
+        unresolved: bool = False,
+    ) -> None:
         self.calls: list[dict] = []
         self.error = error
         self.order_state = order_state
+        if unresolved:
+            self.error = VenueHttpError(
+                "timed out after send", status=None, submission_state=SubmissionState.SUBMISSION_UNKNOWN
+            )
 
     def submit(self, order: dict) -> dict:
         self.calls.append(order)
@@ -383,3 +393,80 @@ class TestAuditFindings:
         db.commit()
         assert reserve_slot(db, user_id=user.id, window_start=window, cap=1) is None
         assert db.query(User).filter(User.email == "pending@example.com").count() == 1
+
+
+class TestDuplicateGuard:
+    """A second identical order is refused while the first is unresolved."""
+
+    def test_a_repeat_while_the_first_is_in_flight_is_refused(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        adapter = FakeAdapter(unresolved=True)
+        first = submit(
+            db, user=user, request=request(db, user, idempotency_key="k1"), adapter=adapter, now=NOW
+        )
+        assert db.get(Order, first.order_id).status == "reconciliation_required"
+        with pytest.raises(GatewayRefusal) as caught:
+            submit(db, user=user, request=request(db, user, idempotency_key="k2"), adapter=adapter, now=NOW)
+        assert caught.value.refusal is Refusal.DUPLICATE_ORDER
+        assert len(adapter.calls) == 1
+
+    def test_a_fresh_key_does_not_bypass_the_guard(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        adapter = FakeAdapter(unresolved=True)
+        submit(db, user=user, request=request(db, user, idempotency_key="a"), adapter=adapter, now=NOW)
+        with pytest.raises(GatewayRefusal):
+            submit(db, user=user, request=request(db, user, idempotency_key="b"), adapter=adapter, now=NOW)
+
+    def test_a_different_size_is_a_different_order(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        adapter = FakeAdapter(unresolved=True)
+        submit(db, user=user, request=request(db, user, idempotency_key="k1"), adapter=adapter, now=NOW)
+        second = request(db, user, idempotency_key="k2", quantity=Decimal("2"))
+        assert submit(db, user=user, request=second, adapter=adapter, now=NOW).state
+
+    def test_a_resolved_order_may_be_repeated(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        adapter = FakeAdapter()
+        submit(db, user=user, request=request(db, user), adapter=adapter, now=NOW)
+        assert (
+            submit(db, user=user, request=request(db, user), adapter=adapter, now=NOW).state
+            is SubmissionState.SUBMITTED
+        )
+
+
+class TestParameterValidation:
+    def test_nan_is_not_a_quantity(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        with pytest.raises(GatewayRefusal) as caught:
+            submit(
+                db,
+                user=user,
+                request=request(db, user, quantity=float("nan")),
+                adapter=FakeAdapter(),
+                now=NOW,
+            )
+        assert caught.value.refusal is Refusal.INVALID_QUANTITY
+
+    def test_too_many_decimals_is_refused(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        with pytest.raises(GatewayRefusal):
+            submit(
+                db,
+                user=user,
+                request=request(db, user, quantity=Decimal("0.000000001")),
+                adapter=FakeAdapter(),
+                now=NOW,
+            )
+
+    def test_a_symbol_with_spaces_is_refused(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        with pytest.raises(GatewayRefusal) as caught:
+            submit(
+                db, user=user, request=request(db, user, symbol="BTC USDT"), adapter=FakeAdapter(), now=NOW
+            )
+        assert caught.value.refusal is Refusal.INVALID_SYMBOL
+
+    def test_a_symbol_is_normalised(self, db) -> None:
+        user = make_user(db, "u@example.com")
+        placed = submit(db, user=user, request=request(db, user), adapter=FakeAdapter(), now=NOW)
+        assert db.get(Order, placed.order_id).symbol == "BTCUSDT"

@@ -43,10 +43,13 @@ class QuantCapabilityApiTests(unittest.TestCase):
         summary = response.json()["summary"]
         self.assertEqual(sum(summary["by_status"].values()), summary["total"])
 
-    def test_live_orders_are_reported_unavailable(self) -> None:
+    def test_live_orders_are_never_reported_as_available(self) -> None:
+        """The gateway exists, so the row moved off UNAVAILABLE; it may never claim IMPLEMENTED."""
         response = self.client.get("/api/quant/capabilities/execution.live_orders", headers=auth(self.token))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], Status.UNAVAILABLE.value)
+        status = response.json()["status"]
+        self.assertNotEqual(status, Status.IMPLEMENTED.value)
+        self.assertEqual(status, Status.PARTIAL.value)
 
     def test_single_capability_matches_the_registry_entry(self) -> None:
         expected = registry.by_key("math.black_scholes")

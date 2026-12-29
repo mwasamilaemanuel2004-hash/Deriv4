@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
@@ -36,6 +36,8 @@ class Refusal(StrEnum):
     LIVE_DISABLED = "live_disabled"
     HOURLY_CAP_REACHED = "hourly_cap_reached"
     INVALID_QUANTITY = "invalid_quantity"
+    INVALID_SYMBOL = "invalid_symbol"
+    DUPLICATE_ORDER = "duplicate_order"
     VENUE_NOT_PERMITTED = "venue_not_permitted"
 
 
@@ -137,6 +139,52 @@ def _record(order: Order, state: SubmissionState, reason: str, detail: dict[str,
     order.state = state.value
 
 
+#: A second order with the same shape inside this window is treated as a double submission.
+DUPLICATE_WINDOW = timedelta(seconds=60)
+
+
+def _check_quantity(quantity: float) -> None:
+    if quantity != quantity or quantity in {float("inf"), float("-inf")}:
+        raise GatewayRefusal(Refusal.INVALID_QUANTITY, f"not a finite number: {quantity!r}")
+    if quantity <= 0:
+        raise GatewayRefusal(Refusal.INVALID_QUANTITY, str(quantity))
+    exponent = Decimal(str(quantity)).as_tuple().exponent
+    if isinstance(exponent, int) and exponent < -8:
+        raise GatewayRefusal(Refusal.INVALID_QUANTITY, "more than 8 decimal places")
+
+
+def _check_symbol(symbol: str) -> str:
+    clean = symbol.strip().upper()
+    if not 2 <= len(clean) <= 24 or not all(ch.isalnum() or ch in "-_./" for ch in clean):
+        raise GatewayRefusal(Refusal.INVALID_SYMBOL, repr(symbol))
+    return clean
+
+
+def _check_duplicate(db: Session, *, user: User, request: LiveOrderRequest, moment: datetime) -> None:
+    """Refuse the same order twice while the first is still unresolved.
+
+    Idempotency protects a retry of one submission. This catches the other shape of double
+    submission — a second identical order under a fresh key while the first has not come back yet,
+    which is how a looping strategy doubles a position. Once the first is resolved, repeating it is
+    a new intent and the hourly cap is the control that applies.
+    """
+    recent = db.scalar(
+        select(Order.id)
+        .where(
+            Order.user_id == user.id,
+            Order.account_id == request.account_id,
+            Order.symbol == _check_symbol(request.symbol),
+            Order.side == request.side.upper(),
+            Order.quantity == request.quantity,
+            Order.requested_at >= moment - DUPLICATE_WINDOW,
+            Order.status.in_(("submitting", "reconciliation_required")),
+        )
+        .limit(1)
+    )
+    if recent is not None:
+        raise GatewayRefusal(Refusal.DUPLICATE_ORDER, f"order {recent} within {DUPLICATE_WINDOW}")
+
+
 def _scoped_key(user_id: int, key: str) -> str:
     """An idempotency key belongs to its user; two users may pick the same string."""
     return f"u{user_id}:{key}"
@@ -166,13 +214,14 @@ def submit(
     cap: int = HOURLY_CAP,
 ) -> Submission:
     moment = now or datetime.now(UTC)
-    if request.quantity <= 0:
-        raise GatewayRefusal(Refusal.INVALID_QUANTITY, str(request.quantity))
+    _check_quantity(request.quantity)
+    symbol = _check_symbol(request.symbol)
     if request.mode not in {"demo", "live"}:
         raise GatewayRefusal(Refusal.VENUE_NOT_PERMITTED, f"mode {request.mode!r}")
     if request.mode == "live" and not settings.live_trading_enabled:
         raise GatewayRefusal(Refusal.LIVE_DISABLED, "live trading is disabled; demo orders only")
     _check_ownership(db, user, request.account_id)
+    _check_duplicate(db, user=user, request=request, moment=moment)
 
     if request.idempotency_key:
         existing = db.scalar(
@@ -205,7 +254,7 @@ def submit(
         user_id=user.id,
         account_id=request.account_id,
         provider=request.venue,
-        symbol=request.symbol.upper(),
+        symbol=symbol,
         side=request.side.upper(),
         order_type="market",
         quantity=request.quantity,
