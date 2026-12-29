@@ -38,9 +38,17 @@ jobs:
           import json, pathlib
           manifest = json.loads(pathlib.Path("frontend/dist/manifest.webmanifest").read_text())
           assert manifest["display"] == "standalone", manifest["display"]
-          assert manifest["start_url"] == "/"
-          assert len(manifest["icons"]) >= 2
-          print("manifest ok:", manifest["name"], [icon["sizes"] for icon in manifest["icons"]])
+          # start_url carries a source tag, so it is checked against the scope instead of the literal "/".
+          assert manifest["scope"] == "/", manifest["scope"]
+          assert manifest["start_url"].startswith("/"), manifest["start_url"]
+          assert manifest.get("id"), "a stable install identity is required"
+          png = [i for i in manifest["icons"] if i["type"] == "image/png"]
+          assert len(png) >= 4, png
+          assert any(int(i["sizes"].split("x")[0]) >= 144 for i in png), png
+          assert any("maskable" in (i.get("purpose") or "") for i in png), png
+          sw = pathlib.Path("frontend/dist/sw.js").read_text()
+          assert "SW_VERSION" in sw and "precacheShell" in sw, "worker must precache the shell"
+          print("manifest ok:", manifest["name"], [icon["sizes"] for icon in png])
           PY
       - uses: actions/upload-artifact@v4
         with:
