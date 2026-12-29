@@ -1,0 +1,51 @@
+name: PWA compatibility
+
+on:
+  push:
+    branches: [feature/provider-catalogue-permissions]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/pwa-e2e.yml"
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-22.04
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      # --with-deps is what makes WebKit (the Safari engine) runnable; it needs libicu66/libevent-2.1-7.
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build
+      - name: Run the PWA suite across Chromium, Firefox and WebKit
+        env:
+          PW_WEBKIT: "1"
+        run: npx playwright test
+      - name: Write the evidence files
+        run: node e2e/report.mjs
+      - name: Fail if any browser profile did not pass
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          data = json.load(open("../docs/pwa-verification.json"))
+          for browser in data["browsers"]:
+              print(f"{browser['browser']:<38} {browser['engine']:<10} {browser['version']:<16} {browser['result']}")
+          failed = [b["browser"] for b in data["browsers"] if b["result"] != "PASS"]
+          if failed:
+              print("failed:", failed)
+              sys.exit(1)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pwa-evidence
+          path: |
+            docs/pwa-verification.json
+            frontend/e2e-results.json

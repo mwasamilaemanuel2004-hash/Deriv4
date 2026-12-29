@@ -1,0 +1,42 @@
+{
+  "verified_at": "2026-12-29T15:03:08.319Z",
+  "url": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
+  "origin": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev",
+  "https": true,
+  "secure_context": true,
+  "manifest_url": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev/manifest.webmanifest",
+  "manifest_errors": [],
+  "manifest_id": "/?source=pwa",
+  "manifest_display": "standalone",
+  "manifest_icons": [
+    "192x192 image/png any",
+    "512x512 image/png any",
+    "192x192 image/png maskable",
+    "512x512 image/png maskable",
+    "any image/svg+xml any"
+  ],
+  "manifest_primary_icon_rendered": false,
+  "installability_errors": [],
+  "installable": true,
+  "service_worker": {
+    "supported": true,
+    "scope": "https://work-1-cyzcoymhahblvhvy.prod-runtime.all-hands.dev/",
+    "state": null,
+    "controller": null,
+    "script": null
+  },
+  "rendered": {
+    "rootChildren": 1,
+    "authVisible": true,
+    "fontsLoaded": "loaded"
+  },
+  "offline_launch": {
+    "ok": true,
+    "title": "MWASA AI | Trading workspace"
+  },
+  "csp_violations": [],
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 401 ()",
+    "Failed to load resource: net::ERR_INTERNET_DISCONNECTED"
+  ]
+}

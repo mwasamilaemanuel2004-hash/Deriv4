@@ -384,3 +384,18 @@ td small { display: block; margin-top: 4px; color: #75848a; font: 9px "DM Mono",
   .connection-card header { flex-direction: column; }
   .connection-form { max-width: none; }
 }
+
+/* Installation engine */
+.pwa-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 14px 0; }
+.pwa-fact { background: rgba(255, 255, 255, .02); border: 1px solid var(--line); border-radius: 7px; padding: 11px 12px; display: grid; gap: 3px; }
+.pwa-fact .stat-label { color: #9baab0; font: 10px "DM Mono", monospace; letter-spacing: .09em; }
+.pwa-fact strong { font-size: 13px; color: var(--text); }
+.pwa-fact small { color: #8fa0a8; font-size: 11px; }
+.pwa-instructions, .pwa-limits { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 7px; }
+.pwa-instructions li, .pwa-limits li { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; color: #b9c6cc; line-height: 1.5; }
+.pwa-instructions svg { color: var(--lime); flex: none; margin-top: 1px; }
+.pwa-limits svg { color: #f0b45a; flex: none; margin-top: 1px; }
+.pwa-tools { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+.pwa-verification { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.fail-line { display: block; color: #f0b45a; }
+.notice.warn { display: flex; gap: 8px; align-items: center; border-color: rgba(240, 180, 90, .35); color: #f5d29a; }

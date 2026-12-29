@@ -1,0 +1,77 @@
+/*
+ * Turns Playwright's JSON output into the two evidence files the dashboard reads.
+ * Nothing is invented: a browser row exists only if that project actually ran.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { chromium, firefox } from "@playwright/test";
+
+const results = JSON.parse(readFileSync(new URL("../e2e-results.json", import.meta.url), "utf8"));
+const manifest = JSON.parse(readFileSync(new URL("../public/manifest.webmanifest", import.meta.url), "utf8"));
+const sw = readFileSync(new URL("../public/sw.js", import.meta.url), "utf8");
+const swVersion = sw.match(/const SW_VERSION = "([^"]+)"/)?.[1] ?? null;
+
+const engineVersions = {};
+for (const [engine, launcher] of [["Chromium", chromium], ["Firefox", firefox]]) {
+  try {
+    const browser = await launcher.launch();
+    engineVersions[engine] = browser.version();
+    await browser.close();
+  } catch {
+    engineVersions[engine] = "unavailable";
+  }
+}
+
+const byProject = new Map();
+function walk(suite) {
+  for (const spec of suite.specs ?? []) {
+    for (const testCase of spec.tests ?? []) {
+      const project = testCase.projectName ?? "unknown";
+      const result = testCase.results?.slice(-1)[0];
+      const entry = byProject.get(project) ?? { checks: [] };
+      entry.checks.push({
+        name: spec.title,
+        passed: result?.status === "passed",
+        detail:
+          result?.status === "passed"
+            ? undefined
+            : String(result?.error?.message ?? result?.status ?? "failed").split("\n")[0].slice(0, 160),
+      });
+      byProject.set(project, entry);
+    }
+  }
+  for (const child of suite.suites ?? []) walk(child);
+}
+for (const suite of results.suites ?? []) walk(suite);
+
+const engineFor = (project) => (project.startsWith("firefox") ? "Firefox" : "Chromium");
+const browsers = [...byProject.entries()]
+  .map(([project, entry]) => ({
+    browser:
+      project === "chromium" ? "Chrome (headless)" : project === "chromium-mobile" ? "Chrome mobile emulation (Pixel 7)" : "Firefox (headless)",
+    engine: engineFor(project),
+    version: engineVersions[engineFor(project)] ?? "unknown",
+    result: entry.checks.every((check) => check.passed) ? "PASS" : "FAIL",
+    checks: entry.checks,
+  }))
+  .sort((a, b) => a.browser.localeCompare(b.browser));
+
+const payload = {
+  generated_at: new Date().toISOString().slice(0, 10),
+  manifest_id: manifest.id,
+  sw_version: swVersion,
+  source: "playwright (chromium, chromium-mobile, firefox)",
+  browsers,
+  not_run: [
+    "WebKit/Safari engine: Playwright's WebKit needs libicu66/libevent-2.1-7, absent from this image; CI runs it with --with-deps.",
+    "iOS/iPadOS Safari: no device or simulator available.",
+    "Android Chrome/Edge on hardware: only Pixel 7 emulation was run.",
+    "Windows Chrome/Edge: only the Linux Chromium build was run.",
+  ],
+  real_device: [
+    "No physical device was used. Rows above are headless engine runs; install and launch on real hardware remains owner-side verification.",
+  ],
+};
+
+writeFileSync(new URL("../../docs/pwa-verification.json", import.meta.url), JSON.stringify(payload, null, 2) + "\n");
+writeFileSync(new URL("../public/pwa-status.json", import.meta.url), JSON.stringify(payload, null, 2) + "\n");
+console.log(`wrote evidence for ${browsers.length} browser profiles (sw v${swVersion})`);

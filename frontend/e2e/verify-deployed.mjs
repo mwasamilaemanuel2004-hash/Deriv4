@@ -1,0 +1,106 @@
+/*
+ * Verifies the deployed HTTPS origin with a real browser: Chrome's own installability verdict, the manifest the
+ * browser parsed, service worker control and CSP violations. Run: node e2e/verify-deployed.mjs <url>
+ */
+import { chromium } from "@playwright/test";
+import { writeFileSync } from "node:fs";
+
+const url = process.argv[2];
+if (!url) {
+  console.error("usage: node e2e/verify-deployed.mjs <https-url>");
+  process.exit(2);
+}
+
+const browser = await chromium.launch();
+const context = await browser.newContext();
+const page = await context.newPage();
+const consoleErrors = [];
+const cspViolations = [];
+page.on("console", (message) => {
+  const text = message.text();
+  if (message.type() === "error") consoleErrors.push(text.slice(0, 300));
+  if (/Content Security Policy/i.test(text)) cspViolations.push(text.slice(0, 300));
+});
+
+const session = await context.newCDPSession(page);
+await page.goto(url, { waitUntil: "load", timeout: 60_000 });
+
+const manifest = await session.send("Page.getAppManifest");
+const installability = await session.send("Page.getInstallabilityErrors");
+const manifestIcons = await session.send("Page.getManifestIcons").catch(() => ({ primaryIcon: null }));
+
+const origin = new URL(url).origin;
+let worker = { supported: false };
+try {
+  await page.waitForFunction(
+    async () => {
+      if (!("serviceWorker" in navigator)) return false;
+      const registration = await navigator.serviceWorker.getRegistration();
+      return Boolean(registration?.active && navigator.serviceWorker.controller);
+    },
+    undefined,
+    { timeout: 30_000 },
+  ).catch(() => undefined);
+  worker = await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return { supported: false };
+    const registration = await navigator.serviceWorker.getRegistration();
+    return {
+      supported: true,
+      scope: registration?.scope ?? null,
+      state: registration?.active?.state ?? null,
+      controller: navigator.serviceWorker.controller?.state ?? null,
+      script: registration?.active?.scriptURL ?? null,
+    };
+  });
+} catch (error) {
+  worker = { supported: false, error: String(error).slice(0, 200) };
+}
+
+const rendered = await page.evaluate(() => ({
+  rootChildren: document.getElementById("root")?.childElementCount ?? 0,
+  authVisible: Boolean(document.querySelector(".auth-card")),
+  fontsLoaded: document.fonts ? document.fonts.status : "unsupported",
+}));
+
+// Real offline launch on the deployed origin: network down, navigation served by the worker's cached shell.
+await context.setOffline(true);
+let offlineShell = { ok: false };
+try {
+  await page.goto(origin + "/", { waitUntil: "domcontentloaded", timeout: 30_000 });
+  offlineShell = await page.evaluate(() => ({
+    ok: (document.getElementById("root")?.childElementCount ?? 0) > 0,
+    title: document.title,
+  }));
+} catch (error) {
+  offlineShell = { ok: false, error: String(error).slice(0, 200) };
+} finally {
+  await context.setOffline(false);
+}
+
+const parsed = manifest.data ? JSON.parse(manifest.data) : {};
+const report = {
+  verified_at: new Date().toISOString(),
+  url,
+  origin,
+  https: origin.startsWith("https:"),
+  secure_context: await page.evaluate(() => window.isSecureContext),
+  manifest_url: manifest.url ?? null,
+  manifest_errors: manifest.errors ?? [],
+  manifest_id: parsed.id ?? null,
+  manifest_display: parsed.display ?? null,
+  manifest_icons: (parsed.icons ?? []).map((icon) => `${icon.sizes} ${icon.type} ${icon.purpose ?? "any"}`),
+  manifest_primary_icon_rendered: Boolean(manifestIcons.primaryIcon),
+  installability_errors: installability.installabilityErrors ?? [],
+  installable: (installability.installabilityErrors ?? []).length === 0,
+  service_worker: worker,
+  rendered,
+  offline_launch: offlineShell,
+  csp_violations: cspViolations,
+  console_errors: consoleErrors.filter((line) => !/favicon|manifest/i.test(line)),
+};
+
+const payload = JSON.stringify(report, null, 2) + "\n";
+writeFileSync(new URL("../../docs/pwa-live-verification.json", import.meta.url), payload);
+writeFileSync(new URL("../public/pwa-live.json", import.meta.url), payload);
+console.log(JSON.stringify(report, null, 2));
+await browser.close();

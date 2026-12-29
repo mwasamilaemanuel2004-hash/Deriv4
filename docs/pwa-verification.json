@@ -1,0 +1,161 @@
+{
+  "generated_at": "2026-12-29",
+  "manifest_id": "/?source=pwa",
+  "sw_version": "4",
+  "source": "playwright (chromium, chromium-mobile, firefox)",
+  "browsers": [
+    {
+      "browser": "Chrome (headless)",
+      "engine": "Chromium",
+      "version": "131.0.6778.33",
+      "result": "PASS",
+      "checks": [
+        {
+          "name": "manifest declares an installable identity with PNG icons",
+          "passed": true
+        },
+        {
+          "name": "apple touch icon and theme metadata are in the document head",
+          "passed": true
+        },
+        {
+          "name": "service worker registers at root scope and controls the page",
+          "passed": true
+        },
+        {
+          "name": "offline reload serves the application shell, not a browser error",
+          "passed": true
+        },
+        {
+          "name": "API responses are never cached and fail offline instead of looking live",
+          "passed": true
+        },
+        {
+          "name": "a new service worker is detected, waits, and only takes over when asked",
+          "passed": true
+        },
+        {
+          "name": "cache invalidation drops caches from older versions",
+          "passed": true
+        },
+        {
+          "name": "standalone display mode is detected without a user agent claim",
+          "passed": true
+        },
+        {
+          "name": "mobile viewport has no horizontal overflow and renders the sign-in screen",
+          "passed": true
+        },
+        {
+          "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "browser": "Chrome mobile emulation (Pixel 7)",
+      "engine": "Chromium",
+      "version": "131.0.6778.33",
+      "result": "PASS",
+      "checks": [
+        {
+          "name": "manifest declares an installable identity with PNG icons",
+          "passed": true
+        },
+        {
+          "name": "apple touch icon and theme metadata are in the document head",
+          "passed": true
+        },
+        {
+          "name": "service worker registers at root scope and controls the page",
+          "passed": true
+        },
+        {
+          "name": "offline reload serves the application shell, not a browser error",
+          "passed": true
+        },
+        {
+          "name": "API responses are never cached and fail offline instead of looking live",
+          "passed": true
+        },
+        {
+          "name": "a new service worker is detected, waits, and only takes over when asked",
+          "passed": true
+        },
+        {
+          "name": "cache invalidation drops caches from older versions",
+          "passed": true
+        },
+        {
+          "name": "standalone display mode is detected without a user agent claim",
+          "passed": true
+        },
+        {
+          "name": "mobile viewport has no horizontal overflow and renders the sign-in screen",
+          "passed": true
+        },
+        {
+          "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        }
+      ]
+    },
+    {
+      "browser": "Firefox (headless)",
+      "engine": "Firefox",
+      "version": "132.0",
+      "result": "PASS",
+      "checks": [
+        {
+          "name": "manifest declares an installable identity with PNG icons",
+          "passed": true
+        },
+        {
+          "name": "apple touch icon and theme metadata are in the document head",
+          "passed": true
+        },
+        {
+          "name": "service worker registers at root scope and controls the page",
+          "passed": true
+        },
+        {
+          "name": "offline reload serves the application shell, not a browser error",
+          "passed": true
+        },
+        {
+          "name": "API responses are never cached and fail offline instead of looking live",
+          "passed": true
+        },
+        {
+          "name": "a new service worker is detected, waits, and only takes over when asked",
+          "passed": true
+        },
+        {
+          "name": "cache invalidation drops caches from older versions",
+          "passed": true
+        },
+        {
+          "name": "standalone display mode is detected without a user agent claim",
+          "passed": true
+        },
+        {
+          "name": "mobile viewport has no horizontal overflow and renders the sign-in screen",
+          "passed": true
+        },
+        {
+          "name": "a restored session reaches the dashboard, an expired one does not",
+          "passed": true
+        }
+      ]
+    }
+  ],
+  "not_run": [
+    "WebKit/Safari engine: Playwright's WebKit needs libicu66/libevent-2.1-7, absent from this image; CI runs it with --with-deps.",
+    "iOS/iPadOS Safari: no device or simulator available.",
+    "Android Chrome/Edge on hardware: only Pixel 7 emulation was run.",
+    "Windows Chrome/Edge: only the Linux Chromium build was run."
+  ],
+  "real_device": [
+    "No physical device was used. Rows above are headless engine runs; install and launch on real hardware remains owner-side verification."
+  ]
+}

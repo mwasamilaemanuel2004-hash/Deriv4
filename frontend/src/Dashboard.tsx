@@ -10,6 +10,7 @@ import {
 } from "./api";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { PlatformPanel } from "./PlatformPanel";
+import { InstallManager } from "./InstallManager";
 import { groupMarkets } from "./markets";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -723,6 +724,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         <ConnectionsPanel venues={venues} />
 
         <PlatformPanel />
+        <InstallManager />
 
         <section className="panel catalogue-panel" id="providers">
           <div className="panel-heading">
