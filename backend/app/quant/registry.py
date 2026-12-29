@@ -853,11 +853,14 @@ CAPABILITIES: tuple[Capability, ...] = (
         "execution.live_orders",
         "execution",
         "Live order submission",
-        Status.UNAVAILABLE,
-        "none",
-        "none",
-        "broker execution API and authorization",
-        "Disabled by design: live_trading_enabled is false and no route submits orders.",
+        Status.PARTIAL,
+        "app.execution.live_gateway",
+        "tests/test_live_gateway.py",
+        "a venue adapter, an API route, and owner approval to open the live gate",
+        "The gateway exists and is tested (ownership, idempotency, hourly cap, submission states, "
+        "reconciliation), but no adapter implements it, no route calls it, live_trading_enabled is "
+        "false, and no order has ever been submitted. The earlier UNAVAILABLE row predated the "
+        "gateway; PARTIAL is the accurate status now.",
     ),
     Capability(
         "costs.transaction_model",

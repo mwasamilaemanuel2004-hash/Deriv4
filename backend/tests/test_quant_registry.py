@@ -42,8 +42,15 @@ class RegistryIntegrityTests(unittest.TestCase):
                     self.assertNotEqual(capability.data_requirement, "none")
 
     def test_live_orders_are_not_reported_as_available(self) -> None:
+        """The gateway exists, but nothing may claim live orders work.
+
+        PARTIAL is the ceiling while no adapter implements the gateway and no route calls it; the
+        original guard asserted UNAVAILABLE because the gateway did not exist yet.
+        """
         entry = registry.by_key("execution.live_orders")
-        self.assertIs(entry.status, Status.UNAVAILABLE)
+        self.assertIsNot(entry.status, Status.IMPLEMENTED)
+        self.assertIs(entry.status, Status.PARTIAL)
+        self.assertEqual(entry.implementation, "app.execution.live_gateway")
 
     def test_summary_counts_every_entry(self) -> None:
         summary = registry.summary()
