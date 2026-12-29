@@ -135,6 +135,33 @@ export interface Venue {
   environments: VenueEnv[];
 }
 
+export interface Provider {
+  id: string;
+  name: string;
+  category: "exchange" | "broker" | "terminal" | "market";
+  official_url: string;
+  api_docs: string;
+  methods: string[];
+  oauth: boolean;
+  environments: string[];
+  permission_modes: string[];
+  enabled_modes: string[];
+  status: string;
+  notes: string;
+  venue_id: string | null;
+  country: string;
+  order_ready: boolean;
+  adapters: string[];
+}
+
+export interface ProviderCatalogue {
+  providers: Provider[];
+  categories: Record<string, number>;
+  statuses: Record<string, number>;
+  permission_modes: string[];
+  methods: string[];
+}
+
 export interface VenueOrder {
   venue: string;
   mode: "demo" | "live";

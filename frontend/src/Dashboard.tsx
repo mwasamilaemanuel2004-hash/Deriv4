@@ -6,7 +6,7 @@ import {
 import {
   api, ApiError, type Account, type AccountSummary, type AgentRun, type AgentSettings,
   type BacktestResult, type CalibrationRow, type LiveReadiness, type Market, type OrderAuditEntry,
-  type Trade, type TradeAnalysis, type User, type Venue,
+  type ProviderCatalogue, type Trade, type TradeAnalysis, type User, type Venue,
 } from "./api";
 import { groupMarkets } from "./markets";
 
@@ -51,6 +51,8 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [readiness, setReadiness] = useState<LiveReadiness | null>(null);
   const [venues, setVenues] = useState<Venue[] | null>(null);
   const [venuesBusy, setVenuesBusy] = useState(false);
+  const [catalogue, setCatalogue] = useState<ProviderCatalogue | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
@@ -278,6 +280,14 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     if (account?.account_type === "live") void loadReadiness();
   }, [account, loadReadiness]);
 
+  const loadCatalogue = useCallback(async () => {
+    try {
+      setCatalogue(await api<ProviderCatalogue>("/providers"));
+    } catch {
+      setCatalogue(null);
+    }
+  }, []);
+
   const loadVenues = useCallback(async (probe: boolean) => {
     setVenuesBusy(true);
     try {
@@ -291,6 +301,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
 
   useEffect(() => {
     void loadVenues(false);
+    void loadCatalogue();
   }, [loadVenues]);
 
   async function runLiveAutomation() {
@@ -704,6 +715,53 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
             Demo orders need <code>VENUE_ORDERS_ENABLED=true</code>; live orders additionally need the venue in
             <code>VENUE_LIVE_ENABLED</code>. A 451 or 403 means the request reached the venue and your datacentre range was refused.
             Run <code>scripts/check_egress.sh</code> on the API host for the same view from the shell.
+          </p>
+        </section>
+
+        <section className="panel catalogue-panel" id="providers">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">CONNECTIONS</div>
+              <h2>Provider catalogue</h2>
+              <p>
+                What each provider offers, what Deriv4 can actually do with it today, and what is missing.
+                A catalogued provider is not a working connection — the status column says which it is.
+              </p>
+            </div>
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="all">All categories</option>
+              <option value="exchange">Exchanges</option>
+              <option value="broker">Brokers</option>
+              <option value="terminal">Terminals</option>
+              <option value="market">Other markets</option>
+            </select>
+          </div>
+          {catalogue ? (
+            <div className="table-wrap"><table><thead><tr><th>Provider</th><th>Methods</th><th>Enabled here</th><th>Status</th><th>Links</th></tr></thead><tbody>
+              {catalogue.providers
+                .filter((row) => categoryFilter === "all" || row.category === categoryFilter)
+                .map((row) => (
+                  <tr key={row.id}>
+                    <td><strong>{row.name}</strong><small>{row.category}{row.country ? ` · ${row.country}` : ""}</small></td>
+                    <td><small>{row.methods.join(", ")}</small></td>
+                    <td><small>{row.enabled_modes.join(", ") || "—"}</small></td>
+                    <td><span className={`provider-status ${row.status.toLowerCase()}`}>{row.status}</span></td>
+                    <td>
+                      <a href={row.official_url} target="_blank" rel="noreferrer noopener">site</a>
+                      {row.api_docs && <a href={row.api_docs} target="_blank" rel="noreferrer noopener">docs</a>}
+                    </td>
+                  </tr>
+                ))}
+            </tbody></table></div>
+          ) : (
+            <div className="empty-state"><strong>Catalogue unavailable</strong><span>Sign in again or reload the page.</span></div>
+          )}
+          <p className="venue-footnote">
+            {catalogue
+              ? `${catalogue.providers.length} providers: ` +
+                Object.entries(catalogue.categories).map(([k, v]) => `${v} ${k}`).join(", ") +
+                ". Trading modes are only enabled where an adapter ships; everything else is MANUAL_ONLY."
+              : "No catalogue loaded."}
           </p>
         </section>
 

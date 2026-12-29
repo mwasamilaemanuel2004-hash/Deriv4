@@ -26,6 +26,13 @@ from app.calibration import (
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
 from app.live_setup import build_readiness
+from app.providers import (
+    METHODS as PROVIDER_METHODS,
+    PERMISSION_MODES as PROVIDER_PERMISSION_MODES,
+    all_providers,
+    categories as provider_categories,
+    provider_by_id,
+)
 from app.venue_http import VenueHttpError
 from app.venues import (
     VENUES,
@@ -64,6 +71,8 @@ from app.schemas import (
     LiveReadinessOut,
     Mt5OrderIn,
     OandaOrderIn,
+    ProviderCatalogueOut,
+    ProviderOut,
     VenueOrderOut,
     VenueEnvOut,
     VenueOut,
@@ -470,6 +479,14 @@ def venue_config_guard(venue_id: str, mode: str) -> None:
             ),
         )
     ensure_execution_allowed()
+    if not provider_supports(venue_id, mode):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{venue_id} does not declare {'DEMO_TRADING' if mode == 'demo' else 'LIVE_TRADING'} "
+                "in its capability record, so no order can be sent. See /api/providers."
+            ),
+        )
     if not credentials_present(venue_id, mode):
         raise HTTPException(
             status_code=409,
@@ -478,6 +495,14 @@ def venue_config_guard(venue_id: str, mode: str) -> None:
                 f"{', '.join(env_credentials(venue_id, mode))}."
             ),
         )
+
+
+def provider_supports(venue_id: str, mode: str) -> bool:
+    """A catalogue row must declare the mode before an order may use it — the matrix is not decorative."""
+    row = provider_by_id(venue_id)
+    if row is None:
+        return False
+    return row.can("DEMO_TRADING" if mode == "demo" else "LIVE_TRADING")
 
 
 def venue_size_guard(stake: Decimal) -> None:
@@ -605,6 +630,54 @@ VenueMode = Annotated[Literal["demo", "live"], Path()]
 
 
 @app.get("/api/venues/{venue_id}/{mode}/account")
+@app.get("/api/providers", response_model=ProviderCatalogueOut)
+async def list_providers(user: CurrentUser) -> ProviderCatalogueOut:
+    """Every provider Deriv4 catalogues, with connection methods, permission modes and an honest status.
+
+    A provider that ships an adapter also reports its running order state (`order_ready`, `adapters`); the
+    rest report what they would need. Nothing here is a claim of a live connection.
+    """
+    rows = all_providers()
+    adapters = {
+        "deriv": ["app/deriv.py"],
+        "binance": ["app/binance.py", "app/binance_spot.py"],
+        "bybit": ["app/bybit.py"],
+        "oanda": ["app/oanda.py"],
+        "mt5_exness": ["app/mt5_bridge.py", "integrations/mt5_bridge/bridge.py"],
+    }
+    status_counts: dict[str, int] = {}
+    for row in rows:
+        status_counts[row.status] = status_counts.get(row.status, 0) + 1
+    return ProviderCatalogueOut(
+        providers=[
+            ProviderOut(
+                id=row.id,
+                name=row.name,
+                category=row.category,
+                official_url=row.official_url,
+                api_docs=row.api_docs,
+                methods=list(row.methods),
+                oauth=row.oauth,
+                environments=list(row.environments),
+                permission_modes=list(row.permission_modes),
+                enabled_modes=list(row.enabled_modes),
+                status=row.status,
+                notes=row.notes,
+                venue_id=row.venue_id,
+                country=row.country,
+                order_ready=bool(row.venue_id and (env := venue_by_id(row.venue_id))
+                                 and (env.demo.order_ready or env.live.order_ready)),
+                adapters=adapters.get(row.id, []),
+            )
+            for row in rows
+        ],
+        categories=provider_categories(),
+        statuses=status_counts,
+        permission_modes=list(PROVIDER_PERMISSION_MODES),
+        methods=list(PROVIDER_METHODS),
+    )
+
+
 async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> dict:
     """Balances for a venue environment, so an operator can confirm which account is wired."""
     if venue_id == "binance":

@@ -152,6 +152,16 @@ range was refused: change region or route, not firewall rules. MT5 needs a Windo
 Adding order routing for a venue that says "registry only" is a reviewed change: registry entry,
 fake-server tests that verify the signing or token path, and the same lock, audit, caps and kill switch.
 
+### Provider catalogue
+
+`GET /api/providers` (dashboard: "Provider catalogue") lists 35 providers with their connection methods,
+permission modes, the modes Deriv4 can actually exercise today, an honest status and official links.
+`docs/connector-inventory.md` carries the full matrix, the blockers and what is still missing.
+
+Two mode lists matter and they are not the same: `permission_modes` is what the provider offers,
+`enabled_modes` is what this build can do. Only the latter can authorise an order — `venue_config_guard`
+refuses DEMO_TRADING/LIVE_TRADING unless the catalogue row enables it.
+
 ### What each remaining venue still needs
 
 | Venue | Blocker |
