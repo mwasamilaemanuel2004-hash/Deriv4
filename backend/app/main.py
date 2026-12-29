@@ -16,7 +16,8 @@ from app.backtest import run_walk_forward
 from app.config import settings
 from app.cookies import CsrfMiddleware, clear_session_cookies, issue_session_cookies
 from app.agent_team import estimate_win_probability, horizon_scan, review_trade, volatility_regime
-from app import binance, binance_spot, bybit, mt5_bridge, oanda
+from app import binance, binance_spot, bybit, kraken, mt5_bridge, okx, oanda
+from app.connection_api import funding_router, router as connections_router
 from app.calibration import (
     backfill_from_trades,
     calibration_table,
@@ -25,7 +26,16 @@ from app.calibration import (
 )
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
-from app.live_setup import build_readiness
+from app.live_setup import Readiness, build_readiness, connection_checks
+from app.reconcile import extract_order_id, reconcile_user
+from app.reconcile_scheduler import scheduler_loop as reconcile_scheduler_loop
+from app.providers import (
+    METHODS as PROVIDER_METHODS,
+    PERMISSION_MODES as PROVIDER_PERMISSION_MODES,
+    all_providers,
+    categories as provider_categories,
+    provider_by_id,
+)
 from app.venue_http import VenueHttpError
 from app.venues import (
     VENUES,
@@ -64,6 +74,8 @@ from app.schemas import (
     LiveReadinessOut,
     Mt5OrderIn,
     OandaOrderIn,
+    ProviderCatalogueOut,
+    ProviderOut,
     VenueOrderOut,
     VenueEnvOut,
     VenueOut,
@@ -121,6 +133,30 @@ def ensure_schema_upgrades() -> None:
                     text("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
                 )
 
+    if "order_audit" in inspector.get_table_names():
+        audit_columns = {column["name"] for column in inspector.get_columns("order_audit")}
+        with engine.begin() as connection:
+            if "venue_order_id" not in audit_columns:
+                connection.execute(text("ALTER TABLE order_audit ADD COLUMN venue_order_id VARCHAR(64)"))
+                connection.execute(
+                    text(
+                        "CREATE INDEX IF NOT EXISTS ix_order_audit_venue_order_id "
+                        "ON order_audit (venue_order_id)"
+                    )
+                )
+            if "venue_reported_status" not in audit_columns:
+                connection.execute(
+                    text("ALTER TABLE order_audit ADD COLUMN venue_reported_status VARCHAR(24)")
+                )
+
+    if "venue_connections" in inspector.get_table_names():
+        connection_columns = {column["name"] for column in inspector.get_columns("venue_connections")}
+        if "funding_permissions" not in connection_columns:
+            with engine.begin() as connection:
+                connection.execute(
+                    text("ALTER TABLE venue_connections ADD COLUMN funding_permissions JSON")
+                )
+
     if "trading_accounts" in inspector.get_table_names():
         account_columns = {column["name"] for column in inspector.get_columns("trading_accounts")}
         with engine.begin() as connection:
@@ -174,12 +210,17 @@ async def lifespan(_: FastAPI):
     ensure_schema_upgrades()
     configure_breakers()
     retention_task = asyncio.create_task(retention_loop())
+    tasks = [retention_task]
+    if settings.reconcile_scheduler_enabled:
+        tasks.append(asyncio.create_task(reconcile_scheduler_loop()))
     try:
         yield
     finally:
-        retention_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await retention_task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
 app = FastAPI(
@@ -192,6 +233,8 @@ app = FastAPI(
 )
 app.add_middleware(CsrfMiddleware)
 app.add_middleware(RateLimitMiddleware)
+app.include_router(connections_router)
+app.include_router(funding_router)
 logger = logging.getLogger("deriv4.api")
 DbSession = Annotated[Session, Depends(get_db)]
 CurrentUser = Annotated[User, Depends(get_current_user)]
@@ -470,6 +513,14 @@ def venue_config_guard(venue_id: str, mode: str) -> None:
             ),
         )
     ensure_execution_allowed()
+    if not provider_supports(venue_id, mode):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"{venue_id} does not declare {'DEMO_TRADING' if mode == 'demo' else 'LIVE_TRADING'} "
+                "in its capability record, so no order can be sent. See /api/providers."
+            ),
+        )
     if not credentials_present(venue_id, mode):
         raise HTTPException(
             status_code=409,
@@ -478,6 +529,14 @@ def venue_config_guard(venue_id: str, mode: str) -> None:
                 f"{', '.join(env_credentials(venue_id, mode))}."
             ),
         )
+
+
+def provider_supports(venue_id: str, mode: str) -> bool:
+    """A catalogue row must declare the mode before an order may use it — the matrix is not decorative."""
+    row = provider_by_id(venue_id)
+    if row is None:
+        return False
+    return row.can("DEMO_TRADING" if mode == "demo" else "LIVE_TRADING")
 
 
 def venue_size_guard(stake: Decimal) -> None:
@@ -526,6 +585,7 @@ def record_venue_attempt(
     currency: str,
     outcome: str,
     reason: str | None = None,
+    venue_order_id: str | None = None,
 ) -> None:
     db.add(
         OrderAudit(
@@ -539,6 +599,7 @@ def record_venue_attempt(
             currency=currency,
             outcome=outcome,
             reason=(reason or "")[:512] or None,
+            venue_order_id=(str(venue_order_id)[:64] if venue_order_id else None),
         )
     )
     db.commit()
@@ -595,6 +656,7 @@ async def venue_order(
             stake=stake,
             currency="USD",
             outcome="submitted",
+            venue_order_id=extract_order_id(venue_id, order),
         )
     return VenueOrderOut(
         venue=venue_id, mode=mode, accepted=True, stake=stake, currency="USD", order=order
@@ -605,6 +667,54 @@ VenueMode = Annotated[Literal["demo", "live"], Path()]
 
 
 @app.get("/api/venues/{venue_id}/{mode}/account")
+@app.get("/api/providers", response_model=ProviderCatalogueOut)
+async def list_providers(user: CurrentUser) -> ProviderCatalogueOut:
+    """Every provider Deriv4 catalogues, with connection methods, permission modes and an honest status.
+
+    A provider that ships an adapter also reports its running order state (`order_ready`, `adapters`); the
+    rest report what they would need. Nothing here is a claim of a live connection.
+    """
+    rows = all_providers()
+    adapters = {
+        "deriv": ["app/deriv.py"],
+        "binance": ["app/binance.py", "app/binance_spot.py"],
+        "bybit": ["app/bybit.py"],
+        "oanda": ["app/oanda.py"],
+        "mt5_exness": ["app/mt5_bridge.py", "integrations/mt5_bridge/bridge.py"],
+    }
+    status_counts: dict[str, int] = {}
+    for row in rows:
+        status_counts[row.status] = status_counts.get(row.status, 0) + 1
+    return ProviderCatalogueOut(
+        providers=[
+            ProviderOut(
+                id=row.id,
+                name=row.name,
+                category=row.category,
+                official_url=row.official_url,
+                api_docs=row.api_docs,
+                methods=list(row.methods),
+                oauth=row.oauth,
+                environments=list(row.environments),
+                permission_modes=list(row.permission_modes),
+                enabled_modes=list(row.enabled_modes),
+                status=row.status,
+                notes=row.notes,
+                venue_id=row.venue_id,
+                country=row.country,
+                order_ready=bool(row.venue_id and (env := venue_by_id(row.venue_id))
+                                 and (env.demo.order_ready or env.live.order_ready)),
+                adapters=adapters.get(row.id, []),
+            )
+            for row in rows
+        ],
+        categories=provider_categories(),
+        statuses=status_counts,
+        permission_modes=list(PROVIDER_PERMISSION_MODES),
+        methods=list(PROVIDER_METHODS),
+    )
+
+
 async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> dict:
     """Balances for a venue environment, so an operator can confirm which account is wired."""
     if venue_id == "binance":
@@ -613,6 +723,10 @@ async def venue_account(venue_id: str, mode: VenueMode, user: CurrentUser) -> di
         return await oanda.account_summary(mode)
     if venue_id == "bybit":
         return await bybit.account(mode)
+    if venue_id == "okx":
+        return await okx.account(mode)
+    if venue_id == "kraken":
+        return await kraken.account(mode)
     if venue_id == "mt5_exness":
         return await mt5_bridge.account(mode)
     raise HTTPException(
@@ -692,6 +806,50 @@ async def bybit_venue_order(
     )
 
 
+@app.post("/api/venues/okx/{mode}/orders", response_model=VenueOrderOut)
+async def okx_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await okx.place_market_order(body.symbol, body.side, str(stake), mode=mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="okx",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        currency="USD",
+        place=place,
+    )
+
+
+@app.post("/api/venues/kraken/{mode}/orders", response_model=VenueOrderOut)
+async def kraken_venue_order(
+    mode: VenueMode, body: BinanceOrderIn, user: CurrentUser, db: DbSession
+) -> VenueOrderOut:
+    stake = body.quote_amount.quantize(Decimal("0.01"))
+
+    async def place() -> dict:
+        return await kraken.place_market_order(body.symbol, body.side, str(stake), mode=mode)
+
+    return await venue_order(
+        db,
+        user,
+        venue_id="kraken",
+        mode=mode,
+        symbol=body.symbol.upper(),
+        contract_type=body.side,
+        stake=stake,
+        currency="USD",
+        place=place,
+    )
+
+
 @app.post("/api/venues/mt5_exness/{mode}/orders", response_model=VenueOrderOut)
 async def mt5_venue_order(
     mode: VenueMode, body: Mt5OrderIn, user: CurrentUser, db: DbSession
@@ -752,6 +910,11 @@ def live_readiness(user: CurrentUser, db: DbSession) -> LiveReadinessOut:
         daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
         stored_ticks=int(ticks),
         stored_symbols=int(symbols),
+    )
+    extra = connection_checks(db, user.id)
+    readiness = Readiness(
+        ready=readiness.ready and not any(check.status == "block" for check in extra),
+        checks=[*readiness.checks, *extra],
     )
     return LiveReadinessOut(
         ready=readiness.ready,

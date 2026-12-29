@@ -185,7 +185,9 @@ def test_venue_list_reports_both_environments(client):
     response = client.get("/api/venues?probe=false", headers=account["headers"])
     assert response.status_code == 200
     body = {venue["id"]: venue for venue in response.json()}
-    assert set(body) == {"deriv", "binance", "bybit", "oanda", "fxcm", "ibkr", "ctrader", "mt5_exness"}
+    assert set(body) == {
+        "deriv", "binance", "bybit", "okx", "kraken", "oanda", "fxcm", "ibkr", "ctrader", "mt5_exness",
+    }
     for venue in body.values():
         assert [env["mode"] for env in venue["environments"]] == ["demo", "live"]
     assert body["deriv"]["trade_path"] == "implemented"
@@ -193,6 +195,10 @@ def test_venue_list_reports_both_environments(client):
     assert body["binance"]["environments"][1]["host"] == "api.binance.com"
     assert body["bybit"]["environments"][0]["order_ready"] is True
     assert body["ibkr"]["environments"][0]["order_ready"] is False
+    assert body["okx"]["environments"][0]["order_ready"] is True
+    # Kraken publishes no spot sandbox, so its demo environment must not claim to route orders.
+    assert body["kraken"]["environments"][0]["order_ready"] is False
+    assert body["kraken"]["environments"][1]["order_ready"] is True
 
     not_wired = client.get("/api/venues/bybit/ticker?symbol=BTCUSDT", headers=account["headers"])
     assert not_wired.status_code == 501

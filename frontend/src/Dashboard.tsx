@@ -4,10 +4,19 @@ import {
   ShieldAlert, Target, Trash2, TrendingUp, Wallet,
 } from "lucide-react";
 import {
-  api, ApiError, type Account, type AccountSummary, type AgentRun, type AgentSettings,
-  type BacktestResult, type CalibrationRow, type LiveReadiness, type Market, type OrderAuditEntry,
-  type Trade, type TradeAnalysis, type User, type Venue,
+  api, ApiError, apiValidated, type Account, type AccountSummary, type AgentRun,
+  type BacktestResult, type CalibrationRow, type LiveReadiness, type Market,
+  type OrderAuditEntry, type ProviderCatalogue, type Trade, type TradeAnalysis, type User, type Venue,
 } from "./api";
+import { logError } from "./errorLog";
+import {
+  accountSchema, accountSummarySchema, agentRunSchema, agentSettingsSchema, auditEntrySchema, backtestSchema,
+  calibrationSchema, liveReadinessSchema, marketSchema, providerCatalogueSchema, tradeSchema, venueSchema,
+} from "./schemas";
+import { v } from "./validate";
+import { ConnectionsPanel } from "./ConnectionsPanel";
+import { PlatformPanel } from "./PlatformPanel";
+import { InstallManager } from "./InstallManager";
 import { groupMarkets } from "./markets";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -51,29 +60,58 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   const [readiness, setReadiness] = useState<LiveReadiness | null>(null);
   const [venues, setVenues] = useState<Venue[] | null>(null);
   const [venuesBusy, setVenuesBusy] = useState(false);
+  const [catalogue, setCatalogue] = useState<ProviderCatalogue | null>(null);
+  // Which sections currently hold no trustworthy data. Anything listed here must render as unavailable, never
+  // as a zero, an empty list or a stale value.
+  const [integrity, setIntegrity] = useState<Record<string, string[]>>({});
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
   const refresh = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true);
-    try {
-      const [nextAccount, nextTrades, nextAccounts, nextAudit] = await Promise.all([
-        api<Account>("/account").catch((reason: unknown) => {
-          if (reason instanceof ApiError && reason.status === 404) return null;
-          throw reason;
-        }),
-        api<Trade[]>("/trades"),
-        api<AccountSummary[]>("/accounts").catch(() => []),
-        api<OrderAuditEntry[]>("/audit/orders?limit=10").catch(() => []),
-      ]);
-      setAccount(nextAccount);
-      setTrades(nextTrades);
-      setAccounts(nextAccounts);
-      setAudit(nextAudit);
-      setError("");
-    } catch (reason) {
-      if (!quiet) setError(reason instanceof Error ? reason.message : "Could not refresh data.");
-    } finally {
-      if (!quiet) setRefreshing(false);
-    }
+    const failures: Record<string, string[]> = {};
+
+    const loadSection = async <T,>(section: string, load: () => Promise<T>, fallback: T): Promise<T> => {
+      try {
+        return await load();
+      } catch (reason) {
+        failures[section] = [reason instanceof Error ? reason.message : "The request failed."];
+        return fallback;
+      }
+    };
+
+    const loadAccount = async (): Promise<Account | null> => {
+      try {
+        return await apiValidated("/account", accountSchema);
+      } catch (reason) {
+        if (reason instanceof ApiError && reason.status === 404) return null;
+        failures.account = [reason instanceof Error ? reason.message : "The account could not be loaded."];
+        return null;
+      }
+    };
+
+    const [nextAccount, nextTrades, nextAccounts, nextAudit] = await Promise.all([
+      loadAccount(),
+      loadSection("trades", () => apiValidated("/trades", v.array(tradeSchema)), [] as Trade[]),
+      loadSection("accounts", () => apiValidated("/accounts", v.array(accountSummarySchema)), [] as AccountSummary[]),
+      loadSection("audit", () => apiValidated("/audit/orders?limit=10", v.array(auditEntrySchema)), [] as OrderAuditEntry[]),
+    ]);
+
+    setAccount(nextAccount);
+    setTrades(nextTrades);
+    setAccounts(nextAccounts);
+    setAudit(nextAudit);
+    setIntegrity((previous) => {
+      const next: Record<string, string[]> = {};
+      for (const [key, value] of Object.entries(previous)) {
+        if (!(key in failures) && key !== "trades" && key !== "accounts" && key !== "audit" && key !== "account") {
+          next[key] = value;
+        }
+      }
+      return { ...next, ...failures };
+    });
+    if (!quiet) setError("");
+    setRefreshing(false);
   }, []);
 
   useEffect(() => {
@@ -83,7 +121,21 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   }, [refresh]);
 
   useEffect(() => {
-    api<Market[]>("/markets")
+    const goOnline = () => setOnline(true);
+    const goOffline = () => {
+      setOnline(false);
+      logError({ kind: "offline", source: "window", message: "The browser went offline." });
+    };
+    window.addEventListener("online", goOnline);
+    window.addEventListener("offline", goOffline);
+    return () => {
+      window.removeEventListener("online", goOnline);
+      window.removeEventListener("offline", goOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    apiValidated("/markets", v.array(marketSchema))
       .then((nextMarkets) => {
         setMarkets(nextMarkets);
         setSymbol((current) =>
@@ -95,13 +147,17 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         );
       })
       .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : "Could not load available markets.");
+        setMarkets([]);
+        setIntegrity((previous) => ({
+          ...previous,
+          markets: [reason instanceof Error ? reason.message : "Markets could not be loaded."],
+        }));
       })
       .finally(() => setMarketsLoading(false));
   }, []);
 
   useEffect(() => {
-    api<AgentSettings>("/agents/settings")
+    apiValidated("/agents/settings", agentSettingsSchema)
       .then((settings) => {
         setProfitTarget(settings.daily_profit_target ?? "1");
         setDailyLossLimit(settings.daily_loss_limit ?? "1");
@@ -109,7 +165,10 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
         setLiveAgentsEnabled(settings.live_execution_enabled);
       })
       .catch((reason: unknown) => {
-        setError(reason instanceof Error ? reason.message : "Could not load agent settings.");
+        setIntegrity((previous) => ({
+          ...previous,
+          settings: [reason instanceof Error ? reason.message : "Agent settings could not be loaded."],
+        }));
       });
   }, []);
 
@@ -120,7 +179,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setError("");
     setBusy(true);
     try {
-      const connected = await api<Account>("/account", {
+      const connected = await apiValidated("/account", accountSchema, {
         method: "POST",
         body: JSON.stringify({ token, account_type: accountType }),
       });
@@ -139,7 +198,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setSwitching(true);
     setError("");
     try {
-      await api<AccountSummary>(`/accounts/${accountId}/activate`, { method: "POST" });
+      await apiValidated(`/accounts/${accountId}/activate`, accountSummarySchema, { method: "POST" });
       setAnalysis(null);
       setBacktest(null);
       await refresh(true);
@@ -155,7 +214,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setBusy(true);
     setError("");
     try {
-      const result = await api<BacktestResult>("/quant/backtest", {
+      const result = await apiValidated("/quant/backtest", backtestSchema, {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -178,7 +237,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
   async function loadCalibration() {
     setError("");
     try {
-      setCalibration(await api<CalibrationRow[]>("/quant/calibration?limit=25"));
+      setCalibration(await apiValidated("/quant/calibration?limit=25", v.array(calibrationSchema)));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not load the calibration table.");
     }
@@ -202,7 +261,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      const nextRun = await api<AgentRun>("/agents/scan", {
+      const nextRun = await apiValidated("/agents/scan", agentRunSchema, {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -239,7 +298,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      const nextRun = await api<AgentRun>("/agents/demo-cycle", {
+      const nextRun = await apiValidated("/agents/demo-cycle", agentRunSchema, {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -268,7 +327,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
 
   const loadReadiness = useCallback(async () => {
     try {
-      setReadiness(await api<LiveReadiness>("/system/live-readiness"));
+      setReadiness(await apiValidated("/system/live-readiness", liveReadinessSchema));
     } catch {
       setReadiness(null);
     }
@@ -278,10 +337,18 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     if (account?.account_type === "live") void loadReadiness();
   }, [account, loadReadiness]);
 
+  const loadCatalogue = useCallback(async () => {
+    try {
+      setCatalogue(await apiValidated("/providers", providerCatalogueSchema));
+    } catch {
+      setCatalogue(null);
+    }
+  }, []);
+
   const loadVenues = useCallback(async (probe: boolean) => {
     setVenuesBusy(true);
     try {
-      setVenues(await api<Venue[]>(`/venues?probe=${probe ? "true" : "false"}`));
+      setVenues(await apiValidated(`/venues?probe=${probe ? "true" : "false"}`, v.array(venueSchema)));
     } catch {
       setVenues(null);
     } finally {
@@ -291,6 +358,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
 
   useEffect(() => {
     void loadVenues(false);
+    void loadCatalogue();
   }, [loadVenues]);
 
   async function runLiveAutomation() {
@@ -303,7 +371,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      const nextRun = await api<AgentRun>("/agents/live-cycle", {
+      const nextRun = await apiValidated("/agents/live-cycle", agentRunSchema, {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -334,7 +402,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setError("");
     setBusy(true);
     try {
-      const saved = await api<AgentSettings>("/agents/settings", {
+      const saved = await apiValidated("/agents/settings", agentSettingsSchema, {
         method: "PUT",
         body: JSON.stringify({
           daily_profit_target: profitTarget,
@@ -367,7 +435,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     setNotice("");
     setBusy(true);
     try {
-      await api<Trade>("/trades", {
+      await apiValidated("/trades", tradeSchema, {
         method: "POST",
         body: JSON.stringify({
           symbol,
@@ -387,6 +455,9 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
     }
   }
 
+  const integrityEntries = Object.entries(integrity);
+  const tradesKnown = !integrity.trades;
+  const tradingBlocked = !online || !account || Boolean(integrity.account) || Boolean(integrity.markets);
   const openCount = trades.filter((trade) => trade.status === "open" || trade.status === "submitting").length;
   const settled = trades.filter((trade) => trade.profit !== null);
   const totalProfit = settled.reduce((sum, trade) => sum + Number(trade.profit), 0);
@@ -412,13 +483,28 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           <div className="topbar-actions">{accounts.length > 1 && <select className="account-switcher" value={account?.login_id ?? ""} disabled={switching} onChange={(e) => { const target = accounts.find((item) => item.login_id === e.target.value); if (target) void switchAccount(target.id); }}>{accounts.map((item) => <option key={item.id} value={item.login_id}>{`${item.account_type.toUpperCase()} · ${item.login_id}`}</option>)}</select>}<span className={`connection-pill ${account ? "connected" : ""}`}><span className="status-dot" />{account ? `${account.account_type.toUpperCase()} · ${account.login_id}` : "No account connected"}</span><button className="icon-button refresh-btn" title="Refresh" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "spin" : ""} /></button></div>
         </header>
 
+        {!online && <div className="notice warning" role="status"><ShieldAlert size={18} /><span><strong>Offline.</strong> The app shell still opens, but balances, contracts and trading need a live connection. Nothing on screen is being refreshed.</span></div>}
+        {integrityEntries.length > 0 && (
+          <div className="notice error" role="alert">
+            <ShieldAlert size={18} />
+            <div className="integrity-body">
+              <strong>Some data could not be verified and is left blank rather than guessed.</strong>
+              <ul>
+                {integrityEntries.map(([section, problems]) => (
+                  <li key={section}><span>{section}</span>{problems[0]}</li>
+                ))}
+              </ul>
+            </div>
+            <button className="button subtle small" onClick={() => void refresh()}>Retry</button>
+          </div>
+        )}
         {error && <div className="notice error"><ShieldAlert size={18} />{error}<button className="notice-close" onClick={() => setError("")}>×</button></div>}
         {notice && <div className="notice success">{notice}<button className="notice-close" onClick={() => setNotice("")}>×</button></div>}
 
         <section className="stats-grid">
           <article className="stat-card balance-card"><div className="stat-heading"><span>ACCOUNT BALANCE</span><Wallet size={17} /></div><div className="stat-value">{account ? formatMoney(account.balance, account.currency) : "—"}</div><div className="stat-foot">{account ? `${account.account_type === "demo" ? "Demo" : "Live"} account · ${account.currency}` : "Connect an account to see balance"}</div></article>
-          <article className="stat-card"><div className="stat-heading"><span>OPEN CONTRACTS</span><Activity size={17} /></div><div className="stat-value">{openCount.toString().padStart(2, "0")}</div><div className="stat-foot">Contracts currently in progress</div></article>
-          <article className="stat-card"><div className="stat-heading"><span>SETTLED P/L</span><ArrowUpRight size={17} /></div><div className={`stat-value ${totalProfit > 0 ? "positive" : totalProfit < 0 ? "negative" : ""}`}>{formatMoney(totalProfit, account?.currency ?? "USD")}</div><div className="stat-foot">From settled contracts in recent history</div></article>
+          <article className="stat-card"><div className="stat-heading"><span>OPEN CONTRACTS</span><Activity size={17} /></div><div className="stat-value">{tradesKnown ? openCount.toString().padStart(2, "0") : "—"}</div><div className="stat-foot">{tradesKnown ? "Contracts currently in progress" : "Contract list unavailable"}</div></article>
+          <article className="stat-card"><div className="stat-heading"><span>SETTLED P/L</span><ArrowUpRight size={17} /></div><div className={`stat-value ${tradesKnown ? (totalProfit > 0 ? "positive" : totalProfit < 0 ? "negative" : "") : ""}`}>{tradesKnown ? formatMoney(totalProfit, account?.currency ?? "USD") : "—"}</div><div className="stat-foot">{tradesKnown ? "From settled contracts in recent history" : "Settled contracts unavailable"}</div></article>
         </section>
 
         {!account ? (
@@ -477,16 +563,16 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
               </div>
             )}
             <div className="analysis-actions">
-              <button type="button" className="button subtle" disabled={busy || marketsLoading} onClick={() => void runAnalysis()}>
+              <button type="button" className="button subtle" disabled={busy || marketsLoading || !online} onClick={() => void runAnalysis()}>
                 <TrendingUp size={15} /> Run agent team scan
               </button>
               {account.account_type === "demo" && (
-                <button type="button" className="button primary" disabled={busy || marketsLoading || !demoAgentsEnabled} onClick={() => void runDemoAutomation()}>
+                <button type="button" className="button primary" disabled={busy || marketsLoading || !demoAgentsEnabled || !online} onClick={() => void runDemoAutomation()}>
                   <Shield size={15} /> Run demo agent cycle
                 </button>
               )}
               {account.account_type === "live" && (
-                <button type="button" className="button primary" disabled={busy || marketsLoading || !liveAgentsEnabled || !profitTarget || !dailyLossLimit} onClick={() => void runLiveAutomation()}>
+                <button type="button" className="button primary" disabled={busy || marketsLoading || !liveAgentsEnabled || !profitTarget || !dailyLossLimit || !online} onClick={() => void runLiveAutomation()}>
                   <Shield size={15} /> Run live agent cycle
                 </button>
               )}
@@ -599,7 +685,13 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
                 </span>
               </label>
               <label>Unit<select value={durationUnit} onChange={(e) => setDurationUnit(e.target.value)}><option value="t">Ticks</option><option value="s">Seconds</option><option value="m">Minutes</option><option value="h">Hours</option><option value="d">Days</option></select></label>
-              <button className="button primary trade-submit" disabled={busy}>{busy ? "Submitting..." : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} /></button>
+              <button
+                className="button primary trade-submit"
+                disabled={busy || tradingBlocked}
+                title={tradingBlocked ? "Trading needs a live connection and verified account data." : undefined}
+              >
+                {busy ? "Submitting..." : !online ? "Offline — trading disabled" : tradingBlocked ? "Trading disabled" : account.account_type === "live" ? "Review & place live trade" : "Place demo trade"} <ArrowUpRight size={16} />
+              </button>
             </form>
             <div className="inline-help"><Shield size={15} /> Maximum stake is enforced by the server in the account currency.</div>
             <div className="quant-tools">
@@ -707,9 +799,63 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           </p>
         </section>
 
+        <ConnectionsPanel venues={venues} />
+
+        <PlatformPanel />
+        <InstallManager />
+
+        <section className="panel catalogue-panel" id="providers">
+          <div className="panel-heading">
+            <div>
+              <div className="eyebrow">CONNECTIONS</div>
+              <h2>Provider catalogue</h2>
+              <p>
+                What each provider offers, what Deriv4 can actually do with it today, and what is missing.
+                A catalogued provider is not a working connection — the status column says which it is.
+              </p>
+            </div>
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="all">All categories</option>
+              <option value="exchange">Exchanges</option>
+              <option value="broker">Brokers</option>
+              <option value="terminal">Terminals</option>
+              <option value="market">Other markets</option>
+            </select>
+          </div>
+          {catalogue ? (
+            <div className="table-wrap"><table><thead><tr><th>Provider</th><th>Methods</th><th>Enabled here</th><th>Status</th><th>Links</th></tr></thead><tbody>
+              {catalogue.providers
+                .filter((row) => categoryFilter === "all" || row.category === categoryFilter)
+                .map((row) => (
+                  <tr key={row.id}>
+                    <td><strong>{row.name}</strong><small>{row.category}{row.country ? ` · ${row.country}` : ""}</small></td>
+                    <td><small>{row.methods.join(", ")}</small></td>
+                    <td><small>{row.enabled_modes.join(", ") || "—"}</small></td>
+                    <td><span className={`provider-status ${row.status.toLowerCase()}`}>{row.status}</span></td>
+                    <td>
+                      <a href={row.official_url} target="_blank" rel="noreferrer noopener">site</a>
+                      {row.api_docs && <a href={row.api_docs} target="_blank" rel="noreferrer noopener">docs</a>}
+                    </td>
+                  </tr>
+                ))}
+            </tbody></table></div>
+          ) : (
+            <div className="empty-state"><strong>Catalogue unavailable</strong><span>Sign in again or reload the page.</span></div>
+          )}
+          <p className="venue-footnote">
+            {catalogue
+              ? `${catalogue.providers.length} providers: ` +
+                Object.entries(catalogue.categories).map(([k, v]) => `${v} ${k}`).join(", ") +
+                ". Trading modes are only enabled where an adapter ships; everything else is MANUAL_ONLY."
+              : "No catalogue loaded."}
+          </p>
+        </section>
+
         <section className="panel history-panel" id="history">
-          <div className="panel-heading history-heading"><div><div className="eyebrow">ACTIVITY</div><h2>Recent contracts</h2></div><span className="history-count">{trades.length} / 50</span></div>
-          {trades.length === 0 ? <div className="empty-state"><div className="empty-icon"><ArrowDownToLine size={20} /></div><strong>No contracts yet</strong><span>Your recent Deriv contracts will appear here.</span></div> : (
+          <div className="panel-heading history-heading"><div><div className="eyebrow">ACTIVITY</div><h2>Recent contracts</h2></div><span className="history-count">{tradesKnown ? `${trades.length} / 50` : "unavailable"}</span></div>
+          {!tradesKnown ? (
+            <div className="empty-state" role="status"><div className="empty-icon"><ShieldAlert size={20} /></div><strong>Contract history unavailable</strong><span>{integrity.trades?.[0] ?? "The list could not be verified."}</span></div>
+          ) : trades.length === 0 ? <div className="empty-state"><div className="empty-icon"><ArrowDownToLine size={20} /></div><strong>No contracts yet</strong><span>Your recent Deriv contracts will appear here.</span></div> : (
             <div className="table-wrap"><table><thead><tr><th>Market</th><th>Contract</th><th>Stake</th><th>Duration</th><th>Status</th><th>Profit / loss</th><th>Placed</th></tr></thead><tbody>
               {trades.map((trade) => <tr key={trade.id}><td><strong>{trade.symbol}</strong><small>#{trade.contract_id ?? "—"}</small></td><td>{trade.contract_type === "CALL" ? "Rise" : "Fall"}</td><td>{formatMoney(trade.stake, trade.currency)}</td><td>{durationLabel(trade.duration, trade.duration_unit)}</td><td><span className={`trade-status ${trade.status}`}>{trade.status}</span></td><td className={Number(trade.profit) > 0 ? "positive" : Number(trade.profit) < 0 ? "negative" : ""}>{formatMoney(trade.profit, trade.currency)}</td><td>{new Date(trade.created_at).toLocaleString()}</td></tr>)}
             </tbody></table></div>

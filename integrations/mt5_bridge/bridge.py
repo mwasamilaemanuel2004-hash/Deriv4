@@ -95,7 +95,85 @@ def order(symbol: str, side: str, volume: float) -> dict:
     }
 
 
-ROUTES = {"quote": lambda b: quote(b["symbol"]), "account": lambda b: account()}
+def health() -> dict:
+    """Heartbeat: is the terminal attached and logged in *right now*, not merely reachable?"""
+    info = mt5.account_info()
+    terminal = mt5.terminal_info()
+    if info is None or terminal is None:
+        return {"ok": False, "error": f"terminal not attached: {mt5.last_error()}", "connected": False}
+    return {
+        "ok": True,
+        "connected": bool(terminal.connected),
+        "trade_allowed": bool(terminal.trade_allowed),
+        "login": info.login,
+        "server": info.server,
+        "currency": info.currency,
+        "balance": info.balance,
+        "equity": info.equity,
+        "margin_free": info.margin_free,
+        "time": info.time,
+    }
+
+
+def positions() -> dict:
+    rows = mt5.positions_get()
+    if rows is None:
+        return {"ok": False, "error": f"positions_get failed: {mt5.last_error()}"}
+    return {
+        "ok": True,
+        "positions": [
+            {
+                "ticket": row.ticket,
+                "symbol": row.symbol,
+                "type": "BUY" if row.type == mt5.POSITION_TYPE_BUY else "SELL",
+                "volume": row.volume,
+                "price_open": row.price_open,
+                "price_current": row.price_current,
+                "profit": row.profit,
+                "magic": row.magic,
+            }
+            for row in rows
+        ],
+    }
+
+
+def history(days: int = 7) -> dict:
+    """Closed deals only; the API side reconciles against these, so a missing answer must not look empty."""
+    import time
+
+    to_time = int(time.time())
+    from_time = to_time - max(1, int(days)) * 86400
+    deals = mt5.history_deals_get(from_time, to_time)
+    if deals is None:
+        return {"ok": False, "error": f"history_deals_get failed: {mt5.last_error()}"}
+    return {
+        "ok": True,
+        "deals": [
+            {
+                "ticket": deal.ticket,
+                "order": deal.order,
+                "position_id": deal.position_id,
+                "symbol": deal.symbol,
+                "type": deal.type,
+                "volume": deal.volume,
+                "price": deal.price,
+                "profit": deal.profit,
+                "commission": deal.commission,
+                "time": deal.time,
+                "comment": deal.comment,
+            }
+            for deal in deals
+        ],
+    }
+
+
+ROUTES = {
+    "quote": lambda b: quote(b["symbol"]),
+    "account": lambda b: account(),
+    "health": lambda b: health(),
+    "positions": lambda b: positions(),
+    "history": lambda b: history(b.get("days", 7)),
+}
 
 
 def handle(action: str, body: dict) -> dict:

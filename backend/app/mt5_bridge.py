@@ -22,6 +22,7 @@ import json
 from decimal import Decimal
 
 from app.config import settings
+from app.creds import Creds
 from app.venue_http import VenueHttpError, request_json
 
 
@@ -29,23 +30,26 @@ class Mt5BridgeError(RuntimeError):
     pass
 
 
-def _url(mode: str) -> str:
-    url = settings.mt5_demo_bridge_url if mode == "demo" else settings.mt5_live_bridge_url
+def _url(mode: str, creds: Creds | None = None) -> str:
+    if creds is not None:
+        url = creds.get("mt5_demo_bridge_url") if mode == "demo" else creds.get("mt5_live_bridge_url")
+    else:
+        url = settings.mt5_demo_bridge_url if mode == "demo" else settings.mt5_live_bridge_url
     if not url:
         names = "MT5_DEMO_BRIDGE_URL" if mode == "demo" else "MT5_LIVE_BRIDGE_URL"
         raise Mt5BridgeError(f"Set {names} to the bridge you run next to the MT5 terminal.")
     return url.rstrip("/")
 
 
-def _post(mode: str, action: str, payload: dict) -> dict:
-    secret = settings.mt5_bridge_secret
+def _post(mode: str, action: str, payload: dict, creds: Creds | None = None) -> dict:
+    secret = creds.get("mt5_bridge_secret") if creds is not None else settings.mt5_bridge_secret
     if not secret:
         raise Mt5BridgeError("Set MT5_BRIDGE_SECRET; the bridge must use the same value.")
     body = json.dumps(payload, separators=(",", ":"))
     signature = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
     response = request_json(
         "POST",
-        f"{_url(mode)}/{action}",
+        f"{_url(mode, creds)}/{action}",
         headers={"X-Bridge-Signature": signature},
         body_text=body,
     )
@@ -54,8 +58,8 @@ def _post(mode: str, action: str, payload: dict) -> dict:
     return response
 
 
-async def account(mode: str = "demo") -> dict:
-    payload = await asyncio.to_thread(_post, mode, "account", {})
+async def account(mode: str = "demo", creds: Creds | None = None) -> dict:
+    payload = await asyncio.to_thread(_post, mode, "account", {}, creds)
     return {
         "venue": "mt5_exness",
         "mode": mode,
@@ -67,8 +71,8 @@ async def account(mode: str = "demo") -> dict:
     }
 
 
-async def quote(symbol: str, mode: str = "demo") -> dict:
-    payload = await asyncio.to_thread(_post, mode, "quote", {"symbol": symbol.upper()})
+async def quote(symbol: str, mode: str = "demo", creds: Creds | None = None) -> dict:
+    payload = await asyncio.to_thread(_post, mode, "quote", {"symbol": symbol.upper()}, creds)
     return {
         "symbol": payload.get("symbol", symbol.upper()),
         "bid": payload.get("bid"),
@@ -78,9 +82,11 @@ async def quote(symbol: str, mode: str = "demo") -> dict:
     }
 
 
-async def notional(symbol: str, volume: Decimal, mode: str = "demo") -> Decimal:
+async def notional(
+    symbol: str, volume: Decimal, mode: str = "demo", creds: Creds | None = None
+) -> Decimal:
     """Position value in quote currency, using the mid price and the symbol's contract size."""
-    book = await quote(symbol, mode)
+    book = await quote(symbol, mode, creds)
     bid, ask = Decimal(str(book["bid"])), Decimal(str(book["ask"]))
     mid = (bid + ask) / Decimal(2)
     contract = Decimal(str(book["contract_size"]))
@@ -88,7 +94,7 @@ async def notional(symbol: str, volume: Decimal, mode: str = "demo") -> Decimal:
 
 
 async def place_market_order(
-    symbol: str, side: str, volume: Decimal, mode: str = "demo"
+    symbol: str, side: str, volume: Decimal, mode: str = "demo", creds: Creds | None = None
 ) -> dict:
     side = side.upper()
     if side not in {"BUY", "SELL"}:
@@ -96,7 +102,11 @@ async def place_market_order(
     if volume <= 0:
         raise Mt5BridgeError("volume must be positive (lots).")
     payload = await asyncio.to_thread(
-        _post, mode, "order", {"symbol": symbol.upper(), "side": side, "volume": float(volume)}
+        _post,
+        mode,
+        "order",
+        {"symbol": symbol.upper(), "side": side, "volume": float(volume)},
+        creds,
     )
     return {
         "venue": "mt5_exness",

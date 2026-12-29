@@ -13,3 +13,8 @@ dist/
 
 # database dumps
 backups/
+
+# playwright
+e2e-results.json
+playwright-report/
+test-results/

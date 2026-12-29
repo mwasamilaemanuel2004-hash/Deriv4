@@ -39,6 +39,16 @@ class Settings(BaseSettings):
     bybit_demo_api_secret: str = ""
     bybit_api_key: str = ""
     bybit_api_secret: str = ""
+    okx_url: str = "https://www.okx.com"
+    okx_demo_api_key: str = ""
+    okx_demo_api_secret: str = ""
+    okx_demo_passphrase: str = ""
+    okx_api_key: str = ""
+    okx_api_secret: str = ""
+    okx_passphrase: str = ""
+    kraken_url: str = "https://api.kraken.com"
+    kraken_api_key: str = ""
+    kraken_api_private_key: str = ""
     mt5_demo_bridge_url: str = ""
     mt5_live_bridge_url: str = ""
     mt5_bridge_secret: str = ""
@@ -53,6 +63,15 @@ class Settings(BaseSettings):
     audit_retention_days: int = Field(default=365, ge=1)
     retention_interval_hours: float = Field(default=6.0, ge=0)
     tick_retention_days: int = Field(default=30, ge=1)
+    # Scheduled reconciliation is provider-facing work, so it is opt-in (AGENTS.md).
+    reconcile_scheduler_enabled: bool = False
+    reconcile_interval_seconds: float = Field(default=300.0, ge=30)
+    reconcile_min_age_seconds: int = Field(default=120, ge=0)
+    reconcile_recheck_seconds: int = Field(default=300, ge=0)
+    reconcile_max_users_per_cycle: int = Field(default=25, ge=1)
+    reconcile_max_orders_per_cycle: int = Field(default=200, ge=1)
+    # A connection whose last successful provider call is older than this is reported as stale, not healthy.
+    connection_stale_seconds: int = Field(default=900, ge=30)
 
     model_config = SettingsConfigDict(case_sensitive=False)
 

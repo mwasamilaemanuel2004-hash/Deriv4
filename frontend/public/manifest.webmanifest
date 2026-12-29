@@ -1,0 +1,27 @@
+{
+  "id": "/?source=pwa",
+  "name": "MWASA AI",
+  "short_name": "MWASA",
+  "description": "Trading workspace with a single Mother Brain, multi-venue connections and an audited execution trail.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#101820",
+  "theme_color": "#101820",
+  "categories": ["finance", "business", "productivity"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-192.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Connections", "short_name": "Connections", "url": "/?panel=connections", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Applications", "short_name": "Install", "url": "/?panel=apps", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

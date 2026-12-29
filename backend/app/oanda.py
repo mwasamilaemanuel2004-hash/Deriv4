@@ -8,6 +8,7 @@ import asyncio
 from decimal import Decimal
 
 from app.config import settings
+from app.creds import Creds
 from app.venue_http import VenueHttpError, request_json
 
 
@@ -20,14 +21,18 @@ def _base(mode: str) -> str:
     return url.rstrip("/")
 
 
-def _creds(mode: str) -> tuple[str, str]:
+def _creds(mode: str, creds: Creds | None = None) -> tuple[str, str]:
+    if creds is not None:
+        if mode == "demo":
+            return creds.get("oanda_account_id"), creds.get("oanda_api_token")
+        return creds.get("oanda_live_account_id"), creds.get("oanda_live_api_token")
     if mode == "demo":
         return settings.oanda_account_id, settings.oanda_api_token
     return settings.oanda_live_account_id, settings.oanda_live_api_token
 
 
-def _auth(mode: str) -> dict[str, str]:
-    account_id, token = _creds(mode)
+def _auth(mode: str, creds: Creds | None = None) -> dict[str, str]:
+    account_id, token = _creds(mode, creds)
     if not token or not account_id:
         names = (
             "OANDA_ACCOUNT_ID/OANDA_API_TOKEN"
@@ -38,15 +43,24 @@ def _auth(mode: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
 
-def _call(mode: str, method: str, path: str, payload: dict | None = None) -> dict:
-    account_id, _ = _creds(mode)
+def _call(
+    mode: str,
+    method: str,
+    path: str,
+    payload: dict | None = None,
+    creds: Creds | None = None,
+) -> dict:
+    account_id, _ = _creds(mode, creds)
     return request_json(
-        method, f"{_base(mode)}{path.format(account=account_id)}", headers=_auth(mode), payload=payload
+        method,
+        f"{_base(mode)}{path.format(account=account_id)}",
+        headers=_auth(mode, creds),
+        payload=payload,
     )
 
 
-async def account_summary(mode: str = "demo") -> dict:
-    payload = await asyncio.to_thread(_call, mode, "GET", "/v3/accounts/{account}/summary")
+async def account_summary(mode: str = "demo", creds: Creds | None = None) -> dict:
+    payload = await asyncio.to_thread(_call, mode, "GET", "/v3/accounts/{account}/summary", None, creds)
     account = payload.get("account", {})
     return {
         "venue": "oanda",
@@ -61,9 +75,9 @@ async def account_summary(mode: str = "demo") -> dict:
     }
 
 
-async def pricing(instrument: str, mode: str = "demo") -> dict:
+async def pricing(instrument: str, mode: str = "demo", creds: Creds | None = None) -> dict:
     payload = await asyncio.to_thread(
-        _call, mode, "GET", f"/v3/accounts/{{account}}/pricing?instruments={instrument}"
+        _call, mode, "GET", f"/v3/accounts/{{account}}/pricing?instruments={instrument}", None, creds
     )
     prices = payload.get("prices") or []
     if not prices:
@@ -80,9 +94,11 @@ async def pricing(instrument: str, mode: str = "demo") -> dict:
     }
 
 
-async def notional(instrument: str, units: int, mode: str = "demo") -> Decimal:
+async def notional(
+    instrument: str, units: int, mode: str = "demo", creds: Creds | None = None
+) -> Decimal:
     """Absolute position value in the account currency, using the mid price."""
-    quote = await pricing(instrument, mode)
+    quote = await pricing(instrument, mode, creds)
     prices = [Decimal(quote["bid"]), Decimal(quote["ask"])] if quote["bid"] and quote["ask"] else []
     if not prices:
         raise OandaError(f"No usable price for {instrument}.")
@@ -90,7 +106,9 @@ async def notional(instrument: str, units: int, mode: str = "demo") -> Decimal:
     return (abs(Decimal(units)) * mid).quantize(Decimal("0.01"))
 
 
-async def place_market_order(instrument: str, units: int, mode: str = "demo") -> dict:
+async def place_market_order(
+    instrument: str, units: int, mode: str = "demo", creds: Creds | None = None
+) -> dict:
     """units > 0 is long, units < 0 is short; OANDA takes the sign as the direction."""
     if units == 0:
         raise OandaError("units must be a non-zero integer (positive long, negative short).")
@@ -108,6 +126,7 @@ async def place_market_order(instrument: str, units: int, mode: str = "demo") ->
                 "positionFill": "DEFAULT",
             }
         },
+        creds,
     )
     fill = payload.get("orderFillTransaction") or {}
     return {
@@ -122,8 +141,8 @@ async def place_market_order(instrument: str, units: int, mode: str = "demo") ->
     }
 
 
-async def open_trades(mode: str = "demo") -> list[dict]:
-    payload = await asyncio.to_thread(_call, mode, "GET", "/v3/accounts/{account}/openTrades")
+async def open_trades(mode: str = "demo", creds: Creds | None = None) -> list[dict]:
+    payload = await asyncio.to_thread(_call, mode, "GET", "/v3/accounts/{account}/openTrades", None, creds)
     return [
         {
             "trade_id": trade.get("id"),
