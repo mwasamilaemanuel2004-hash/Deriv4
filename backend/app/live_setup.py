@@ -201,3 +201,101 @@ def build_readiness(
         stored_symbols=stored_symbols,
     )
     return Readiness(ready=not any(check.status == BLOCK for check in checks), checks=checks)
+
+
+def connection_checks(db: object, user_id: int) -> list[Check]:
+    """Provider connections folded into the same readiness answer, so nothing has to be discovered twice.
+
+    A connection the provider rejects is a block: the user believes they can trade there and cannot. A
+    connection with nothing due is not evidence of anything, so it stays out of the list.
+    """
+    from sqlalchemy import select
+
+    from app.connections import (
+        AUTH_EXPIRED,
+        HEALTHY,
+        REJECTED,
+        RATE_LIMITED,
+        STALE,
+        UNREACHABLE,
+        UNVERIFIED,
+        connection_health,
+    )
+    from app.models import VenueConnection
+    from app.reconcile_scheduler import due_audit_ids
+
+    rows = list(db.scalars(select(VenueConnection).where(VenueConnection.user_id == user_id)))
+    if not rows:
+        return [
+            Check(
+                id="connections",
+                label="Provider accounts",
+                status=WARN,
+                detail="No provider account is connected; only the Deriv account can trade.",
+            )
+        ]
+
+    health = [connection_health(row) for row in rows]
+    tradeable = [item for item in health if item["orders_allowed"]]
+    if not tradeable:
+        checks = [
+            Check(
+                id="connections",
+                label="Provider accounts",
+                status=WARN,
+                detail="Connections exist but none may place orders (read-only or revoked).",
+            )
+        ]
+    else:
+        checks = [
+            Check(
+                id="connections",
+                label="Provider accounts",
+                status=PASS,
+                detail=f"{len(tradeable)} connection(s) may place orders.",
+            )
+        ]
+
+    blocking = [item for item in health if item["health"] in (AUTH_EXPIRED, UNREACHABLE, REJECTED)]
+    degraded = [
+        item for item in health if item["health"] in (STALE, UNVERIFIED, RATE_LIMITED)
+    ]
+    if blocking:
+        checks.append(
+            Check(
+                id="connection-health",
+                label="Connection health",
+                status=BLOCK,
+                detail="; ".join(f"{item['account_name']}: {item['health']}" for item in blocking),
+            )
+        )
+    elif degraded:
+        checks.append(
+            Check(
+                id="connection-health",
+                label="Connection health",
+                status=WARN,
+                detail="; ".join(f"{item['account_name']}: {item['health']}" for item in degraded),
+            )
+        )
+    else:
+        checks.append(
+            Check(
+                id="connection-health",
+                label="Connection health",
+                status=PASS,
+                detail=f"All {len(health)} connection(s) reported {HEALTHY}.",
+            )
+        )
+
+    due = due_audit_ids(db, user_id=user_id)
+    if due:
+        checks.append(
+            Check(
+                id="reconciliation",
+                label="Outstanding orders",
+                status=WARN,
+                detail=f"{len(due)} order(s) are due for reconciliation before execution is trustworthy.",
+            )
+        )
+    return checks

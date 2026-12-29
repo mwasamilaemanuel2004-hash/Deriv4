@@ -26,7 +26,7 @@ from app.calibration import (
 )
 from app.database import Base, SessionLocal, engine, get_db
 from app.deriv import DerivAPIError, DerivConnection, authorized_connection
-from app.live_setup import build_readiness
+from app.live_setup import Readiness, build_readiness, connection_checks
 from app.reconcile import extract_order_id, reconcile_user
 from app.reconcile_scheduler import scheduler_loop as reconcile_scheduler_loop
 from app.providers import (
@@ -910,6 +910,11 @@ def live_readiness(user: CurrentUser, db: DbSession) -> LiveReadinessOut:
         daily_loss_limit=agent_settings.daily_loss_limit if agent_settings else None,
         stored_ticks=int(ticks),
         stored_symbols=int(symbols),
+    )
+    extra = connection_checks(db, user.id)
+    readiness = Readiness(
+        ready=readiness.ready and not any(check.status == "block" for check in extra),
+        checks=[*readiness.checks, *extra],
     )
     return LiveReadinessOut(
         ready=readiness.ready,
