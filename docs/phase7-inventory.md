@@ -110,6 +110,9 @@ labelled connected without a probe.
 | Funding capability per provider with an official handoff | `app/funding.py`, `GET /api/funding` | `tests/test_phase7_funding.py` |
 | Funding permissions on their own axis, refused while no funding API exists | `app/connections.py::update_funding_permissions`, `POST /api/connections/{id}/funding-permissions` | same file |
 | Panel shows health, funding handoff, reconcile and rotation | `frontend/src/ConnectionsPanel.tsx` | `frontend/src/__tests__/ConnectionsPanel.test.tsx`, Playwright suite |
+| Connection health folded into the existing readiness answer (`/api/system/live-readiness`) | `app/live_setup.py::connection_checks` | `tests/test_phase7_readiness.py` |
+| Encryption-key rotation over both ciphertext columns, dry-run by default, refuses a wrong key | `app/key_rotation.py` | `tests/test_key_rotation.py` |
+| MT5 bridge heartbeat, positions and history; a reachable bridge is not a working terminal | `integrations/mt5_bridge/bridge.py` | reference script, not runnable in CI (no terminal) |
 
 ## Gap register: what is still NOT implemented, and why
 
@@ -125,14 +128,44 @@ reviewed change that cannot be tested from this repository.
 | Deposit / withdrawal execution | NOT_SUPPORTED_THROUGH_API | No catalogue provider publishes a funding API for third-party apps. The endpoint answers 501 with the provider's own page. |
 | Automatic retry of failed orders | NEVER | Out of scope by design: reconciliation reports, it does not re-submit. |
 | Post-hoc loss attribution ("why did this run lose") | DEGRADED | Reviewers explain blocked runs; there is no attribution engine over closed trades. |
+| MT4 terminal | NOT_IMPLEMENTED | No Python package equivalent to `MetaTrader5`; needs an MQL4 EA or the broker-gated MT4 Web API. |
+| cTrader | NOT_IMPLEMENTED | Needs an OAuth 2.0 application registered with cTrader plus protobuf/gRPC. |
+| FIX sessions | NOT_IMPLEMENTED | Needs a FIX engine and a session agreement with a broker. |
+| TradingView | NOT_IMPLEMENTED | Alerts are webhooks, not an execution API. |
+| New provider adapters (Coinbase Advanced, KuCoin, Gate.io, Bitget, MEXC, HTX, Crypto.com, BingX, Deribit, Bitfinex, WhiteBIT, Phemex, the forex brokers listed in the directive) | NOT_IMPLEMENTED | Each needs its own signed client and a sandbox probe. Catalogued status stays honest in the meantime; writing an adapter with no way to run it would be fabrication. |
 
 ## Verification runs (this branch)
 
 | Command | Result |
 | --- | --- |
-| `cd backend && python -m pytest -q tests` | 175 passed, 2 skipped |
+| `cd backend && python -m pytest -q tests` | 185 passed, 2 skipped |
 | `cd frontend && npm test` | 52 passed |
 | `cd frontend && npx tsc --noEmit` | clean |
 | `cd frontend && npm run build` | built |
 | `cd frontend && npx playwright test` | 66 passed |
 
+## Phase 7 final report
+
+| Field | Value |
+| --- | --- |
+| Baseline commit | `226c10a39c522caabc528f68a87de1dce2491767` |
+| Feature branch | `phase-7-universal-connectivity` |
+| Draft PR | #13 (targets `main`; must not merge without owner approval) |
+| Commits | `9f9c294` health/rotation/reconciliation · `1434360` funding + panel · `a4b05a4` docs · `57ecded` bridge/readiness/key rotation |
+| Modified files | `backend/app/{connections,main,models,reconcile,live_setup}.py`, `frontend/src/{ConnectionsPanel,api,schemas}`, `integrations/mt5_bridge/{bridge.py,README.md}`, `docs/phase7-inventory.md` |
+| New files | `backend/app/{funding,reconcile_scheduler,key_rotation}.py`, `backend/tests/test_phase7_{connections,funding,readiness}.py`, `backend/tests/test_key_rotation.py`, `frontend/src/__tests__/ConnectionsPanel.test.tsx` |
+| Existing functionality preserved | No route removed, no gate loosened, no second reconciliation engine, no second Mother Brain. `reconcile.py` was extended, not replaced. |
+| Providers implemented (adapters) | 7: deriv, binance, bybit, okx, kraken, oanda, mt5_exness — unchanged in this phase |
+| Providers tested against a fake server | binance, bybit, okx, oanda, kraken, mt5_exness (signature paths exercised) |
+| Providers verified against a live API | None in this phase. No live credentials were used, so nothing is labelled live-verified. |
+| Demo execution evidence | `tests/test_phase7_connections.py` and the existing order tests place demo orders against `FakeVenue` (OKX HMAC verified server-side) |
+| Live execution evidence | None. Live paths remain gated by `permission_mode=LIVE_TRADING` + `VENUE_ORDERS_ENABLED` + `confirm_live`. |
+| Reconciliation evidence | `test_a_filled_order_is_reconciled_from_the_venue`, `test_per_account_reconciliation_leaves_the_other_account_alone`, `test_a_scheduler_cycle_reconciles_due_orders_and_stops_asking` |
+| MCP integration evidence | None — not implemented (see gap register) |
+| Funding integration evidence | `tests/test_phase7_funding.py` (12 tests, all negative-by-design) |
+| Security results | Secrets never returned by any response (asserted); rotation refuses revoked connections and logs field names only; key rotation refuses a wrong key and writes nothing; funding cannot report success. |
+| Test results | backend 185 passed / 2 skipped · frontend 52 unit · Playwright 66 · `tsc --noEmit` clean |
+| CI results | `validate` job green on `a4b05a4`; re-run on `57ecded` |
+| Deployment status | Not deployed. The branch is code + tests only. |
+| Remaining blockers | Live provider credentials for any adapter beyond fake servers; a Windows host for MT5; partner agreements for funding, FIX and MT4/cTrader. |
+| Technical debt | The provider catalogue still lists adapters that do not exist, but every row now carries a status, and funding rows carry a reason and an official page. |
