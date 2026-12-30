@@ -41,6 +41,19 @@ def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
     return venues.catalogue()
 
 
+@router.get("/provider-matrix", response_model=dict[str, object])
+def provider_matrix(_: AccountReader) -> dict[str, object]:
+    """What every provider can actually do today, with the evidence behind each claim.
+
+    Phase 7/8 carried this as a flat capability list. Here it is derived from the authoritative ``VENUES`` registry
+    plus the test suite, so a row cannot claim more than the code and its tests support. Nothing is ``VERIFIED``
+    until it has been probed against the provider's own sandbox with the owner's credentials.
+    """
+    from app.accounts import provider_matrix as matrix
+
+    return {"summary": matrix.summary(), "providers": matrix.all_matrices()}
+
+
 @router.get("", response_model=list[dict[str, object]])
 def list_connections(user: AccountReader, db: DbSession) -> list[dict[str, object]]:
     return [view.as_dict() for view in connections.list_connections(db, user_id=user.id)]
