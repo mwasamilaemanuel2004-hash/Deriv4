@@ -58,7 +58,12 @@ Status is about the code as it exists today, not about ambition.
 | 20 | Market-first Home, nav, bonus UX (UI directive) | neither | NOT_IMPLEMENTED | CREATE (in B's frontend) | 6 |
 | 21 | PWA / Android / desktop | both, source only | IMPLEMENTED, no device test | VERIFY builds | 9 |
 | 22 | Schema migrations | B: alembic; A: `create_all` + `ensure_schema_upgrades` | B stronger | INTEGRATE with baseline migration | 2 |
-| 23 | Betting domain (phase 8.7) | nowhere | NOT_IMPLEMENTED | CREATE — separate capital, legality gate | after 9 |
+| 23 | Betting domain (phase 8.7 addendum) | nowhere | NOT_IMPLEMENTED | CREATE — separate bankroll, legality gate (**BLOCKED** until jurisdictions are stated) | 10.3 |
+| 26 | Buddy skill registry | B: `super_agent/catalog.py` (capabilities + probes) | IMPLEMENTED for trading capabilities | EXTEND — skills beside capabilities, one registry | 10.1 |
+| 27 | Buddy domain routing | B: `super_agent/buddy.py` (8 trading intents) | IMPLEMENTED, single-domain | EXTEND — add domains, keep deterministic | 10.2 |
+| 28 | Skill isolation guard | patterns in `orchestration/delegation.py` | NOT_IMPLEMENTED | CREATE | 10.2 |
+| 29 | E-commerce / media / gaming domains | none | NOT_IMPLEMENTED | CREATE | 10.4–10.6 |
+| 30 | Buddy Skills panel | B: `SuperAgentPanel.tsx` | IMPLEMENTED for objectives | CREATE panel, REUSE API client | 10.8 |
 | 24 | Provider sandbox verification | nowhere | DATA_REQUIRED | needs owner credentials | gated |
 | 25 | Live trading | nowhere | BLOCKED | owner authorisation only | gated |
 
@@ -79,7 +84,13 @@ files exist.
 | 7 | #16: news feeds or honest "no feed" state | Stale/unavailable states shown, never invented |
 | 8 | #18: learning loop with point-in-time evidence and rollback | Replay test, no look-ahead |
 | 9 | #21: build and install evidence per platform | Source / build / package / install / device reported separately |
+| 10 | Buddy multi-domain skills: registry extension, domain routing, betting / e-commerce / media / gaming / general skills, Buddy Skills UI — see `ADDENDUM_BUDDY_SKILLS.md` | per-skill tests, isolation fault injection, Mother Brain regression |
 | — | #23 betting, #24 sandbox, #25 live | Each behind its own gate and owner decision |
+
+Stage 10 details, and the classification of all 15 addendum requirements, are in `ADDENDUM_BUDDY_SKILLS.md`. The
+short version: the skill substrate already exists (`super_agent/catalog.py` + `buddy.py` on the Phase 4 line), so the
+work is EXTEND on the registry and Buddy routing, CREATE for the four new domains and the isolation guard. Nothing in
+stage 10 touches the trading execution path.
 
 ## 4. Work that must not be redone
 

@@ -27,6 +27,18 @@ list). Phase 4 has `backend/app/knowledge/{rag,embeddings,router}.py` plus tests
 | Android | — | — | — | — | — | — | — | — | — |
 | Desktop | — | yes | yes | — | — | — | — | — | — |
 
+## Buddy and skill infrastructure (authoritative, measured)
+
+| Component | Path | Line | Reality |
+| --- | --- | --- | --- |
+| Capability catalogue + probes | `backend/app/super_agent/catalog.py` | Phase 4 | 12 `Capability` values, `AgentMode` bundles, per-capability status with an import probe, `FINANCIAL_PERMISSIONS` fenced |
+| Buddy routing | `backend/app/super_agent/buddy.py` | Phase 4 | deterministic `classify_request` / `route_request`, 8 trading intents, `Route.requires_approval` + `limitations` |
+| Objectives / planning / entitlements | `backend/app/super_agent/{objectives,planning,entitlements,feasibility,bots,quantum_claims}.py` | Phase 4 | bounded task lifecycle |
+| Mother Brain / Risk Guardian | `backend/app/orchestration/{mother_brain,risk_guardian,supervisor,delegation,agent_policy,agent_runtime}.py` | Phase 4 | L0 orchestration + veto |
+| Connector framework | `backend/app/markets/connectors.py`, `scripts/report_connector_coverage.py` | Phase 4 | with a coverage report |
+| Skill registry for non-trading domains | — | none | **does not exist** anywhere |
+| Aviator / betting, e-commerce, media, gaming skills | — | none | **do not exist** anywhere |
+
 ## Panels per line
 
 | Line | Dedicated frontend panels |
