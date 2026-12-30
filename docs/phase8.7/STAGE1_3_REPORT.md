@@ -77,6 +77,9 @@ An API key alone reaches `LIVE_CONFIGURED` at most — never `LIVE_VERIFIED`, ne
 | `ruff check` / `ruff format --check` | clean, 457 files |
 | `bandit -r app -ll -q` | exit 0 |
 
+CI on `8f94413`: **Backend quality and tests, Docker stack and endpoint contract, Frontend quality and tests and Secret
+scan all success** — the contract job ran the new capability assertions against a live stack, not just the unit suite.
+
 Defects found and fixed while building: the adapter was missing the abstract `fills()` method (so registration silently
 failed through the factory's guard); `claims_from_evidence` accepted empty evidence; the router raises
 `NoEligibleVenue`, not a capability-specific error, which the test now asserts precisely.
