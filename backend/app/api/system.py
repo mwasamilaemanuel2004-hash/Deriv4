@@ -338,24 +338,35 @@ def _overall(components: list[ComponentHealth]) -> Literal["ok", "degraded", "do
 
 
 def execution_policy_snapshot() -> dict[str, object]:
+    """Computed from the objects that route orders, never hardcoded here."""
+    from app.execution.factory import describe_gateway
+
+    gateway = describe_gateway()
     return {
-        "live_trading_enabled": settings.live_trading_enabled,
+        "live_trading_enabled": bool(settings.live_trading_enabled),
+        "live_activation_required": bool(gateway["activation_required"]),
+        "mother_brain_live_routing": bool(settings.mother_brain_live_routing),
         "demo_agent_execution": "available when enabled per user",
         "max_trade_stake": str(settings.max_trade_stake),
         "min_trade_stake": str(settings.min_trade_stake),
         "min_crypto_trade_stake": str(settings.min_crypto_trade_stake),
-        "mother_brain_routes_orders": False,
-        "order_gateway": "simulated_only",
+        "mother_brain_routes_orders": bool(gateway["mother_brain_routes_orders"]),
+        "order_gateway": str(gateway["mode"]),
+        "registered_gateways": list(gateway["providers"]),
+        "live_gateways": list(gateway["live_providers"]),
+        "gateway_capabilities": gateway["capabilities"],
         "order_gateway_note": (
-            "Orders travel evidence -> Hard Risk -> routing -> sizing -> mode gate -> builder -> venue "
-            "adapter. Sizing uses the risk-approved notional and, when the venue declares a contract "
-            "specification, the stop distance. Only the in-process simulator is registered, so no order "
-            "can reach a broker, and the simulator claims no capability beyond simulation."
+            "Orders travel evidence -> Hard Risk -> routing -> sizing -> mode gate -> builder -> venue adapter. "
+            "Sizing uses the risk-approved notional and, when the venue declares a contract specification, the stop "
+            "distance. The simulator is always registered, so paper mode needs no network. A live venue is registered "
+            "only when this deployment sets LIVE_TRADING_ENABLED and becomes routable only after it declares verified "
+            "order submission with evidence. Every live order also needs a current per-account activation."
         ),
         "note": (
-            "Live orders require LIVE_TRADING_ENABLED=true, an unexpired authorization, a Risk Guardian "
-            "approval and a venue that has demonstrated order submission. None of the three is true "
-            "today. Mother Brain decisions remain advisory."
+            "Live orders require LIVE_TRADING_ENABLED, a registered venue that has demonstrated order submission, an "
+            "unexpired authorization, a Risk Guardian approval, a healthy authenticated connection and an explicit "
+            "per-account activation. Until all of those hold the gateway refuses and reports which gate failed. "
+            "Mother Brain decisions remain advisory unless the operator enables live routing."
         ),
     }
 

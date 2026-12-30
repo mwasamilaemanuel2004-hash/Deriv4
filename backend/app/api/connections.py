@@ -9,10 +9,12 @@ A credential always belongs to the authenticated user, so one user cannot see, v
 delete another user's connection.
 """
 
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounts import connections, venues
@@ -25,6 +27,12 @@ router = APIRouter(prefix="/api/connections", tags=["connections"])
 AccountReader = Annotated[User, Depends(require_permission("account.read"))]
 AccountWriter = Annotated[User, Depends(require_permission("account.write"))]
 DbSession = Annotated[Session, Depends(get_db)]
+
+
+class LiveActivationIn(BaseModel):
+    active: bool
+    confirm: str = ""
+    note: str = ""
 
 
 class ConnectIn(BaseModel):
@@ -131,6 +139,74 @@ def credential_history(
     from app.accounts import connections as service
 
     return service.credential_history(db, user_id=reader.id, venue=venue, environment=environment)
+
+
+@router.get("/{venue}/{environment}/live-readiness", response_model=dict[str, object])
+def live_readiness(venue: str, environment: str, reader: AccountReader, db: DbSession) -> dict[str, object]:
+    """Which live state this account has earned, and which gate blocks the next one."""
+    from app.execution import readiness
+
+    return readiness.evaluate(db, user_id=reader.id, venue=venue, environment=environment)
+
+
+@router.post("/{venue}/{environment}/live-activation", response_model=dict[str, object])
+def set_live_activation(
+    venue: str, environment: str, payload: LiveActivationIn, writer: AccountWriter, db: DbSession
+) -> dict[str, object]:
+    """Turn live trading on or off for one account. Turning it on requires LIVE_READY and a typed confirmation."""
+    from app.execution import readiness
+    from app.models import LiveActivation
+    from app.security.audit import record_audit
+
+    now = datetime.now(UTC)
+    row = db.execute(
+        select(LiveActivation).where(
+            LiveActivation.user_id == writer.id,
+            LiveActivation.venue == venue,
+            LiveActivation.environment == environment,
+        )
+    ).scalar_one_or_none()
+
+    if payload.active:
+        expected = f"LIVE:{venue}:{environment}"
+        if payload.confirm != expected:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "confirmation_required", "message": f"confirm with {expected}"},
+            )
+        state = readiness.evaluate(db, user_id=writer.id, venue=venue, environment=environment)
+        if state["state"] != readiness.LIVE_READY:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "not_live_ready",
+                    "message": "this account has not earned LIVE_READY",
+                    "state": state["state"],
+                    "blocking_gates": state["blocking_gates"],
+                },
+            )
+        if row is None:
+            row = LiveActivation(user_id=writer.id, venue=venue, environment=environment)
+            db.add(row)
+        row.active = True
+        row.activated_at = now
+        row.deactivated_at = None
+        row.note = payload.note[:200]
+    elif row is not None:
+        row.active = False
+        row.deactivated_at = now
+        row.note = payload.note[:200]
+    db.commit()
+    record_audit(
+        action="live.activation_changed",
+        actor_user_id=writer.id,
+        resource_type="live_activation",
+        resource_id=f"{venue}:{environment}",
+        outcome="success",
+        detail={"active": payload.active, "note": payload.note[:200]},
+        db=db,
+    )
+    return readiness.evaluate(db, user_id=writer.id, venue=venue, environment=environment)
 
 
 @router.get("/provider-matrix", response_model=dict[str, object])

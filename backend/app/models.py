@@ -287,6 +287,22 @@ class BrokerConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
 
+class LiveActivation(Base):
+    """A per-account, owner-set switch. Its existence is never enough: readiness re-checks every other gate."""
+
+    __tablename__ = "live_activations"
+    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_live_activation_owner"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
 class ConnectionHealth(Base):
     """The latest probe result per connection. One row per user/venue/environment, updated in place."""
 

@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     token_encryption_rotation_keys: str = ""
     # Live broker orders stay disabled unless an operator opts in explicitly.
     live_trading_enabled: bool = False
+    #: Mother Brain may route decisions to the live gateway only when the operator turns both switches on.
+    mother_brain_live_routing: bool = False
 
     # Venue connectivity. Empty means "not configured", never "enabled": a connector with no
     # credential stays unavailable and says so.
