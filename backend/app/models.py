@@ -287,6 +287,42 @@ class BrokerConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
 
+class ConnectionHealth(Base):
+    """The latest probe result per connection. One row per user/venue/environment, updated in place."""
+
+    __tablename__ = "connection_health"
+    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_connection_health_owner"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    status: Mapped[str] = mapped_column(String(16), default="UNKNOWN")
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str] = mapped_column(String(200), default="")
+
+
+class CredentialAudit(Base):
+    """Every credential lifecycle event: stored, rotated, revoked. Never carries a secret."""
+
+    __tablename__ = "credential_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    action: Mapped[str] = mapped_column(String(32))
+    outcome: Mapped[str] = mapped_column(String(16), default="success")
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class Instrument(Base):
     __tablename__ = "instruments"
     __table_args__ = (UniqueConstraint("provider", "symbol", name="uq_instruments_provider_symbol"),)

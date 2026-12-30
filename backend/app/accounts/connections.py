@@ -33,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounts import venues
-from app.models import BrokerConnection
+from app.models import BrokerConnection, CredentialAudit
 from app.security.audit import record_audit
 from app.security.crypto import decrypt_token, encrypt_token
 
@@ -535,3 +535,104 @@ def funded_capital(session: Session, *, user_id: int, now: datetime | None = Non
             "source and a timestamp, and this report does not invent one."
         ),
     )
+
+
+def _audit_credential(
+    session: Session,
+    *,
+    user_id: int,
+    connection_id: int | None,
+    venue: str,
+    environment: str,
+    action: str,
+    outcome: str = "success",
+    detail: str = "",
+) -> None:
+    """Record a credential lifecycle event. The detail is a reason, never a secret."""
+    session.add(
+        CredentialAudit(
+            user_id=user_id,
+            connection_id=connection_id,
+            venue=venue,
+            environment=environment,
+            action=action,
+            outcome=outcome,
+            detail=detail[:200],
+        )
+    )
+    session.commit()
+    record_audit(
+        action=f"credential.{action}",
+        actor_user_id=user_id,
+        resource_type="broker_connection",
+        resource_id=connection_id,
+        outcome=outcome,
+        detail={"venue": venue, "environment": environment, "reason": detail[:200]},
+        db=session,
+    )
+
+
+def rotate(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    label: str = "",
+    credentials: Mapping[str, str],
+) -> ConnectionView:
+    """Replace a stored credential with a new one, through the same encryption service.
+
+    The row keeps its identity so history and health stay attached; it returns to `configured_unverified` because a new
+    secret has not been proven against the venue yet.
+    """
+    spec = venues.spec_for(venue)
+    cleaned = _clean(credentials, spec)
+    missing = [field.name for field in spec.credential_fields if field.name not in cleaned]
+    if missing:
+        raise ConnectionError("credentials_incomplete", f"missing {', '.join(missing)}")
+    row = _row(session, user_id, venue, environment, _clean_label(label))
+    if row is None:
+        raise ConnectionError("connection_missing", f"no {venue} connection is stored")
+    row.encrypted_credentials = encrypt_token(json.dumps(cleaned, sort_keys=True))
+    row.status = STATUS_CONFIGURED
+    row.last_verified_at = None
+    metadata = dict(row.metadata_json or {})
+    metadata.pop("last_error", None)
+    row.metadata_json = metadata
+    session.commit()
+    _audit_credential(
+        session,
+        user_id=user_id,
+        connection_id=row.id,
+        venue=venue,
+        environment=environment,
+        action="rotated",
+        detail=f"{len(cleaned)} fields replaced",
+    )
+    return _view(row, datetime.now(UTC))
+
+
+def credential_history(
+    session: Session, *, user_id: int, venue: str, environment: str = "live"
+) -> list[dict[str, object]]:
+    """Lifecycle events for one connection, newest first. Contains no secret material."""
+    rows = session.execute(
+        select(CredentialAudit)
+        .where(
+            CredentialAudit.user_id == user_id,
+            CredentialAudit.venue == venue,
+            CredentialAudit.environment == environment,
+        )
+        .order_by(CredentialAudit.id.desc())
+        .limit(50)
+    ).scalars()
+    return [
+        {
+            "action": row.action,
+            "outcome": row.outcome,
+            "detail": row.detail,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    ]

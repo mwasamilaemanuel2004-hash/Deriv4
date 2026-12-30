@@ -41,6 +41,98 @@ def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
     return venues.catalogue()
 
 
+@router.get("/{venue}/{environment}/health", response_model=dict[str, object])
+def connection_health(
+    venue: str, environment: str, reader: AccountReader, db: DbSession
+) -> dict[str, object]:
+    """The last probe result for this connection, or an honest "never checked"."""
+    from app.accounts import health
+
+    view = health.current(db, user_id=reader.id, venue=venue, environment=environment)
+    if view is None:
+        return {
+            "venue": venue,
+            "environment": environment,
+            "status": "UNKNOWN",
+            "checked": False,
+            "stale": True,
+        }
+    return {**view, "checked": True}
+
+
+@router.post("/{venue}/{environment}/health/check", response_model=dict[str, object])
+def connection_health_check(
+    venue: str, environment: str, reader: AccountReader, db: DbSession, base_url: str | None = None
+) -> dict[str, object]:
+    """Probe the venue once and record the outcome. A failure here is reported, not raised."""
+    from app.accounts import health
+
+    return health.probe(db, user_id=reader.id, venue=venue, environment=environment, base_url=base_url)
+
+
+@router.get("/{venue}/{environment}/instruments", response_model=dict[str, object])
+def connection_instruments(
+    venue: str, environment: str, _: AccountReader, refresh: bool = False
+) -> dict[str, object]:
+    """Public instrument metadata and its freshness. Never claims authenticated trading capability."""
+    from app.accounts import instruments
+
+    snapshot = instruments.cached(venue)
+    if refresh:
+        spec = venues.spec_for(venue)
+        snapshot = instruments.refresh(venue, base_url=spec.base_url)
+    if snapshot is None:
+        return {
+            "venue": venue,
+            "environment": environment,
+            "status": "DATA_REQUIRED",
+            "evidence": instruments.PUBLIC_ONLY_EVIDENCE,
+            "symbols": 0,
+            "fetched_at": None,
+            "stale": True,
+        }
+    return {
+        "venue": venue,
+        "environment": environment,
+        "status": "IMPLEMENTED",
+        "evidence": instruments.PUBLIC_ONLY_EVIDENCE,
+        "symbols": len(snapshot.rules),
+        "fetched_at": snapshot.fetched_at.isoformat(),
+        "stale": snapshot.is_stale(),
+    }
+
+
+@router.post("/{venue}/{environment}/credentials/rotate", response_model=dict[str, object])
+def rotate_credentials(
+    venue: str, environment: str, payload: ConnectIn, writer: AccountWriter, db: DbSession
+) -> dict[str, object]:
+    """Replace a stored credential. Requires account.write; the secret never comes back."""
+    from app.accounts import connections as service
+
+    try:
+        view = service.rotate(
+            db,
+            user_id=writer.id,
+            venue=venue,
+            environment=environment,
+            label=payload.label,
+            credentials=payload.credentials,
+        )
+    except service.ConnectionError as exc:
+        raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
+    return view.as_dict()
+
+
+@router.get("/{venue}/{environment}/credentials/history", response_model=list[dict[str, object]])
+def credential_history(
+    venue: str, environment: str, reader: AccountReader, db: DbSession
+) -> list[dict[str, object]]:
+    """Credential lifecycle events, newest first. Contains no secret material."""
+    from app.accounts import connections as service
+
+    return service.credential_history(db, user_id=reader.id, venue=venue, environment=environment)
+
+
 @router.get("/provider-matrix", response_model=dict[str, object])
 def provider_matrix(_: AccountReader) -> dict[str, object]:
     """What every provider can actually do today, with the evidence behind each claim.

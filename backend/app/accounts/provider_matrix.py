@@ -15,6 +15,7 @@ Rules kept in code:
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.accounts import instruments
 from app.accounts.venues import VENUES
 
 IMPLEMENTED = "IMPLEMENTED"
@@ -134,7 +135,11 @@ def _venue_rows(spec) -> list[Capability]:
         "market_data": (IMPLEMENTED, "keyless market data")
         if spec.keyless_market_data
         else (NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
-        "instruments": (NOT_IMPLEMENTED, "instrument filters are not exposed yet; port in stage 1.2"),
+        "instruments": (
+            (IMPLEMENTED, f"{instruments.PUBLIC_ONLY_EVIDENCE}; public filters parsed, freshness tracked")
+            if instruments.cached(venue)
+            else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
+        ),
         "submit": (IMPLEMENTED, "supports_orders")
         if spec.supports_orders
         else (NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
