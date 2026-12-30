@@ -1,15 +1,30 @@
 # Phase 8.5 — master reconciliation report
 
+> **Corrections, 2026-12-30.** Two claims in the first version of this report were wrong, and both are fixed in the
+> files they appear in:
+>
+> 1. **"The branches share no history" was false.** `phase-7` and `phase-8` descend from `main` (`8203907`);
+>    `phase4-pr11-integration` diverged from the shared ancestor `648fbfe`, with main 6 commits ahead of that base and
+>    Phase 4 122 ahead. My error came from a bad command: `git merge-base --short` is not a valid option, and I threw
+>    away stderr with `2>/dev/null`, so a usage error looked like "no common ancestor". A merge is technically
+>    possible; the obstacle is architectural, not genealogical. `--allow-unrelated-histories` must not be used.
+> 2. **"RAG is absent on every branch" was false.** Phase 4 has `backend/app/knowledge/{rag,embeddings,router}.py`
+>    plus `tests/test_knowledge_arbitrage.py` (extractive retrieval with citations and a hashing embedder). My presence
+>    markers looked for `app/rag*` and missed `app/knowledge/`.
+>
+> The recommendations below are unchanged by the corrections. The corrected tables live in
+> `MASTER_BRANCH_RECONCILIATION.md` and `MASTER_COMPONENT_INVENTORY.md`; the single consolidated work list is
+> `docs/phase8.7/CONSOLIDATED_MASTER_PLAN.md`.
+
 Repository `mwasamilaemanuel2004-hash/Deriv4` · branch `phase-8.5-master-reconciliation` (off
 `phase-8-trading-intelligence`) · nothing merged, nothing deleted, `main` untouched.
 
 ## 1. The single most important finding
 
-**The branches are not divergent. They are unrelated.**
+**Two architectures were built in parallel from the same history.**
 
-`git merge-base main <branch>` returns empty for all 15 other branches, including `phase-7-universal-connectivity`
-and `phase-8-trading-intelligence`. There is no shared root commit. Two independent architectures were built in
-parallel:
+`phase-7` and `phase-8` descend from `main`; the Phase 4 line diverged from `648fbfe` and moved 122 commits while
+main moved 6. A merge is possible in git — the real obstacle is that the two lines contain two of everything:
 
 | | Line A: `main` → `phase-7` → `phase-8` | Line B: `phase3` → `phase4*` → `phase4-pr11-integration` |
 | --- | --- | --- |
