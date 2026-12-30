@@ -97,6 +97,24 @@ After the repair: `mypy app` clean (302 files), `ruff check` clean, `ruff format
 `python -m unittest discover -s tests` → **Ran 2475 tests, OK (skipped=5)**, 658.98s, `EXIT=0`.
 (`pytest -q` collects 2690 because of parametrised cases; both runs are green.)
 
+## 7d. Docker contract job: the real cause was a migration header, not the stack
+
+`Check API health, routes and execution policy` failed. The stack built and started; the inline contract script then
+found the migration graph inconsistent. Cause, reproduced locally against the same assertion:
+
+- `0024_execution_slots.py` declared `revision = "0024"` / `down_revision = "0023"` **without type annotations**, while
+  the contract script only parses `revision: str = "..."` / `down_revision: str | None = "..."`.
+- `0002_platform_foundation.py` used single quotes, which the same parser also ignores.
+- Consequence: the script saw 23 of 24 migrations, computed head `0023`, and refused the live `schema_revision` of
+  `0024`.
+
+Fixed by normalising three headers to the enforced style (values unchanged, no schema change). After the fix the
+assertions pass locally: `missing routes: []`, `migration heads: ['0024'] == schema_revision 0024`, health 200.
+
+Also worth recording for stage 3: the same contract asserts `execution.order_gateway == "simulated_only"` and
+`mother_brain_routes_orders is False`. Replacing the simulator-only factory is therefore a deliberate invariant change
+that must be reviewed and updated in this contract, not slipped in.
+
 ## 8. Remaining blockers
 
 - Owner credentials for one exchange sandbox (Binance testnet is the cheapest) to move `DATA_REQUIRED` to `VERIFIED`.
