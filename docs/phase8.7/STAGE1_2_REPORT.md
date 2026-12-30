@@ -73,8 +73,9 @@ capability activation gates, Mother Brain, execution simulator, migrations (0025
 
 ## 6. CI results
 
-Pending on this commit; stage 1 reached four green checks at `57e9c53` and the same gates were re-run locally here
-(`ruff check`, `ruff format --check`, `mypy app` over 304 files, `bandit -r app -ll -q` exit 0).
+All four checks **success** on `ad4c577`: `Backend quality and tests`, `Docker stack and endpoint contract`,
+`Frontend quality and tests`, `Secret scan`. The same gates were also run locally (`ruff check`, `ruff format --check`,
+`mypy app` over 304 files, `bandit -r app -ll -q` exit 0) before pushing.
 
 ## 7. Security findings
 
