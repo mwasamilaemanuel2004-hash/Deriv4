@@ -57,7 +57,9 @@ def test_the_matrix_agrees_with_the_venue_spec_it_derives_from():
         rows = {row.capability: row for row in provider_matrix.matrix(venue.venue)}
         expected = provider_matrix.IMPLEMENTED if venue.supports_orders else provider_matrix.NOT_IMPLEMENTED
         assert rows["submit"].status == expected, venue.venue
-        expected_adapter = provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
+        expected_adapter = (
+            provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
+        )
         assert rows["adapter_code"].status == expected_adapter, venue.venue
 
 

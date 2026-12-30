@@ -131,17 +131,22 @@ def _venue_rows(spec) -> list[Capability]:
         "fake_server_tests": (TESTED, tests) if tests else (NOT_IMPLEMENTED, "no test names this venue"),
         "sandbox_connection": (DATA_REQUIRED, "no owner credentials; nothing probed"),
         "live_authentication": (DATA_REQUIRED, "no owner credentials; nothing probed"),
-        "market_data": (IMPLEMENTED, "keyless market data") if spec.keyless_market_data else (
-            NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
+        "market_data": (IMPLEMENTED, "keyless market data")
+        if spec.keyless_market_data
+        else (NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
         "instruments": (NOT_IMPLEMENTED, "instrument filters are not exposed yet; port in stage 1.2"),
-        "submit": (IMPLEMENTED, "supports_orders") if spec.supports_orders else (
-            NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
-        "order_lookup": (IMPLEMENTED, "supports_orders") if spec.supports_orders else (
-            NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
-        "cancel": (IMPLEMENTED, "supports_orders") if spec.supports_orders else (
-            NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
-        "balance": (IMPLEMENTED, "VenueClient balance") if spec.implemented else (
-            NOT_IMPLEMENTED, "no client"),
+        "submit": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
+        "order_lookup": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "cancel": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "balance": (IMPLEMENTED, "VenueClient balance")
+        if spec.implemented
+        else (NOT_IMPLEMENTED, "no client"),
         "executions": (NOT_IMPLEMENTED, "fills are not read back; port Phase 8 execution work in stage 3"),
         "positions": (NOT_IMPLEMENTED, "positions are not synchronised yet"),
         "reconciliation": (NOT_IMPLEMENTED, "port the Phase 7/8 reconciliation worker in stage 2"),

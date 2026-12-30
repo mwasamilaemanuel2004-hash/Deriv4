@@ -77,6 +77,26 @@ Branch `phase-8.7`, created from `phase4-pr11-integration` on the owner's Option
 | Credential rotation / health verdicts | NOT_IMPLEMENTED | stage 1.2 |
 | Reconciliation worker | NOT_IMPLEMENTED | stage 2 |
 
+## 7b. CI gate repair (pre-existing failures on the base branch, found by PR #16)
+
+The first CI run on this branch failed the `Backend quality and tests` job. I replicated every step of that job
+locally rather than guessing, and the failures were **all pre-existing on `phase4-pr11-integration`**, not caused by
+this stage:
+
+| Gate | Before | Cause | Fix |
+| --- | --- | --- | --- |
+| `mypy app` | 2 errors, `app/quant/stochastic.py:217`, `app/quant/volatility.py:247` | `float` literal then `np.float64` assigned to the same name | explicit `float(...)` casts and a `q: float` annotation; behaviour unchanged for scalars |
+| `bandit -r app -ll -q` | exit 1, `B310` at `app/venue_http.py:58` | `urllib.urlopen` on a configured URL with no scheme restriction | added `_ALLOWED_SCHEMES` guard that raises `VenueHttpError` for anything but http(s), plus a justified `# nosec B310` |
+| `ruff format --check` | 2 files unformatted (one of them mine) | — | formatted |
+
+After the repair: `mypy app` clean (302 files), `ruff check` clean, `ruff format --check` clean (450 files),
+`bandit` exit 0.
+
+## 7c. Second full run, exactly as CI runs it
+
+`python -m unittest discover -s tests` → **Ran 2475 tests, OK (skipped=5)**, 658.98s, `EXIT=0`.
+(`pytest -q` collects 2690 because of parametrised cases; both runs are green.)
+
 ## 8. Remaining blockers
 
 - Owner credentials for one exchange sandbox (Binance testnet is the cheapest) to move `DATA_REQUIRED` to `VERIFIED`.

@@ -52,10 +52,17 @@ class VenueHttpError(RuntimeError):
         }
 
 
+_ALLOWED_SCHEMES = ("https://", "http://")
+
+
 def _once(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float) -> Any:
+    # Every venue URL is provider-supplied configuration, and requests to a user-supplied base_url in tests are
+    # http. Refuse anything that is not http(s) so urllib cannot be pointed at file:// or ftp://.
+    if not url.lower().startswith(_ALLOWED_SCHEMES):
+        raise VenueHttpError(f"refusing a non-http(s) venue URL: {url.split(':', 1)[0]}")
     request = urllib.request.Request(url, data=body, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(
+        with urllib.request.urlopen(  # nosec B310 - _ALLOWED_SCHEMES rejects everything but http(s)
             request, timeout=timeout, context=ssl.create_default_context()
         ) as response:
             raw = response.read().decode("utf-8")
