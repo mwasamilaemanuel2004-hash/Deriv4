@@ -149,14 +149,12 @@ def active_profile(session: Session, key: str, *, now: datetime | None = None) -
     moment = now or datetime.now(UTC)
     row = (
         session.execute(
-            select(RiskProfile)
-            .where(RiskProfile.owner_key == key, RiskProfile.enabled.is_(True))
-            .order_by(RiskProfile.version.desc())
+            select(RiskProfile).where(RiskProfile.owner_key == key).order_by(RiskProfile.version.desc())
         )
         .scalars()
         .first()
     )
-    if row is None:
+    if row is None or not row.enabled:
         return None
     if row.approval_state != "approved":
         return None

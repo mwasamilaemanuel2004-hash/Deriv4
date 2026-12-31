@@ -721,6 +721,9 @@ class RiskDecisionRecord(Base):
     binding_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
     detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    #: Set exactly once, by the submission that claims this approval. A second claim must find it non-null.
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    consumed_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class RiskAssessment(Base):

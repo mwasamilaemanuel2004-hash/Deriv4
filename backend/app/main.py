@@ -34,6 +34,7 @@ from app.api.provenance import router as provenance_router
 from app.api.quant import router as quant_router
 from app.api.quantum import router as quantum_router
 from app.api.research import router as research_router
+from app.api.risk import router as risk_router
 from app.api.schedule import router as schedule_router
 from app.api.stocks import router as stocks_router
 from app.api.super_agent import router as super_agent_router
@@ -150,6 +151,7 @@ app.include_router(bt_router)
 app.include_router(governance_router)
 app.include_router(quant_router)
 app.include_router(execution_router)
+app.include_router(risk_router)
 app.include_router(super_agent_router)
 app.include_router(security_router)
 app.include_router(news_router)

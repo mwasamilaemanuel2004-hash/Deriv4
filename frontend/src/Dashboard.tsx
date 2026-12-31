@@ -17,6 +17,7 @@ import { SecurityPanel } from "./SecurityPanel";
 import { CapitalPanel } from "./CapitalPanel";
 import { ValidationPanel } from "./ValidationPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { RiskPanel } from "./RiskPanel";
 import { StocksPanel } from "./StocksPanel";
 
 function formatMoney(value: string | number | null, currency: string) {
@@ -419,6 +420,7 @@ export function Dashboard({ user, onLogout }: { user: User; onLogout: () => void
           )}
         </section>
         <ConnectionsPanel />
+        <div id="risk"><RiskPanel /></div>
         <StocksPanel />
         <ResearchPanel />
         <ValidationPanel />

@@ -41,7 +41,9 @@ def live_adapters() -> tuple[ExecutionAdapter, ...]:
 
 
 def build_gateway() -> ExecutionGateway:
-    return ExecutionGateway(adapters=(default_simulated_venue(), *live_adapters()))
+    # Server-side, not a UI or environment flag: the gateway this process serves live traffic with refuses a live
+    # intent that carries no bound approval.
+    return ExecutionGateway(adapters=(default_simulated_venue(), *live_adapters()), require_approval=True)
 
 
 @lru_cache(maxsize=1)

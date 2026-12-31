@@ -12,11 +12,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.accounts import instruments
 from app.enums import RiskVerdict
+from app.execution import exposure as exposure_module
 from app.execution.contracts import OrderIntent
 from app.models import (
     ExecutionReconciliation,
@@ -32,6 +33,8 @@ from app.orchestration.risk_profiles import EffectiveProfile, effective_profile,
 ZERO = Decimal("0")
 PENDING_STATES = ("pending", "submitted", "acknowledged", "partially_filled", "open")
 APPROVAL_TTL = timedelta(seconds=60)
+#: A snapshot older than this is not a basis for a live decision.
+ACCOUNT_STATE_TTL = timedelta(minutes=5)
 
 
 class RiskGateError(RuntimeError):
@@ -51,6 +54,8 @@ class AccountRiskState:
     open_positions: int
     daily_trades: int
     source: str
+    exposure: exposure_module.AccountExposure | None = None
+    reasons: tuple[str, ...] = ()
 
     @property
     def total_exposure(self) -> Decimal:
@@ -71,6 +76,62 @@ class RiskApproval:
     expires_at: datetime
     record_id: int
     detail: dict[str, object] = field(default_factory=dict)
+    consumed: bool = False
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "record_id": self.record_id,
+            "verdict": self.verdict.value,
+            "reason_codes": list(self.reason_codes),
+            "profile_versions": dict(self.profile_versions),
+            "binding_hash": self.binding_hash,
+            "issued_at": self.issued_at.isoformat(),
+            "expires_at": self.expires_at.isoformat(),
+            "consumed": self.consumed,
+            "detail": dict(self.detail),
+        }
+
+    def revalidate(
+        self,
+        session: Session,
+        *,
+        connection_id: int | None,
+        venue: str,
+        symbol: str,
+        now: datetime | None = None,
+    ) -> AccountRiskState:
+        """Re-read the state the decision depended on. A change since issue is a refusal, not a warning."""
+        moment = now or datetime.now(UTC)
+        if self.consumed:
+            raise RiskGateError("approval_consumed", "this approval was already used for another order")
+        if moment > self.expires_at:
+            raise RiskGateError("approval_expired", "this approval has expired")
+        if connection_id is None:
+            raise RiskGateError("account_state_unavailable", "the approval is not bound to an account")
+        state = account_state(session, account_id=connection_id, venue=venue, now=moment)
+        rules = instrument_state(session, venue=venue, symbol=symbol, now=moment)
+        if rules["missing"]:
+            raise RiskGateError("instrument_rules_missing", "instrument rules disappeared after the approval")
+        if rules["stale"]:
+            raise RiskGateError("instrument_rules_stale", "instrument rules expired after the approval")
+        degraded, reason = reconciliation_state(session, connection_id=connection_id, venue=venue)
+        if degraded:
+            raise RiskGateError("reconciliation_degraded", f"execution state changed: {reason}")
+        return state
+
+    def consume(self, session: Session, *, order_id: int, now: datetime | None = None) -> bool:
+        """Claim this approval for one order. Returns False when another submission already claimed it."""
+        moment = now or datetime.now(UTC)
+        result = session.execute(
+            update(RiskDecisionRecord)
+            .where(RiskDecisionRecord.id == self.record_id, RiskDecisionRecord.consumed_at.is_(None))
+            .values(consumed_at=moment, consumed_order_id=order_id)
+        )
+        session.commit()
+        claimed = bool(result.rowcount)
+        if claimed:
+            object.__setattr__(self, "consumed", True)
+        return claimed
 
     @property
     def veto(self) -> bool:
@@ -125,8 +186,15 @@ def binding_hash(
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
-def account_state(session: Session, *, account_id: int, venue: str) -> AccountRiskState:
-    """Read the newest provider-sourced snapshot. No snapshot means no state, and no state means no approval."""
+def account_state(
+    session: Session, *, account_id: int, venue: str, now: datetime | None = None
+) -> AccountRiskState:
+    """Read the newest provider-sourced snapshot and the exposure derived from persisted orders.
+
+    A missing, unverified or stale snapshot is a refusal. Exposure is not guessed: unpriced or uncertain orders are
+    reported as reasons so the caller can see that the number is a floor, not a measurement.
+    """
+    moment = now or datetime.now(UTC)
     snapshot = (
         session.execute(
             select(PortfolioSnapshot)
@@ -140,23 +208,30 @@ def account_state(session: Session, *, account_id: int, venue: str) -> AccountRi
         raise RiskGateError(
             "account_state_unavailable", "no provider-sourced balance snapshot for this account"
         )
-    if not str(snapshot.provenance).startswith("provider:"):
+    provenance = str(snapshot.provenance)
+    if not provenance.startswith("provider:"):
         raise RiskGateError(
-            "account_state_unverified", f"balance snapshot provenance {snapshot.provenance} is not a provider"
+            "account_state_unverified", f"balance snapshot provenance {provenance} is not a provider"
         )
-    orders = list(
-        session.execute(
-            select(Order).where(Order.provider == venue, Order.status.in_(PENDING_STATES))
-        ).scalars()
-    )
-    pending = sum((order.quantity * (order.limit_price or ZERO) for order in orders), ZERO)
+    taken = snapshot.taken_at if snapshot.taken_at.tzinfo else snapshot.taken_at.replace(tzinfo=UTC)
+    if moment - taken > ACCOUNT_STATE_TTL:
+        raise RiskGateError("account_state_stale", f"balance snapshot is older than {ACCOUNT_STATE_TTL}")
+    exposure = exposure_module.compute(session, account_id=account_id, venue=venue)
+    start = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    daily = session.execute(
+        select(Order).where(
+            Order.account_id == account_id, Order.provider == venue, Order.requested_at >= start
+        )
+    ).scalars()
     return AccountRiskState(
         equity=Decimal(snapshot.equity),
         gross_exposure=Decimal(snapshot.gross_exposure),
-        pending_exposure=pending,
-        open_positions=len(orders),
-        daily_trades=len(list(session.execute(select(Order).where(Order.provider == venue)).scalars())),
-        source=str(snapshot.provenance),
+        pending_exposure=exposure.pending_notional,
+        open_positions=exposure.working_orders,
+        daily_trades=len(list(daily)),
+        source=provenance,
+        exposure=exposure,
+        reasons=exposure.reasons,
     )
 
 
@@ -280,7 +355,7 @@ def evaluate_order(
             now=moment,
         )
 
-    state = account_state(session, account_id=connection_id, venue=venue)
+    state = account_state(session, account_id=connection_id, venue=venue, now=moment)
     rules = instrument_state(session, venue=venue, symbol=symbol, now=moment)
     degraded, reason = reconciliation_state(session, connection_id=connection_id, venue=venue)
 
@@ -318,9 +393,11 @@ def evaluate_order(
         detail={
             "requested_quantity": str(quantity),
             "notional": str(proposed),
-            "exposure": str(state.total_exposure),
+            "exposure_total": str(state.total_exposure),
             "reconciliation": reason,
             "sources": list(profile.sources),
+            "exposure": None if state.exposure is None else state.exposure.as_dict(),
+            "exposure_reasons": list(state.reasons),
         },
         now=moment,
     )

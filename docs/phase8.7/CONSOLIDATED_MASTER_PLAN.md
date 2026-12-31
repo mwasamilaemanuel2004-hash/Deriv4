@@ -193,3 +193,13 @@ gateway wired with `require_approval=True`, net pending exposure, spread limits.
 
 **Next: stage 4** after the two wiring gaps above are closed.
 
+### Stage 3.1 closing state
+
+Live approval enforcement is now server-side: the process gateway is built with `require_approval=True`, the API issues
+approvals through `evaluate_order`, and submission revalidates snapshot freshness, instrument rule expiry and
+reconciliation state before atomically claiming the approval. Profiles have a management API with ownership, audit and
+hard-limit protection, plus a Risk Management panel. Exposure counts fills once and states its uncertainty.
+
+Still open: provider verification (no credentials), net exposure across sides, spread/slippage limits (DATA_REQUIRED).
+**Next: stage 4** (universal connectivity).
+

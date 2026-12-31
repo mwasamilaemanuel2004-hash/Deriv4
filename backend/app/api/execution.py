@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
-from app.execution import lifecycle
+from app.execution import lifecycle, risk_gate
 from app.execution.contracts import ROUTABLE_BY_MODE, OrderIntent
 from app.execution.factory import get_gateway
 from app.execution.gateway import ExecutionGateway, GatewayError
@@ -289,8 +289,59 @@ def submit_order(
     db: DbSession,
     gateway: Annotated[ExecutionGateway, Depends(get_gateway)],
 ) -> dict[str, object]:
+    approval = None
     if body.mode is ExecutionMode.LIVE:
         step_up.require(db, user, action="live order submission")
+        if not settings.live_trading_enabled:
+            # Deployment gate first, so a disabled deployment still reports why rather than a risk detail.
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"},
+            )
+        # Server-side, always: the gateway is built with require_approval=True, and the only way to obtain an approval
+        # is this gate. A client cannot supply one, and an environment variable cannot switch the requirement off.
+        if body.provider is None or body.account_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "risk_scope_unavailable",
+                    "message": "live orders need a provider and an account so risk can be scoped to them",
+                },
+            )
+        price = body.price if body.price is not None else body.reference_price
+        if price is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "risk_price_unavailable",
+                    "message": "live orders need a price or reference price; notional is never guessed",
+                },
+            )
+        try:
+            approval = risk_gate.evaluate_order(
+                db,
+                user_id=user.id,
+                connection_id=body.account_id,
+                venue=body.provider,
+                environment=body.mode.value,
+                strategy_key=body.strategy_key,
+                symbol=body.symbol,
+                side=body.side.value,
+                quantity=body.quantity,
+                price=price,
+            )
+        except risk_gate.RiskGateError as exc:
+            raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.detail}) from exc
+        if approval.veto:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "risk_veto",
+                    "message": ", ".join(approval.reason_codes),
+                    "reasons": list(approval.reason_codes),
+                    "risk_decision_id": approval.record_id,
+                },
+            )
 
     if body.account_id is not None:
         account = db.get(TradingAccount, body.account_id)
@@ -327,7 +378,9 @@ def submit_order(
     )
     risk_context, risk_source = _risk_context(db, body)
     try:
-        outcome = gateway.submit(db, user_id=user.id, intent=intent, risk_context=risk_context)
+        outcome = gateway.submit(
+            db, user_id=user.id, intent=intent, risk_context=risk_context, approval=approval
+        )
     except GatewayError as exc:
         status = 409 if exc.code in {"live_disabled", "mode_not_executing"} else 400
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
@@ -340,6 +393,8 @@ def submit_order(
     payload["reasons"] = list(outcome.reasons)
     payload["replayed"] = outcome.replayed
     payload["reconciliation"] = None if outcome.reconciliation is None else outcome.reconciliation.as_dict()
+    if approval is not None:
+        payload["risk_approval"] = approval.as_dict()
     return payload
 
 

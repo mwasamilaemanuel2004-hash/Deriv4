@@ -31,4 +31,8 @@ No row is VERIFIED without a provider response.
 | Account state sync | `app/accounts/sync.py` | balances stored with provenance; provider failure writes nothing | stage 2 tests | IMPLEMENTED | spot positions not written by design | EXTEND | — | 2 |
 | Risk profiles (persisted, versioned) | `app/orchestration/risk_profiles.py` | four scopes with deterministic precedence, Decimal merge, append-only versions, actors and reasons | 27 stage 3 tests | IMPLEMENTED + TESTED | no management API/UI yet | EXTEND | — | 3 |
 | Hard-risk gate and approval binding | `app/execution/risk_gate.py`, `ExecutionGateway._check_approval` | binding hash over account/strategy/order, 60s expiry, Stage 2 rules and reconciliation state | stage 3 tests | IMPLEMENTED + TESTED | live gateway not yet constructed with `require_approval=True` | FIX | verified venue | 3 |
+| Live approval enforcement | `ExecutionGateway(require_approval=True)`, `app/api/execution.py` | server-issued approval, revalidation at submit, one-approval-one-order claim | 25 stage 3.1 tests | IMPLEMENTED + TESTED | provider verification outstanding | VERIFY | sandbox credentials | 3.1 |
+| Risk profile API | `app/api/risk.py` | list/effective/create/history/compare/activate/decisions/exposure/status with ownership and audit | stage 3.1 tests | IMPLEMENTED + TESTED | net exposure not implemented | EXTEND | — | 3.1 |
+| Risk management UI | `src/RiskPanel.tsx` | hard limits, versions, effective profile, decisions, explicit states | 6 vitest tests | IMPLEMENTED + TESTED | — | — | — | 3.1 |
+| Exposure engine | `app/execution/exposure.py` | fills from executions, pending from remainder, uncertain/unpriced stated | stage 3.1 tests | IMPLEMENTED + TESTED | gross only | EXTEND | — | 3.1 |
 

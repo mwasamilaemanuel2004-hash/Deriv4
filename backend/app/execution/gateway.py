@@ -201,6 +201,7 @@ class ExecutionGateway:
 
         self._check_approval(
             approval,
+            session=session,
             intent=intent,
             user_id=user_id,
             connection_id=getattr(context, "connection_id", None),
@@ -219,6 +220,20 @@ class ExecutionGateway:
                 raise
             return self._replay(session, raced)
         session.refresh(order)
+        if approval is not None:
+            claim = getattr(approval, "consume", None)
+            if callable(claim) and not claim(session, order_id=order.id, now=moment):
+                self._reject(
+                    session,
+                    order,
+                    "approval_consumed",
+                    "that risk approval was already used for another order",
+                    actor=actor,
+                    now=moment,
+                )
+                raise GatewayError(
+                    "approval_consumed", "that risk approval was already used for another order"
+                )
         self._move(session, order, OrderState.VALIDATING, actor=actor, reason="request accepted", now=moment)
 
         duplicate = self._duplicate(session, order, moment)
@@ -501,6 +516,7 @@ class ExecutionGateway:
         self,
         approval: object | None,
         *,
+        session: Session,
         intent: OrderIntent,
         user_id: int,
         connection_id: int | None,
