@@ -184,3 +184,12 @@ persistence during capture, derivative positions, Mother Brain consumption of re
 
 **Next: stage 3** — per-account and per-strategy risk profiles inside `RiskGuardian`, persisted and versioned.
 
+### Stage 3 closing state
+
+Risk profiles persist per user, account, strategy and account+strategy with append-only versions and a deterministic
+"stricter wins" merge. `evaluate_order` is the gate: it reads Stage 2 instrument expiry and reconciliation state, calls the
+existing RiskGuardian, and issues an approval bound to one order for 60 seconds. Not done: management API/UI, live
+gateway wired with `require_approval=True`, net pending exposure, spread limits.
+
+**Next: stage 4** after the two wiring gaps above are closed.
+

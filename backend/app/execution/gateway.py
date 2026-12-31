@@ -149,6 +149,7 @@ class ExecutionGateway:
         builder: OrderBuilder | None = None,
         duplicate_window: timedelta = timedelta(seconds=60),
         authorizer: object | None = None,
+        require_approval: bool = False,
     ) -> None:
         self.router = ExecutionRouter(adapters)
         self.risk = risk or RiskGuardian()
@@ -160,6 +161,8 @@ class ExecutionGateway:
         # Optional standing authorization. When present, a refusal is raised before an order
         # row exists, so a failed screen has nothing to reach a venue with.
         self.authorizer = authorizer
+        #: Set on the gateway that serves live traffic: a live intent without a bound approval is refused outright.
+        self.require_approval = require_approval
 
     # -- submission ---------------------------------------------------------
 
@@ -173,6 +176,7 @@ class ExecutionGateway:
         account: object | None = None,
         actor: str = "execution.gateway",
         now: datetime | None = None,
+        approval: object | None = None,
     ) -> GatewayOutcome:
         """Place an order.
 
@@ -194,6 +198,14 @@ class ExecutionGateway:
             decision = self.authorizer.from_intent(intent, risk_context)  # type: ignore[attr-defined]
             if not decision.allowed:
                 raise GatewayError("authorization_denied", ",".join(decision.codes))
+
+        self._check_approval(
+            approval,
+            intent=intent,
+            user_id=user_id,
+            connection_id=getattr(context, "connection_id", None),
+            moment=moment,
+        )
 
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
         session.add(order)
@@ -484,6 +496,29 @@ class ExecutionGateway:
             )
         session.commit()
         return GatewayOutcome(order=order, state=self._state(order), fills=fills)
+
+    def _check_approval(
+        self,
+        approval: object | None,
+        *,
+        intent: OrderIntent,
+        user_id: int,
+        connection_id: int | None,
+        moment: datetime,
+    ) -> None:
+        """A supplied approval must be for this exact order. A missing one is refused when the gateway demands it."""
+        if approval is None:
+            if self.require_approval and intent.mode is ExecutionMode.LIVE:
+                raise GatewayError("risk_approval_required", "live execution requires a bound risk approval")
+            return
+        if getattr(approval, "veto", False):
+            codes = ",".join(getattr(approval, "reason_codes", ()))
+            raise GatewayError("risk_veto", codes or "hard risk blocked this order")
+        matches = getattr(approval, "matches", None)
+        if not callable(matches) or not matches(
+            intent, user_id=user_id, connection_id=connection_id, now=moment
+        ):
+            raise GatewayError("approval_binding_mismatch", "that approval was not issued for this order")
 
     # -- reconciliation -----------------------------------------------------
 

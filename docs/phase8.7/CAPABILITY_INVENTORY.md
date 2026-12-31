@@ -29,3 +29,6 @@ No row is VERIFIED without a provider response.
 | Buddy skills | `app/super_agent/` | catalogue, entitlements, feasibility | super agent tests | PARTIAL | Gmail, calling, video, dropshipping | EXTEND | MCP + connectors | 7 |
 | Reconciliation | `app/execution/reconciliation.py` on `ExecutionGateway.reconcile`, job `execution.reconciliation` | account-scoped run records, typed discrepancies, incidents, failures never become a match | 15 stage 2 tests | IMPLEMENTED | needs local executions to reach `matched`; positions for derivatives only | EXTEND | verified venue | 2 |
 | Account state sync | `app/accounts/sync.py` | balances stored with provenance; provider failure writes nothing | stage 2 tests | IMPLEMENTED | spot positions not written by design | EXTEND | — | 2 |
+| Risk profiles (persisted, versioned) | `app/orchestration/risk_profiles.py` | four scopes with deterministic precedence, Decimal merge, append-only versions, actors and reasons | 27 stage 3 tests | IMPLEMENTED + TESTED | no management API/UI yet | EXTEND | — | 3 |
+| Hard-risk gate and approval binding | `app/execution/risk_gate.py`, `ExecutionGateway._check_approval` | binding hash over account/strategy/order, 60s expiry, Stage 2 rules and reconciliation state | stage 3 tests | IMPLEMENTED + TESTED | live gateway not yet constructed with `require_approval=True` | FIX | verified venue | 3 |
+

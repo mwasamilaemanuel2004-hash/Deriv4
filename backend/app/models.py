@@ -662,6 +662,67 @@ class PortfolioSnapshot(Base):
     provenance: Mapped[str] = mapped_column(String(64), default="unknown")
 
 
+class RiskProfile(Base):
+    """One version of a risk profile. Rows are append-only: an update writes a new version and supersedes the old."""
+
+    __tablename__ = "risk_profiles"
+    __table_args__ = (
+        UniqueConstraint("owner_key", "version", name="uq_risk_profiles_owner_version"),
+        Index("ix_risk_profiles_lookup", "owner_key", "enabled", "effective_from"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: GLOBAL | USER | ACCOUNT | STRATEGY | ACCOUNT_STRATEGY, plus the identifiers that make the owner unique.
+    scope: Mapped[str] = mapped_column(String(20), index=True)
+    owner_key: Mapped[str] = mapped_column(String(160))
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    strategy_key: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    venue: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    environment: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    parameters: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    approval_state: Mapped[str] = mapped_column(String(16), default="approved")
+    effective_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    effective_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    change_reason: Mapped[str] = mapped_column(String(256), default="")
+    created_by: Mapped[str] = mapped_column(String(96), default="system")
+    updated_by: Mapped[str] = mapped_column(String(96), default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RiskDecisionRecord(Base):
+    """A decision Risk Guardian actually made, bound to the order it was made for."""
+
+    __tablename__ = "risk_decisions"
+    __table_args__ = (Index("ix_risk_decisions_account_time", "account_id", "decided_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    venue: Mapped[str] = mapped_column(String(32), default="")
+    environment: Mapped[str] = mapped_column(String(16), default="")
+    strategy_key: Mapped[str] = mapped_column(String(48), default="")
+    symbol: Mapped[str] = mapped_column(String(48), default="")
+    verdict: Mapped[str] = mapped_column(String(24))
+    reason_codes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    profile_versions: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
+    approved_quantity: Mapped[Decimal] = mapped_column(Numeric(24, 10), default=Decimal("0"))
+    binding_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+
+
 class RiskAssessment(Base):
     __tablename__ = "risk_assessments"
     __table_args__ = (Index("ix_risk_subject", "subject_type", "subject_id"),)
