@@ -44,7 +44,7 @@ class LiveVenueAdapter(ExecutionAdapter):
         submitter: Submitter | None = None,
         status_lookup: StatusLookup | None = None,
         cancel_lookup: CancelLookup | None = None,
-        fills_lookup: Callable[[str], tuple[Any, ...]] | None = None,
+        fills_lookup: Callable[..., tuple[Any, ...]] | None = None,
         claims: tuple[CapabilityClaim, ...] = (),
         health: VenueHealth | None = None,
     ) -> None:
@@ -79,10 +79,10 @@ class LiveVenueAdapter(ExecutionAdapter):
             raise ExecutionContractError(f"{self.provider} rejected the order: {ack.raw.get('reason', '')}")
         return ack
 
-    def fills(self, provider_order_id: str) -> tuple[Any, ...]:
+    def fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[Any, ...]:
         if self._fills is None:
             raise ExecutionContractError(f"{self.provider} fill capture is not verified")
-        return self._fills(provider_order_id)
+        return self._fills(provider_order_id, symbol)
 
     def status(self, provider_order_id: str) -> VenueOrderStatus:
         if self._status is None:

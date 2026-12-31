@@ -9,11 +9,15 @@ Two rules this module exists to enforce:
     that ignores freshness fails closed rather than trading on yesterday's filters.
 """
 
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from app.venue_http import request_json
 
@@ -72,6 +76,8 @@ class Snapshot:
 
 
 _CACHE: dict[str, Snapshot] = {}
+#: Serialises refresh so two processes cannot interleave a snapshot write.
+_REFRESH_LOCK = threading.Lock()
 
 
 def _decimal(value: object, default: str = "0") -> Decimal:
@@ -128,11 +134,15 @@ def refresh(
     base_url: str,
     fetch: Callable[[str], dict[str, Any]] | None = None,
     now: datetime | None = None,
+    session: Session | None = None,
 ) -> Snapshot:
     """Fetch and cache public metadata. `fetch` is injectable so tests never touch the network."""
     payload = (fetch or _fetch_exchange_info)(base_url)
     snapshot = Snapshot(venue=venue, fetched_at=now or datetime.now(UTC), rules=parse_exchange_info(payload))
-    _CACHE[venue] = snapshot
+    with _REFRESH_LOCK:
+        _CACHE[venue] = snapshot
+        if session is not None:
+            persist(session, snapshot)
     return snapshot
 
 
@@ -143,8 +153,99 @@ def _fetch_exchange_info(base_url: str) -> dict[str, Any]:
     return payload
 
 
-def cached(venue: str) -> Snapshot | None:
-    return _CACHE.get(venue)
+def persist(session: Session, snapshot: Snapshot, *, ttl: timedelta = DEFAULT_TTL) -> int:
+    """Write a snapshot into the instruments table and return how many rows were stored.
+
+    Rules live in the same `instruments` catalogue the platform already had: one row per provider and symbol, with the
+    provider's own values, the source and the moment they were fetched. A failed fetch never reaches this function, so
+    the last valid snapshot survives a provider outage.
+    """
+    from app.models import Instrument
+
+    expires_at = snapshot.fetched_at + ttl
+    stored = 0
+    for symbol, rules in snapshot.rules.items():
+        row = session.execute(
+            select(Instrument).where(Instrument.provider == snapshot.venue, Instrument.symbol == symbol)
+        ).scalar_one_or_none()
+        if row is None:
+            row = Instrument(
+                provider=snapshot.venue,
+                symbol=symbol,
+                display_name=symbol,
+                division="crypto",
+                market="spot",
+            )
+            session.add(row)
+        row.tick_size = rules.tick_size
+        row.step_size = rules.step_size
+        row.min_qty = rules.min_qty
+        row.max_qty = rules.max_qty
+        row.min_notional = rules.min_notional
+        row.price_precision = rules.price_precision
+        row.qty_precision = rules.qty_precision
+        row.base_asset = rules.base_asset
+        row.quote_asset = rules.quote_asset
+        row.market_order_allowed = rules.market_order_allowed
+        row.trading_allowed = rules.trading_allowed
+        row.rules_source = f"{snapshot.venue}:exchangeInfo"
+        row.rules_fetched_at = snapshot.fetched_at
+        row.rules_expires_at = expires_at
+        row.rules_version = int(row.rules_version or 0) + 1
+        row.metadata_json = {**(row.metadata_json or {}), "rules": rules.as_dict()}
+        stored += 1
+    session.commit()
+    return stored
+
+
+def load(session: Session, venue: str) -> Snapshot | None:
+    """Rebuild a snapshot from the database. Incomplete rows are skipped, not guessed."""
+    from app.models import Instrument
+
+    rows = list(session.execute(select(Instrument).where(Instrument.provider == venue)).scalars())
+    rules: dict[str, SymbolRules] = {}
+    fetched: datetime | None = None
+    for row in rows:
+        if row.tick_size is None or row.step_size is None or row.rules_fetched_at is None:
+            continue
+        rules[row.symbol] = SymbolRules(
+            symbol=row.symbol,
+            status="TRADING" if row.trading_allowed else "UNKNOWN",
+            base_asset=row.base_asset or "",
+            quote_asset=row.quote_asset or "",
+            min_qty=row.min_qty or Decimal("0"),
+            max_qty=row.max_qty or Decimal("0"),
+            step_size=row.step_size,
+            min_notional=row.min_notional or Decimal("0"),
+            tick_size=row.tick_size,
+            price_precision=int(row.price_precision or 0),
+            qty_precision=int(row.qty_precision or 0),
+            market_order_allowed=bool(row.market_order_allowed),
+            trading_allowed=bool(row.trading_allowed),
+        )
+        if fetched is None or row.rules_fetched_at > fetched:
+            fetched = row.rules_fetched_at
+    if not rules or fetched is None:
+        return None
+    return Snapshot(venue=venue, fetched_at=fetched, rules=rules)
+
+
+def cached(venue: str, session: Session | None = None, *, now: datetime | None = None) -> Snapshot | None:
+    """Return the newest snapshot for a venue: memory first, database second.
+
+    A snapshot older than the TTL is returned but marked stale by `is_stale`, so callers refuse rather than borrow
+    another provider's rules or an expired one.
+    """
+    in_memory = _CACHE.get(venue)
+    if in_memory is not None and not in_memory.is_stale(now):
+        return in_memory
+    if session is None:
+        return in_memory
+    persisted = load(session, venue)
+    if persisted is not None:
+        _CACHE[venue] = persisted
+        return persisted
+    return in_memory
 
 
 def clear_cache(venue: str | None = None) -> None:

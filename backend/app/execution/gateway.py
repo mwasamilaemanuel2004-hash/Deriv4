@@ -494,9 +494,10 @@ class ExecutionGateway:
         provider: str,
         account_id: int | None = None,
         now: datetime | None = None,
+        adapter: ExecutionAdapter | None = None,
     ) -> ReconciliationReport:
         moment = now or datetime.now(UTC)
-        adapter = self._adapter(provider)
+        adapter = adapter or self._adapter(provider)
         if adapter is None:
             raise GatewayError("venue_unknown", f"no adapter for {provider}")
 
@@ -510,7 +511,7 @@ class ExecutionGateway:
         for order in orders:
             assert order.provider_order_id is not None
             try:
-                venue_fills = adapter.fills(order.provider_order_id)
+                venue_fills = adapter.fills(order.provider_order_id, symbol=order.symbol)
             except VenueError as exc:
                 discrepancies.append(
                     Discrepancy("unknown_order", f"{order.provider_order_id}: {exc}", "critical")

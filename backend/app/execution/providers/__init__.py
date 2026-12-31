@@ -8,6 +8,7 @@ Claims stay empty until evidence exists. The wiring being real is not the same a
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.execution.contracts import (
     InstrumentRules,
     OrderDraft,
     SubmissionAck,
+    VenueFill,
     VenueHealth,
     VenueOrderStatus,
 )
@@ -79,10 +81,40 @@ class BinanceAccountAdapter(LiveVenueAdapter):
             submitter=self._submit,
             status_lookup=self._status,
             cancel_lookup=self._cancel,
-            fills_lookup=self._fills,
+            fills_lookup=self._venue_fills,
             claims=(),
             health=VenueHealth(connected=True, reason="credential resolved; submission still unverified"),
         )
+
+    def account_balances(self) -> dict[str, tuple[Decimal, Decimal]]:
+        """Asset -> (free, locked) from the venue. Raises on failure; an error never becomes an empty balance."""
+        payload = self.client.account()
+        balances: dict[str, tuple[Decimal, Decimal]] = {}
+        for entry in payload.get("balances", []):
+            free = Decimal(str(entry.get("free", "0")))
+            locked = Decimal(str(entry.get("locked", "0")))
+            if free == 0 and locked == 0:
+                continue
+            balances[str(entry.get("asset"))] = (free, locked)
+        return balances
+
+    def _venue_fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[VenueFill, ...]:
+        payload = self.client.order_fills(
+            symbol=symbol or self._symbol_for(provider_order_id), provider_order_id=provider_order_id
+        )
+        fills: list[VenueFill] = []
+        for item in payload:
+            executed_at = datetime.fromtimestamp(int(item.get("time", 0)) / 1000, tz=UTC)
+            fills.append(
+                VenueFill(
+                    provider_execution_id=str(item.get("id")),
+                    quantity=Decimal(str(item.get("qty", "0"))),
+                    price=Decimal(str(item.get("price", "0"))),
+                    executed_at=executed_at,
+                    commission=Decimal(str(item.get("commission", "0"))),
+                )
+            )
+        return tuple(fills)
 
     def _submit(self, draft: OrderDraft) -> SubmissionAck:
         intent = draft.intent
@@ -130,13 +162,6 @@ class BinanceAccountAdapter(LiveVenueAdapter):
             filled_quantity=filled,
             remaining_quantity=Decimal("0"),
             reason="cancelled by the account owner",
-        )
-
-    def _fills(self, provider_order_id: str) -> tuple[object, ...]:
-        return tuple(
-            self.client.order_fills(
-                symbol=self._symbol_for(provider_order_id), provider_order_id=provider_order_id
-            )
         )
 
     def _symbol_for(self, provider_order_id: str) -> str:

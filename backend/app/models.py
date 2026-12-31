@@ -354,6 +354,24 @@ class Instrument(Base):
     exchange_is_open: Mapped[bool] = mapped_column(Boolean, default=False)
     metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    #: Trading rules as the provider published them. Null until a snapshot is stored, and a null rule refuses orders.
+    tick_size: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    step_size: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    min_qty: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    max_qty: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    min_notional: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    price_precision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qty_precision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    base_asset: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    quote_asset: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    market_order_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    rules_source: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    rules_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    rules_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rules_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class MarketDataCursor(Base):
@@ -598,6 +616,16 @@ class ExecutionReconciliation(Base):
     status: Mapped[str] = mapped_column(String(20), default="unknown")
     discrepancies: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    #: Who ran the sweep, on which connection, and what went wrong if it did.
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    environment: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_class: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    incidents: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Position(Base):

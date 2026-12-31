@@ -130,7 +130,7 @@ This section supersedes any earlier stage list that still describes stage 1, 1.2
 | 1.3 | live capability ladder, activation, no hardcoded invariants | **COMPLETE** | `8f94413`, CI green; 21 tests |
 | 1.4 | per-account credential provider (with ambiguity rejection), Binance signed client, withdrawal prohibition, honest connection-method report | **COMPLETE (code + fixtures)** | `fbc4a3f` CI green; 28 tests in `tests/test_stage1_4_credentials.py` |
 | 1.5 | gateway user/account context, per-account adapter routing, order connection refs | **COMPLETE (code + tests)** | `STAGE1_5_REPORT.md`; 17 tests | 
-| 2 | persistent instrument snapshots, market data, balance/position sync, reconciliation | **NOT_IMPLEMENTED — next** | — |
+| 2 | persistent instrument rules, balance sync, one reconciliation path on the existing scheduler | **PARTIAL — code + fixtures** | `STAGE2_REPORT.md`; 15 tests |
 | 3 | per-account and per-strategy risk, autonomous live execution, incidents | blocked on 1.4 evidence | — |
 | 4 | universal connectivity: OAuth, WebSocket, FIX, MT4/MT5, cTrader, browser, MCP, funding | not started | — |
 | 5 | multi-provider model routing, RAG, advanced quant | partial (`app/llm`) | — |
@@ -176,4 +176,11 @@ key pair is supplied.
 **Next: stage 2** — persistent instrument snapshots with TTL, account-state synchronisation, and one reconciliation path
 on the existing scheduler. Stage 2 does not create a second scheduler, registry or reconciliation engine.
 
+### Stage 2 closing state
+
+Persisted instrument rules, provenance-stamped balance sync, and one account-scoped reconciliation path registered as
+`execution.reconciliation` on the existing worker registry. Not done: expiry-only order refusal, execution/fee
+persistence during capture, derivative positions, Mother Brain consumption of reconciliation state.
+
+**Next: stage 3** — per-account and per-strategy risk profiles inside `RiskGuardian`, persisted and versioned.
 
