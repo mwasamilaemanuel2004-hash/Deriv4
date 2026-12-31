@@ -66,9 +66,18 @@ class ConstructionTests(unittest.TestCase):
             delegation(operations=frozenset({Operation.WITHDRAW}))
         self.assertIn("never be delegated", str(caught.exception))
 
-    def test_a_fund_transfer_cannot_be_delegated_at_all(self) -> None:
-        with self.assertRaises(ValueError):
-            delegation(operations=frozenset({Operation.READ_MARKET_DATA, Operation.TRANSFER_FUNDS}))
+    def test_a_fund_transfer_needs_a_separate_authorization_not_trading_permission(self) -> None:
+        grant = delegation(operations=frozenset({Operation.READ_MARKET_DATA, Operation.TRANSFER_FUNDS}))
+        decision = authorize(grant, request(operation=Operation.TRANSFER_FUNDS), now=NOW)
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.code, Refusal.SEPARATELY_AUTHORIZED)
+
+    def test_a_separately_authorized_transfer_is_evaluated_by_the_normal_policy(self) -> None:
+        grant = delegation(operations=frozenset({Operation.READ_MARKET_DATA, Operation.TRANSFER_FUNDS}))
+        decision = authorize(
+            grant, request(operation=Operation.TRANSFER_FUNDS, separately_authorized=True), now=NOW
+        )
+        self.assertNotEqual(decision.code, Refusal.PROHIBITED_OPERATION)
 
     def test_research_only_cannot_grant_a_trade(self) -> None:
         with self.assertRaises(ValueError):

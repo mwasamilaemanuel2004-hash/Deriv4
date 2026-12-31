@@ -116,3 +116,44 @@ If a future session proposes building any of these again, this list is the answe
 
 One Mother Brain, one gateway, one catalogue, one scheduler, one risk veto — and every claim about them backed by a
 file path and a green test.
+
+---
+
+## Authoritative state, 2026-12-30 (`phase-8.7` @ `8f2b357` + stage 1.4 work)
+
+This section supersedes any earlier stage list that still describes stage 1, 1.2 or 1.3 as future work.
+
+| Stage | Scope | State | Evidence |
+| --- | --- | --- | --- |
+| 1 | one provider catalogue, one capability registry, honest provider matrix | **COMPLETE** | commit `da56e26`, CI green `57e9c53` |
+| 1.2 | connection health, credential rotation, instrument filters | **COMPLETE** | `ad4c577`, CI green; 30 tests |
+| 1.3 | live capability ladder, activation, no hardcoded invariants | **COMPLETE** | `8f94413`, CI green; 21 tests |
+| 1.4 | per-account credential provider, Binance signed client, withdrawal prohibition | **THIS COMMIT** | `tests/test_stage1_4_credentials.py` |
+| 2 | persistent instrument snapshots, market data, balance/position sync, reconciliation | next | — |
+| 3 | per-account and per-strategy risk, autonomous live execution, incidents | blocked on 1.4 evidence | — |
+| 4 | universal connectivity: OAuth, WebSocket, FIX, MT4/MT5, cTrader, browser, MCP, funding | not started | — |
+| 5 | multi-provider model routing, RAG, advanced quant | partial (`app/llm`) | — |
+| 6 | market-first UI, diagnostics | partial | — |
+| 7 | Buddy autonomous operations | partial (`super_agent`) | — |
+| 8 | full-system verification, sandbox and controlled live verification | not started | — |
+
+### Acceptance criteria for stage 1.4
+
+1. A live adapter is built from the account owner's encrypted credential, never from process settings. — met, tested
+   (two adapters carry two different keys against a signature-verifying fake venue).
+2. A read-only credential cannot produce a trading adapter. — met, tested.
+3. Submit, status, cancel and fills are implemented against the real Binance contract shape, with errors classified. —
+   met, tested against a fake that recomputes the HMAC.
+4. A submission with no order id is an unknown outcome, never a success. — met, tested.
+5. Withdrawal is refused server-side through every vocabulary, and deposit/history are not caught by the guard. — met.
+6. `LIVE_TRADING_ENABLED=true` and `MOTHER_BRAIN_LIVE_ROUTING=true` are the deployment defaults. — met in
+   `.env.example` and `docker-compose.yml`; the Python default stays `False` so a deployment without the variable is
+   still safe, and this is reported rather than hidden.
+7. No capability claim is made without provider evidence. — met: `claims=()` everywhere, `providers_with_verified_capability == []`.
+
+### The single remaining blocker to real orders
+
+`ExecutionGateway.execute` builds orders from an `OrderIntent` and routes to adapters registered at process scope; it
+does not yet carry `user_id` down to `providers.build_live_adapter`. Wiring that one call is the next task, and it is
+deliberately not faked here: an adapter without its owner's credential must not exist.
+

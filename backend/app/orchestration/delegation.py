@@ -51,8 +51,13 @@ class Operation(StrEnum):
     TRANSFER_FUNDS = "transfer_funds"
 
 
-#: Money movement. Never grantable, to anyone, under any profile.
-PROHIBITED_OPERATIONS: frozenset[Operation] = frozenset({Operation.WITHDRAW, Operation.TRANSFER_FUNDS})
+#: Money leaving the platform. Never grantable, to anyone, under any profile.
+PROHIBITED_OPERATIONS: frozenset[Operation] = frozenset({Operation.WITHDRAW})
+
+#: Moving funds between the owner's own accounts at one supported provider is legitimate, but it is consequential:
+#: it needs a separate, explicit authorization and a provider that declares the support. It is never implied by
+#: trading permissions.
+SEPARATELY_AUTHORIZED_OPERATIONS: frozenset[Operation] = frozenset({Operation.TRANSFER_FUNDS})
 
 TRADING_OPERATIONS: frozenset[Operation] = frozenset(
     {Operation.PROPOSE_ORDER, Operation.CANCEL_ORDER, Operation.CLOSE_POSITION}
@@ -76,6 +81,7 @@ class Refusal(StrEnum):
     NOT_YET_VALID = "not_yet_valid"
     OPERATION_NOT_GRANTED = "operation_not_granted"
     PROHIBITED_OPERATION = "prohibited_operation"
+    SEPARATELY_AUTHORIZED = "separate_authorization_required"
     VENUE_NOT_GRANTED = "venue_not_granted"
     MARKET_NOT_GRANTED = "market_not_granted"
     NOTIONAL_ABOVE_LIMIT = "notional_above_limit"
@@ -179,6 +185,8 @@ class Request:
     venue: str
     market: str
     notional: Decimal = Decimal("0")
+    #: Only internal transfers read this, and only when the owner granted it separately. It never unlocks withdrawal.
+    separately_authorized: bool = False
 
 
 @dataclass(frozen=True)
@@ -224,6 +232,11 @@ def authorize(delegation: Delegation, request: Request, now: datetime | None = N
         return _refuse(Refusal.NOT_YET_VALID, "the grant has not started yet")
     if delegation.expires_at is not None and moment >= delegation.expires_at:
         return _refuse(Refusal.EXPIRED, "the grant expired")
+    if request.operation in SEPARATELY_AUTHORIZED_OPERATIONS and not request.separately_authorized:
+        return _refuse(
+            Refusal.SEPARATELY_AUTHORIZED,
+            f"{request.operation.value} needs a separate, explicit authorization",
+        )
     if request.operation in PROHIBITED_OPERATIONS:
         return _refuse(
             Refusal.PROHIBITED_OPERATION,

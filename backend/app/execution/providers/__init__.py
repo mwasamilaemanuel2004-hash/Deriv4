@@ -1,0 +1,164 @@
+"""Per-account live adapters, built from the owner's own credential.
+
+One place decides how a provider becomes a `LiveVenueAdapter`. The adapter is built per user and per environment,
+because an adapter that does not know whose account it is cannot be trusted with an order.
+
+Claims stay empty until evidence exists. The wiring being real is not the same as the venue having been verified.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal, InvalidOperation
+
+from sqlalchemy.orm import Session
+
+from app.accounts import instruments
+from app.enums import MarketDivision, OrderState, OrderType
+from app.execution.adapters.live import LiveVenueAdapter, ack_for
+from app.execution.contracts import (
+    ExecutionContractError,
+    InstrumentRules,
+    OrderDraft,
+    SubmissionAck,
+    VenueHealth,
+    VenueOrderStatus,
+)
+from app.execution.credentials import trading_credential
+from app.execution.providers import binance as binance_client
+
+
+def _rules_for(venue: str):
+    def lookup(symbol: str) -> InstrumentRules | None:
+        snapshot = instruments.cached(venue)
+        if snapshot is None or snapshot.is_stale():
+            return None
+        rules = snapshot.rules.get(symbol)
+        if rules is None:
+            return None
+        return InstrumentRules(
+            symbol=rules.symbol,
+            tick_size=rules.tick_size,
+            quantity_step=rules.step_size,
+            min_quantity=rules.min_qty,
+            min_notional=rules.min_notional,
+            max_quantity=rules.max_qty or None,
+        )
+
+    return lookup
+
+
+def _decimal(value: object, default: str = "0") -> Decimal:
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
+        return Decimal(default)
+
+
+def _state_for(payload: dict[str, object]) -> OrderState:
+    status = str(payload.get("status") or "").upper()
+    if status in {"FILLED", "PARTIALLY_FILLED"}:
+        return OrderState.FILLED if status == "FILLED" else OrderState.PARTIALLY_FILLED
+    if status in {"CANCELED", "CANCELLED", "EXPIRED", "REJECTED"}:
+        return OrderState.CANCELLED
+    if status in {"NEW", "PENDING_NEW"}:
+        return OrderState.SUBMITTED
+    return OrderState.SUBMITTED
+
+
+class BinanceAccountAdapter(LiveVenueAdapter):
+    """Binance spot, wired to one account's credential, claiming nothing it has not proven."""
+
+    def __init__(self, client: binance_client.BinanceAccountClient, *, environment: str = "live") -> None:
+        self.client = client
+        self.environment = environment
+        self._symbols: dict[str, str] = {}
+        super().__init__(
+            "binance",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=_rules_for("binance"),
+            submitter=self._submit,
+            status_lookup=self._status,
+            cancel_lookup=self._cancel,
+            fills_lookup=self._fills,
+            claims=(),
+            health=VenueHealth(connected=True, reason="credential resolved; submission still unverified"),
+        )
+
+    def _submit(self, draft: OrderDraft) -> SubmissionAck:
+        intent = draft.intent
+        payload = self.client.submit_order(
+            symbol=intent.symbol,
+            side=intent.side.value,
+            order_type=intent.order_type.value,
+            quantity=str(intent.quantity),
+            price=str(intent.price)
+            if intent.price is not None and intent.order_type is not OrderType.MARKET
+            else None,
+            client_order_id=intent.idempotency_key[:36] or None,
+        )
+        provider_order_id = str(payload.get("orderId") or "")
+        if provider_order_id:
+            self._symbols[provider_order_id] = intent.symbol
+        if not provider_order_id:
+            raise ExecutionContractError("binance returned no order id; the submission outcome is unknown")
+        return ack_for(
+            provider_order_id, raw={"status": payload.get("status"), "environment": self.environment}
+        )
+
+    def _status(self, provider_order_id: str) -> VenueOrderStatus:
+        payload = self.client.order_status(
+            symbol=self._symbol_for(provider_order_id), provider_order_id=provider_order_id
+        )
+        filled = _decimal(payload.get("executedQty"))
+        original = _decimal(payload.get("origQty"))
+        return VenueOrderStatus(
+            provider_order_id=provider_order_id,
+            state=_state_for(payload),
+            filled_quantity=filled,
+            remaining_quantity=max(Decimal("0"), original - filled),
+            reason=str(payload.get("status") or ""),
+        )
+
+    def _cancel(self, provider_order_id: str) -> VenueOrderStatus:
+        payload = self.client.cancel_order(
+            symbol=self._symbol_for(provider_order_id), provider_order_id=provider_order_id
+        )
+        filled = _decimal(payload.get("executedQty"))
+        return VenueOrderStatus(
+            provider_order_id=provider_order_id,
+            state=OrderState.CANCELLED,
+            filled_quantity=filled,
+            remaining_quantity=Decimal("0"),
+            reason="cancelled by the account owner",
+        )
+
+    def _fills(self, provider_order_id: str) -> tuple[object, ...]:
+        return tuple(
+            self.client.order_fills(
+                symbol=self._symbol_for(provider_order_id), provider_order_id=provider_order_id
+            )
+        )
+
+    def _symbol_for(self, provider_order_id: str) -> str:
+        """Binance needs the symbol on every follow-up call; it is remembered from submission, per adapter instance."""
+        return self._symbols.get(provider_order_id, "")
+
+
+def build_live_adapter(
+    session: Session, *, user_id: int, venue: str, environment: str = "live", base_url: str | None = None
+) -> LiveVenueAdapter:
+    """Build the live adapter for one account, from that account's encrypted credential."""
+    credential = trading_credential(session, user_id=user_id, venue=venue, environment=environment)
+    if venue == "binance":
+        client = binance_client.BinanceAccountClient(
+            api_key=credential.values.get("api_key", ""),
+            api_secret=credential.values.get("api_secret", ""),
+            base_url=base_url or binance_client.SPOT_BASE,
+        )
+        return BinanceAccountAdapter(client, environment=environment)
+    return LiveVenueAdapter(
+        venue,
+        divisions=(MarketDivision.CRYPTO,),
+        rules_lookup=_rules_for(venue),
+        health=VenueHealth(connected=False, reason=f"no live adapter is wired for {venue}"),
+    )
