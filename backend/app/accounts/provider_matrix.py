@@ -15,7 +15,7 @@ Rules kept in code:
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.accounts import instruments
+from app.accounts import instruments, scopes
 from app.accounts.venues import VENUES
 
 IMPLEMENTED = "IMPLEMENTED"
@@ -119,6 +119,41 @@ def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
     return Capability(venue, capability, status, evidence)
 
 
+def connection_methods(spec) -> dict[str, dict[str, object]]:
+    """Which connection methods exist for this provider, honestly labelled.
+
+    Only REST is implemented, and only where the venue is implemented. The terminal, browser, desktop, local connector
+    and MCP methods are enumerated because the platform must distinguish "not built" from "impossible": a provider whose
+    API is absent may still have an official terminal, so the row says NOT_IMPLEMENTED, not UNAVAILABLE.
+    """
+    methods: dict[str, dict[str, object]] = {}
+    for method in scopes.ConnectionMethod:
+        if method is scopes.ConnectionMethod.API:
+            implemented = bool(spec.implemented)
+            methods[method.value] = {
+                "status": IMPLEMENTED if implemented else NOT_IMPLEMENTED,
+                "detail": "REST with key or signed requests"
+                if implemented
+                else (spec.blocker or "no connector"),
+            }
+        elif method is scopes.ConnectionMethod.TERMINAL:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": "no terminal bridge is implemented; MT4/MT5 need a local connector with a bridge EA",
+            }
+        elif method is scopes.ConnectionMethod.MCP:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": "MCP servers are not implemented; a configured URL is not a client",
+            }
+        else:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": f"no {method.value.lower()} connector is implemented",
+            }
+    return methods
+
+
 def _venue_rows(spec) -> list[Capability]:
     venue = spec.venue
     tests = _test_evidence(venue)
@@ -201,6 +236,7 @@ def all_matrices() -> list[dict[str, object]]:
                 "category": spec.group,
                 "implemented": spec.implemented,
                 "supports_orders": spec.supports_orders,
+                "connection_methods": connection_methods(spec),
                 "capabilities": [row.as_dict() for row in _venue_rows(spec)],
             }
         )

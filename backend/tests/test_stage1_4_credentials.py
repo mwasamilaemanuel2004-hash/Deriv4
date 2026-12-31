@@ -254,6 +254,91 @@ class BinanceOrderLifecycleTests(unittest.TestCase):
             adapter.submit(_draft())
 
 
+class MultiAccountSelectionTests(unittest.TestCase):
+    """A user with two accounts on one exchange must never execute on the wrong one."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.client = TestClient(app)
+
+    def setUp(self) -> None:
+        support.fresh_database()
+        response = self.client.post(
+            "/api/auth/register",
+            json={"email": f"multi-{self._testMethodName}@example.com", "password": PASSWORD},
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.token = response.json()["access_token"]
+        self.user_id = int(response.json()["user"]["id"])
+        for label, key in (("main", "key-main-0001"), ("scalp", "key-scalp-0002")):
+            stored = self.client.post(
+                "/api/connections",
+                headers={"Authorization": f"Bearer {self.token}"},
+                json={
+                    "venue": "binance",
+                    "environment": "live",
+                    "label": label,
+                    "permission": "FULL_TRADING",
+                    "credentials": {"api_key": key, "api_secret": "secret-" + label},
+                },
+            )
+            self.assertEqual(stored.status_code, 201, stored.text)
+
+    def test_two_accounts_without_a_selector_is_an_error_not_a_guess(self):
+        with SessionLocal() as db:
+            with self.assertRaises(CredentialUnavailable) as caught:
+                live_credential_provider(db, user_id=self.user_id, venue="binance", environment="live")
+            self.assertEqual(caught.exception.code, "ambiguous_account")
+            self.assertIn("main", str(caught.exception))
+            self.assertIn("scalp", str(caught.exception))
+
+    def test_a_label_selects_the_account_the_user_meant(self):
+        with SessionLocal() as db:
+            scalp = live_credential_provider(
+                db, user_id=self.user_id, venue="binance", environment="live", label="scalp"
+            )
+            main = live_credential_provider(
+                db, user_id=self.user_id, venue="binance", environment="live", label="main"
+            )
+        self.assertEqual(scalp.values["api_key"], "key-scalp-0002")
+        self.assertEqual(main.values["api_key"], "key-main-0001")
+        self.assertNotEqual(scalp.connection_id, main.connection_id)
+
+    def test_a_missing_label_is_named_rather_than_silently_falling_back(self):
+        with SessionLocal() as db:
+            with self.assertRaises(CredentialUnavailable) as caught:
+                live_credential_provider(
+                    db, user_id=self.user_id, venue="binance", environment="live", label="does-not-exist"
+                )
+            self.assertEqual(caught.exception.code, "credential_missing")
+
+
+class ConnectionMethodReportTests(unittest.TestCase):
+    def test_every_method_is_labelled_and_only_rest_is_implemented(self):
+        from app.accounts import provider_matrix, venues
+
+        methods = provider_matrix.connection_methods(venues.spec_for("binance"))
+        self.assertEqual(methods["API"]["status"], provider_matrix.IMPLEMENTED)
+        for method in ("BROWSER", "TERMINAL", "MCP", "FIX", "WEBSOCKET", "MANUAL"):
+            self.assertEqual(methods[method]["status"], provider_matrix.NOT_IMPLEMENTED, method)
+            self.assertTrue(methods[method]["detail"])
+
+    def test_an_unimplemented_provider_says_why_instead_of_claiming_a_method(self):
+        from app.accounts import provider_matrix, venues
+
+        spec = next(spec for spec in venues.VENUES.values() if not spec.implemented)
+        methods = provider_matrix.connection_methods(spec)
+        self.assertEqual(methods["API"]["status"], provider_matrix.NOT_IMPLEMENTED)
+        self.assertTrue(methods["API"]["detail"])
+
+    def test_the_matrix_payload_carries_the_methods(self):
+        from app.accounts import provider_matrix
+
+        row = next(entry for entry in provider_matrix.all_matrices() if entry["provider_id"] == "binance")
+        self.assertIn("connection_methods", row)
+        self.assertEqual(row["connection_methods"]["TERMINAL"]["status"], provider_matrix.NOT_IMPLEMENTED)
+
+
 class WithdrawalProhibitionTests(unittest.TestCase):
     def test_withdrawal_is_recognised_across_names(self):
         for subject in ("withdraw", "POST /api/accounts/withdraw", "payout", "transfer_out", "send_funds"):

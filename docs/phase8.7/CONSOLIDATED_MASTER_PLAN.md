@@ -128,7 +128,7 @@ This section supersedes any earlier stage list that still describes stage 1, 1.2
 | 1 | one provider catalogue, one capability registry, honest provider matrix | **COMPLETE** | commit `da56e26`, CI green `57e9c53` |
 | 1.2 | connection health, credential rotation, instrument filters | **COMPLETE** | `ad4c577`, CI green; 30 tests |
 | 1.3 | live capability ladder, activation, no hardcoded invariants | **COMPLETE** | `8f94413`, CI green; 21 tests |
-| 1.4 | per-account credential provider, Binance signed client, withdrawal prohibition | **THIS COMMIT** | `tests/test_stage1_4_credentials.py` |
+| 1.4 | per-account credential provider (with ambiguity rejection), Binance signed client, withdrawal prohibition, honest connection-method report | **COMPLETE (code + fixtures)** | `fbc4a3f` CI green; 28 tests in `tests/test_stage1_4_credentials.py` |
 | 2 | persistent instrument snapshots, market data, balance/position sync, reconciliation | next | — |
 | 3 | per-account and per-strategy risk, autonomous live execution, incidents | blocked on 1.4 evidence | — |
 | 4 | universal connectivity: OAuth, WebSocket, FIX, MT4/MT5, cTrader, browser, MCP, funding | not started | — |
@@ -156,4 +156,18 @@ This section supersedes any earlier stage list that still describes stage 1, 1.2
 `ExecutionGateway.execute` builds orders from an `OrderIntent` and routes to adapters registered at process scope; it
 does not yet carry `user_id` down to `providers.build_live_adapter`. Wiring that one call is the next task, and it is
 deliberately not faked here: an adapter without its owner's credential must not exist.
+
+### Stage 1.4 closing state
+
+Delivered: `app/execution/credentials.py` (explicit account selection, `ambiguous_account` refusal), `app/execution/providers/`
+(Binance spot submit/status/cancel/fills/account, per-account adapters), `app/security/withdrawal.py`,
+`provider_matrix.connection_methods()`, deployment defaults set to `LIVE_TRADING_ENABLED=true` /
+`MOTHER_BRAIN_LIVE_ROUTING=true`.
+
+Not delivered, and not claimed: gateway user-context wiring, sandbox provider evidence, per-account risk profiles,
+leverage limits inside RiskGuardian, MT5 bridge, local connector, browser/desktop automation, MCP client.
+
+**Next task (stage 1.4 continuation):** pass `user_id`/`account_id`/connection label into `ExecutionGateway.execute`,
+build the adapter through `providers.build_live_adapter`, persist the method and credential id on the order, then run
+the Binance Spot Testnet lifecycle with an owner-supplied sandbox key.
 
