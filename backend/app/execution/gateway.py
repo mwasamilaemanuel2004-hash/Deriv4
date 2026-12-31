@@ -170,11 +170,19 @@ class ExecutionGateway:
         user_id: int,
         intent: OrderIntent,
         risk_context: RiskContext,
+        account: object | None = None,
         actor: str = "execution.gateway",
         now: datetime | None = None,
     ) -> GatewayOutcome:
+        """Place an order.
+
+        ``account`` is an :class:`~app.execution.context.AccountContext` plus its adapter. A live or sandbox intent
+        without one is refused, because a process-scoped adapter cannot know whose credential it is holding. Paper mode
+        continues to use the registered simulator.
+        """
         moment = now or datetime.now(UTC)
         self._check_mode(intent)
+        context, adapter = self._account_scope(user_id=user_id, intent=intent, account=account)
 
         existing = self._by_key(session, intent.idempotency_key)
         if existing is not None:
@@ -265,8 +273,14 @@ class ExecutionGateway:
         )
 
         self._move(session, order, OrderState.ROUTING, actor=actor, reason="selecting venue", now=moment)
+        if adapter is not None:
+            order.connection_id = context.connection_id  # type: ignore[union-attr]
+            order.connection_label = context.connection_label  # type: ignore[union-attr]
+            order.connection_method = context.method  # type: ignore[union-attr]
+            session.commit()
+        router = self.router if adapter is None else ExecutionRouter((adapter,))
         try:
-            routing = self.router.route(intent, health=self._health())
+            routing = router.route(intent, health=self._health())
         except NoEligibleVenue as exc:
             return self._reject(
                 session,
@@ -561,6 +575,30 @@ class ExecutionGateway:
         return report
 
     # -- internals ----------------------------------------------------------
+
+    def _account_scope(
+        self, *, user_id: int, intent: OrderIntent, account: object | None
+    ) -> tuple[object | None, ExecutionAdapter | None]:
+        """Validate the account context. Refuses rather than guessing, before an order row exists."""
+        if account is None:
+            if intent.mode is ExecutionMode.LIVE:
+                raise GatewayError(
+                    "account_context_required",
+                    "live execution needs an account context; a process-scoped adapter cannot know whose "
+                    "credential it holds",
+                )
+            return None, None
+        context = getattr(account, "context", account)
+        adapter = getattr(account, "adapter", None)
+        if adapter is None:
+            raise GatewayError("account_context_invalid", "the account context carries no adapter")
+        if int(getattr(context, "user_id", -1)) != int(user_id):
+            raise GatewayError("account_owner_mismatch", "that account belongs to another user")
+        if intent.provider is not None and intent.provider != getattr(context, "venue", None):
+            raise GatewayError("venue_mismatch", "the intent's provider is not the account's venue")
+        if getattr(context, "strategy_key", None) != intent.strategy_key:
+            raise GatewayError("strategy_mismatch", "the account context was resolved for another strategy")
+        return context, adapter
 
     def _check_mode(self, intent: OrderIntent) -> None:
         if intent.mode not in EXECUTING_MODES:

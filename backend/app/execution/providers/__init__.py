@@ -145,10 +145,24 @@ class BinanceAccountAdapter(LiveVenueAdapter):
 
 
 def build_live_adapter(
-    session: Session, *, user_id: int, venue: str, environment: str = "live", base_url: str | None = None
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    label: str | None = None,
+    connection_id: int | None = None,
+    base_url: str | None = None,
 ) -> LiveVenueAdapter:
     """Build the live adapter for one account, from that account's encrypted credential."""
-    credential = trading_credential(session, user_id=user_id, venue=venue, environment=environment)
+    credential = trading_credential(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        label=label,
+        connection_id=connection_id,
+    )
     if venue == "binance":
         client = binance_client.BinanceAccountClient(
             api_key=credential.values.get("api_key", ""),

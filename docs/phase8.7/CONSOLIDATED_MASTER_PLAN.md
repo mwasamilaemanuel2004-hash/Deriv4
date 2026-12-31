@@ -129,7 +129,8 @@ This section supersedes any earlier stage list that still describes stage 1, 1.2
 | 1.2 | connection health, credential rotation, instrument filters | **COMPLETE** | `ad4c577`, CI green; 30 tests |
 | 1.3 | live capability ladder, activation, no hardcoded invariants | **COMPLETE** | `8f94413`, CI green; 21 tests |
 | 1.4 | per-account credential provider (with ambiguity rejection), Binance signed client, withdrawal prohibition, honest connection-method report | **COMPLETE (code + fixtures)** | `fbc4a3f` CI green; 28 tests in `tests/test_stage1_4_credentials.py` |
-| 2 | persistent instrument snapshots, market data, balance/position sync, reconciliation | next | — |
+| 1.5 | gateway user/account context, per-account adapter routing, order connection refs | **COMPLETE (code + tests)** | `STAGE1_5_REPORT.md`; 17 tests | 
+| 2 | persistent instrument snapshots, market data, balance/position sync, reconciliation | **NOT_IMPLEMENTED — next** | — |
 | 3 | per-account and per-strategy risk, autonomous live execution, incidents | blocked on 1.4 evidence | — |
 | 4 | universal connectivity: OAuth, WebSocket, FIX, MT4/MT5, cTrader, browser, MCP, funding | not started | — |
 | 5 | multi-provider model routing, RAG, advanced quant | partial (`app/llm`) | — |
@@ -167,7 +168,12 @@ Delivered: `app/execution/credentials.py` (explicit account selection, `ambiguou
 Not delivered, and not claimed: gateway user-context wiring, sandbox provider evidence, per-account risk profiles,
 leverage limits inside RiskGuardian, MT5 bridge, local connector, browser/desktop automation, MCP client.
 
-**Next task (stage 1.4 continuation):** pass `user_id`/`account_id`/connection label into `ExecutionGateway.execute`,
-build the adapter through `providers.build_live_adapter`, persist the method and credential id on the order, then run
-the Binance Spot Testnet lifecycle with an owner-supplied sandbox key.
+**Stage 1.4 continuation is closed by stage 1.5:** `ExecutionGateway.submit` now requires an account context for live
+intents, routes through that account's own adapter, and persists `connection_id` / `connection_label` /
+`connection_method` on the order (migration 0027). The Binance sandbox lifecycle remains `DATA_REQUIRED` until a testnet
+key pair is supplied.
+
+**Next: stage 2** — persistent instrument snapshots with TTL, account-state synchronisation, and one reconciliation path
+on the existing scheduler. Stage 2 does not create a second scheduler, registry or reconciliation engine.
+
 

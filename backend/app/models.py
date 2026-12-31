@@ -526,6 +526,10 @@ class Order(Base):
     notional: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     reference_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     venue_capability: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: Which account and connection placed this order. Identifiers only: no secret is persisted on an order.
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    connection_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    connection_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: How the quantity was produced (``risk_budget`` or ``notional_cap``) and the
     #: inputs, formula, rounding and estimated risk behind it.
     sizing_method: Mapped[str | None] = mapped_column(String(24), nullable=True)
