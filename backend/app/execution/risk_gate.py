@@ -128,7 +128,7 @@ class RiskApproval:
             .values(consumed_at=moment, consumed_order_id=order_id)
         )
         session.commit()
-        claimed = bool(result.rowcount)
+        claimed = bool(getattr(result, "rowcount", 0))
         if claimed:
             object.__setattr__(self, "consumed", True)
         return claimed
