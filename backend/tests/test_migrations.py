@@ -77,6 +77,24 @@ class MigrationTests(unittest.TestCase):
                 declared_columns = {column.name for column in table.columns}
                 self.assertEqual(migrated_columns, declared_columns, f"column drift in {table_name}")
 
+    def test_live_state_tables_are_scoped_to_a_broker_connection(self) -> None:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            for table_name, constraint_name in (
+                ("connection_health", "uq_connection_health_connection"),
+                ("live_activations", "uq_live_activation_connection"),
+            ):
+                columns = {column["name"] for column in inspector.get_columns(table_name)}
+                self.assertIn("connection_id", columns)
+                unique_constraints = {
+                    item["name"]: tuple(item["column_names"])
+                    for item in inspector.get_unique_constraints(table_name)
+                }
+                self.assertEqual(
+                    unique_constraints[constraint_name],
+                    ("user_id", "venue", "environment", "connection_id"),
+                )
+
     def test_head_revision_is_recorded(self) -> None:
         with engine.connect() as connection:
             revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
