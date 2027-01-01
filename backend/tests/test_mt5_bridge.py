@@ -216,7 +216,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
             {"login": "123456", "password": "secret", "server": "Broker-Demo"},
             environment="demo",
         )
-        with patch.object(
+        with patch("app.execution.providers.mt5_orders", return_value=[]), patch.object(
             adapter,
             "_history",
             return_value={
