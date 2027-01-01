@@ -418,9 +418,25 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             step = Decimal(str(row.get("volume_step", "0")))
             minimum = Decimal(str(row.get("volume_min", "0")))
             maximum = Decimal(str(row.get("volume_max", "0")))
+            trade_mode = int(row.get("trade_mode", -1))
+            order_mode = int(row.get("order_mode", 0))
         except (InvalidOperation, TypeError, ValueError):
             return None
-        if tick <= 0 or step <= 0 or minimum <= 0:
+        if tick <= 0 or step <= 0 or minimum <= 0 or trade_mode not in (1, 2, 4):
+            return None
+        allowed_sides = {
+            1: frozenset({OrderSide.BUY}),
+            2: frozenset({OrderSide.SELL}),
+            4: frozenset({OrderSide.BUY, OrderSide.SELL}),
+        }[trade_mode]
+        order_types: set[OrderType] = set()
+        if order_mode & 1:
+            order_types.add(OrderType.MARKET)
+        if order_mode & 2:
+            order_types.add(OrderType.LIMIT)
+        if order_mode & 4:
+            order_types.add(OrderType.STOP)
+        if not order_types:
             return None
         return InstrumentRules(
             symbol=symbol,
@@ -428,7 +444,8 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             quantity_step=step,
             min_quantity=minimum,
             max_quantity=maximum if maximum > 0 else None,
-            order_types=frozenset({OrderType.MARKET, OrderType.LIMIT, OrderType.STOP}),
+            order_types=frozenset(order_types),
+            allowed_sides=allowed_sides,
             time_in_force=frozenset({TimeInForce.GTC}),
             source="MT5 terminal symbol_info",
         )
