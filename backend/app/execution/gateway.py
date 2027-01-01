@@ -349,8 +349,9 @@ class ExecutionGateway:
             order.connection_method = context.method  # type: ignore[union-attr]
             session.commit()
         router = self.router if adapter is None else ExecutionRouter((adapter,))
+        route_health = self._health() if adapter is None else {adapter.provider: adapter.health()}
         try:
-            routing = router.route(intent, health=self._health())
+            routing = router.route(intent, health=route_health)
         except NoEligibleVenue as exc:
             return self._reject(
                 session,
