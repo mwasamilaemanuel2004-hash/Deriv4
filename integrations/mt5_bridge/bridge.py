@@ -252,6 +252,7 @@ def _existing_order(
     symbol: str,
     order_type: int,
     volume: Decimal,
+    price: Decimal | None = None,
 ) -> dict | None:
     """Find a prior submission and refuse reuse of its idempotency key with changed parameters."""
     now = datetime.now(UTC)
@@ -269,7 +270,13 @@ def _existing_order(
         old_symbol = str(getattr(row, "symbol", ""))
         old_type = int(getattr(row, "type", -1))
         old_volume = Decimal(str(getattr(row, "volume_initial", getattr(row, "volume_current", "0"))))
-        if old_symbol != symbol or old_type != order_type or old_volume != volume:
+        old_price = Decimal(str(getattr(row, "price_open", "0")))
+        if (
+            old_symbol != symbol
+            or old_type != order_type
+            or old_volume != volume
+            or (price is not None and old_price != price)
+        ):
             raise RuntimeError("client_order_id was already used with different MT5 order parameters")
         return {
             "ok": True,
@@ -305,11 +312,11 @@ def order(symbol: str, side: str, volume: str, client_order_id: str) -> dict:
             "ok": False,
             "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}",
         }
+    order_type = terminal.ORDER_TYPE_BUY if side == "BUY" else terminal.ORDER_TYPE_SELL
     magic, comment = _client_order_identity(client_order_id)
     existing = _existing_order(terminal, magic, comment, symbol=symbol, order_type=order_type, volume=lots)
     if existing is not None:
         return existing
-    order_type = terminal.ORDER_TYPE_BUY if side == "BUY" else terminal.ORDER_TYPE_SELL
     price = tick.ask if side == "BUY" else tick.bid
     request = {
         "action": terminal.TRADE_ACTION_DEAL,
@@ -375,7 +382,13 @@ def pending_order(
         return {"ok": False, "error": f"price violates broker tick size {tick_size}"}
     magic, comment = _client_order_identity(client_order_id)
     existing = _existing_order(
-        terminal, magic, comment, symbol=symbol, order_type=order_types[order_kind], volume=lots
+        terminal,
+        magic,
+        comment,
+        symbol=symbol,
+        order_type=order_types[order_kind],
+        volume=lots,
+        price=limit_price,
     )
     if existing is not None:
         return existing
