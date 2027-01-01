@@ -135,6 +135,14 @@ class ExecutionApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.json()["detail"]["code"], "live_disabled")
 
+    def test_sandbox_requires_an_explicit_provider_account_and_connection(self) -> None:
+        token = self.admin_with_authorization()
+        response = self.client.post(
+            "/api/execution/orders", headers=auth(token), json=body(mode="sandbox", provider="binance")
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertEqual(response.json()["detail"]["code"], "sandbox_account_scope_required")
+
     def test_research_mode_is_refused(self) -> None:
         token = self.admin_with_authorization()
         response = self.client.post("/api/execution/orders", headers=auth(token), json=body(mode="research"))
