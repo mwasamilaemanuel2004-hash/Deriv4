@@ -136,6 +136,7 @@ class InstrumentRules:
     max_quantity: Decimal | None = None
     contract_multiplier: Decimal = Decimal("1")
     order_types: frozenset[OrderType] = frozenset({OrderType.MARKET, OrderType.LIMIT})
+    allowed_sides: frozenset[OrderSide] = frozenset({OrderSide.BUY, OrderSide.SELL})
     time_in_force: frozenset[TimeInForce] = frozenset({TimeInForce.GTC, TimeInForce.DAY})
     supports_reduce_only: bool = False
     supports_bracket: bool = False
@@ -174,6 +175,7 @@ class InstrumentRules:
             "max_quantity": None if self.max_quantity is None else str(self.max_quantity),
             "contract_multiplier": str(self.contract_multiplier),
             "order_types": sorted(order_type.value for order_type in self.order_types),
+            "allowed_sides": sorted(side.value for side in self.allowed_sides),
             "time_in_force": sorted(tif.value for tif in self.time_in_force),
             "supports_reduce_only": self.supports_reduce_only,
             "supports_bracket": self.supports_bracket,
