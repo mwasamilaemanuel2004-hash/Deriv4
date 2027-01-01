@@ -653,6 +653,31 @@ class ProviderFailureSafetyTests(GatewayTestCase):
         self.assertEqual(caught.exception.code, "cancel_pending")
 
 
+    def test_reconciliation_marks_invalid_provider_fill_as_critical(self) -> None:
+        outcome = self._acknowledged_order()
+        invalid_fill = VenueFill(
+            provider_execution_id="bad-reconcile-fill",
+            quantity=Decimal("0"),
+            price=Decimal("1"),
+            executed_at=NOW,
+        )
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            fills_lookup=lambda *_: (invalid_fill,),
+        )
+        with SessionLocal() as db:
+            report = self.gateway.reconcile(
+                db,
+                provider="simulated",
+                account_id=self.account_id,
+                adapter=adapter,
+                now=NOW,
+            )
+        self.assertIn("invalid_provider_fill", {item.code for item in report.discrepancies})
+        self.assertEqual(report.status, "discrepancy")
+
     def test_refresh_resolves_cancel_pending_only_after_provider_confirms_order_open(self) -> None:
         outcome = self._acknowledged_order()
         cancel_adapter = self._failing_adapter(cancel=True)
