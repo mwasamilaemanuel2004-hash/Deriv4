@@ -182,12 +182,104 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             "mt5",
             divisions=(MarketDivision.FOREX,),
             rules_lookup=self._rules,
+            submitter=self._submit,
+            status_lookup=self._status,
+            cancel_lookup=self._cancel,
+            fills_lookup=self._fills,
             claims=(),
             health=VenueHealth(
                 connected=False,
-                reason="MT5 bridge is wired per account; sandbox order lifecycle evidence is still required",
+                reason="MT5 bridge lifecycle is wired per account; broker-demo evidence is still required",
             ),
         )
+
+    def _history(self) -> dict:
+        from datetime import timedelta
+
+        now = datetime.now(UTC)
+        start = int((now - timedelta(days=365)).timestamp())
+        end = int(now.timestamp())
+        return asyncio.run(mt5_history(start, end, self.credentials, self.mode))
+
+    def _status(self, provider_order_id: str) -> VenueOrderStatus:
+        history = self._history()
+        rows = history.get("orders", [])
+        row = next((item for item in rows if str(item.get("ticket", "")) == provider_order_id), None)
+        if row is None:
+            raise ExecutionContractError(f"MT5 order {provider_order_id} was not found in the one-year history window")
+        state_code = int(row.get("state", -1))
+        state = {
+            1: OrderState.SUBMITTED,
+            2: OrderState.CANCELLED,
+            3: OrderState.PARTIALLY_FILLED,
+            4: OrderState.FILLED,
+            5: OrderState.REJECTED,
+            6: OrderState.EXPIRED,
+        }.get(state_code, OrderState.UNKNOWN)
+        initial = _decimal(row.get("volume_initial"))
+        remaining = _decimal(row.get("volume_current"))
+        return VenueOrderStatus(
+            provider_order_id=provider_order_id,
+            state=state,
+            filled_quantity=max(Decimal("0"), initial - remaining),
+            remaining_quantity=max(Decimal("0"), remaining),
+            reason=f"MT5 order state={state_code}",
+        )
+
+    def _cancel(self, provider_order_id: str) -> VenueOrderStatus:
+        try:
+            asyncio.run(mt5_cancel_order(provider_order_id, self.credentials, self.mode))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 cancel failed: {exc}") from exc
+        return self._status(provider_order_id)
+
+    def _fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[VenueFill, ...]:
+        history = self._history()
+        fills: list[VenueFill] = []
+        for row in history.get("deals", []):
+            if str(row.get("order", "")) != provider_order_id:
+                continue
+            if symbol is not None and str(row.get("symbol", "")) != symbol:
+                continue
+            time_ms = int(row.get("time_msc", 0))
+            fills.append(
+                VenueFill(
+                    provider_execution_id=str(row.get("ticket", "")),
+                    quantity=_decimal(row.get("volume")),
+                    price=_decimal(row.get("price")),
+                    executed_at=datetime.fromtimestamp(time_ms / 1000, tz=UTC),
+                    commission=_decimal(row.get("commission")),
+                    funding=_decimal(row.get("swap")),
+                    raw={"position_id": str(row.get("position_id", ""))},
+                )
+            )
+        return tuple(fills)
+
+    def _submit(self, draft: OrderDraft) -> SubmissionAck:
+        intent = draft.intent
+        try:
+            if intent.order_type is OrderType.MARKET:
+                payload = asyncio.run(
+                    place_market_order(intent.symbol, intent.side.value, intent.quantity, self.credentials, self.mode)
+                )
+            elif intent.order_type in (OrderType.LIMIT, OrderType.STOP):
+                price = intent.price if intent.order_type is OrderType.LIMIT else intent.stop_price
+                if price is None:
+                    raise ExecutionContractError("MT5 pending order requires a limit/stop price")
+                kind = f"{intent.side.value.upper()}_{'LIMIT' if intent.order_type is OrderType.LIMIT else 'STOP'}"
+                payload = asyncio.run(
+                    place_pending_order(
+                        intent.symbol, intent.side.value, kind, intent.quantity, price, self.credentials, self.mode
+                    )
+                )
+            else:
+                raise ExecutionContractError(f"MT5 bridge does not support {intent.order_type.value} orders")
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 submission failed or is uncertain: {exc}") from exc
+        ticket = str(payload.get("ticket", ""))
+        if not ticket:
+            raise ExecutionContractError("MT5 returned no order ticket; submission outcome is unknown")
+        return ack_for(ticket, raw={"mode": self.mode, "symbol": intent.symbol})
 
     def _rules(self, symbol: str) -> InstrumentRules | None:
         try:
