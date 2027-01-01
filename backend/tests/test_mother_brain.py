@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from decimal import Decimal
 
 import support  # noqa: F401  (must be imported before app modules)
@@ -67,6 +68,30 @@ class MotherBrainTests(unittest.TestCase):
                 )
             )
         )
+
+    def test_mother_brain_reuses_the_authoritative_risk_approval_without_a_second_evaluation(self) -> None:
+        approved = RiskDecision(
+            verdict=RiskVerdict.ALLOW,
+            approved_size=Decimal("1"),
+            reasons=("account-bound risk gate approved",),
+        )
+        with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
+            decision = self.brain.decide(context(authoritative_risk=approved))
+        self.assertIs(decision.risk, approved)
+        self.assertIs(decision.command, DecisionCommand.TRADE)
+        self.assertTrue(decision.execution_permitted)
+
+    def test_mother_brain_cannot_override_an_injected_authoritative_risk_veto(self) -> None:
+        veto = RiskDecision(
+            verdict=RiskVerdict.BLOCK,
+            approved_size=Decimal("0"),
+            reasons=("account-bound risk gate veto",),
+        )
+        with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
+            decision = self.brain.decide(context(authoritative_risk=veto))
+        self.assertIs(decision.risk, veto)
+        self.assertIs(decision.command, DecisionCommand.BLOCK)
+        self.assertFalse(decision.execution_permitted)
 
     def test_happy_path_produces_trade(self) -> None:
         decision = self.brain.decide(context())
