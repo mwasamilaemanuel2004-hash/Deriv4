@@ -51,12 +51,18 @@ def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
 
 @router.get("/{venue}/{environment}/health", response_model=dict[str, object])
 def connection_health(
-    venue: str, environment: str, reader: AccountReader, db: DbSession
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     """The last probe result for this connection, or an honest "never checked"."""
     from app.accounts import health
 
-    view = health.current(db, user_id=reader.id, venue=venue, environment=environment)
+    view = health.current(
+        db, user_id=reader.id, venue=venue, environment=environment, connection_id=connection_id
+    )
     if view is None:
         return {
             "venue": venue,
@@ -70,12 +76,30 @@ def connection_health(
 
 @router.post("/{venue}/{environment}/health/check", response_model=dict[str, object])
 def connection_health_check(
-    venue: str, environment: str, reader: AccountReader, db: DbSession, base_url: str | None = None
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    base_url: str | None = None,
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     """Probe the venue once and record the outcome. A failure here is reported, not raised."""
     from app.accounts import health
 
-    return health.probe(db, user_id=reader.id, venue=venue, environment=environment, base_url=base_url)
+    try:
+        return health.probe(
+            db,
+            user_id=reader.id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+            base_url=base_url,
+        )
+    except health.ConnectionSelectionRequired as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "connection_selection_required", "message": str(exc)},
+        ) from exc
 
 
 @router.get("/{venue}/{environment}/instruments", response_model=dict[str, object])
@@ -142,16 +166,29 @@ def credential_history(
 
 
 @router.get("/{venue}/{environment}/live-readiness", response_model=dict[str, object])
-def live_readiness(venue: str, environment: str, reader: AccountReader, db: DbSession) -> dict[str, object]:
+def live_readiness(
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int | None = Query(default=None, gt=0),
+) -> dict[str, object]:
     """Which live state this account has earned, and which gate blocks the next one."""
     from app.execution import readiness
 
-    return readiness.evaluate(db, user_id=reader.id, venue=venue, environment=environment)
+    return readiness.evaluate(
+        db, user_id=reader.id, venue=venue, environment=environment, connection_id=connection_id
+    )
 
 
 @router.post("/{venue}/{environment}/live-activation", response_model=dict[str, object])
 def set_live_activation(
-    venue: str, environment: str, payload: LiveActivationIn, writer: AccountWriter, db: DbSession
+    venue: str,
+    environment: str,
+    payload: LiveActivationIn,
+    writer: AccountWriter,
+    db: DbSession,
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     """Turn live trading on or off for one account. Turning it on requires LIVE_READY and a typed confirmation."""
     from app.execution import readiness
@@ -164,6 +201,7 @@ def set_live_activation(
             LiveActivation.user_id == writer.id,
             LiveActivation.venue == venue,
             LiveActivation.environment == environment,
+            LiveActivation.connection_id == connection_id if connection_id is not None else LiveActivation.connection_id.is_(None),
         )
     ).scalar_one_or_none()
 
@@ -174,7 +212,9 @@ def set_live_activation(
                 status_code=400,
                 detail={"code": "confirmation_required", "message": f"confirm with {expected}"},
             )
-        state = readiness.evaluate(db, user_id=writer.id, venue=venue, environment=environment)
+        state = readiness.evaluate(
+            db, user_id=writer.id, venue=venue, environment=environment, connection_id=connection_id
+        )
         if state["state"] != readiness.LIVE_READY:
             raise HTTPException(
                 status_code=409,
@@ -185,8 +225,19 @@ def set_live_activation(
                     "blocking_gates": state["blocking_gates"],
                 },
             )
-        if row is None:
-            row = LiveActivation(user_id=writer.id, venue=venue, environment=environment)
+        selected_connection_id = state.get("connection_id")
+        if selected_connection_id is None:
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "connection_selection_required", "message": "select a verified connection"},
+            )
+        if row is None or row.connection_id != selected_connection_id:
+            row = LiveActivation(
+                user_id=writer.id,
+                venue=venue,
+                environment=environment,
+                connection_id=int(selected_connection_id),
+            )
             db.add(row)
         row.active = True
         row.activated_at = now
@@ -206,7 +257,13 @@ def set_live_activation(
         detail={"active": payload.active, "note": payload.note[:200]},
         db=db,
     )
-    return readiness.evaluate(db, user_id=writer.id, venue=venue, environment=environment)
+    return readiness.evaluate(
+        db,
+        user_id=writer.id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id or (row.connection_id if row is not None else None),
+    )
 
 
 @router.get("/provider-matrix", response_model=dict[str, object])
