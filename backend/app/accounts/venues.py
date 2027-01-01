@@ -1107,6 +1107,7 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         category="forex",
         required_method="Broker-approved MT5 terminal bridge or provider-documented API where offered",
+        documentation="https://www.exness.com/metatrader-5/",
         blocker=(
             "Exness publishes a Trading API with request signing and gateway/access-point "
             "resolution that is not implemented here, and no credentials have been "
@@ -1123,6 +1124,7 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         category="forex",
         required_method="broker-approved MT5 terminal bridge or provider-documented API; MT4 is out of scope",
+        documentation="https://www.weltrade.com/trading/platform/mt5/",
         blocker=(
             "No public retail API is documented for Weltrade. Connecting it needs either a "
             "broker-approved API agreement or the terminal bridge below."
@@ -1137,6 +1139,8 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         category="forex",
         required_method="cTrader Open API (OAuth2) or broker-approved MT5 terminal bridge",
+        documentation="https://pepperstone.com/en/platforms/metatrader-5",
+        documentation="https://cdn.icmarkets.com/uploads/SCB/Order_Execution_Policy.pdf",
         blocker=(
             "IC Markets is reached through cTrader or MT5, both of which need a terminal "
             "gateway. No retail REST API is documented for direct use."
