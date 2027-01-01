@@ -471,7 +471,13 @@ class CatalogueTests(unittest.TestCase):
             if entry["implemented"]:
                 self.assertTrue(entry["credential_fields"], entry["venue"])
             else:
-                self.assertEqual(entry["credential_fields"], [], entry["venue"])
+                if entry["venue"] == "mt5":
+                    self.assertEqual(
+                        {field["name"] for field in entry["credential_fields"]},
+                        {"login", "password", "server"},
+                    )
+                else:
+                    self.assertEqual(entry["credential_fields"], [], entry["venue"])
                 self.assertTrue(entry["blocker"], entry["venue"])
                 self.assertTrue(entry["required_method"], entry["venue"])
 
