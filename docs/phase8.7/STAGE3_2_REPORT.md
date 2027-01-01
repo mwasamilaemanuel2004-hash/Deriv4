@@ -9,6 +9,8 @@ Stage 3.2 extends the existing Phase 4 account store, the single `VENUES` catalo
 
 The provider catalogue now contains the 35 named providers from the project directives and earlier inventory. All provider identities and method requirements are represented in `backend/app/accounts/venues.py`; `provider_matrix.py` derives its output from that catalogue.
 
+The connection catalogue API returns provider-specific method evidence for API/REST, WebSocket, OAuth2, FIX, SDK, terminal, MCP and NO_API. The Connections UI displays each as `IMPLEMENTED`, `NOT_IMPLEMENTED` or `UNAVAILABLE`. For MT5, terminal and provider-approved NO_API are implemented in code, REST/API is unavailable, and MCP remains not implemented. A method is never offered merely because another provider supports it.
+
 | Provider group | Catalogue entries |
 |---|---|
 | Crypto exchanges (16) | Binance, OKX, Bybit, Coinbase, MEXC, Kraken, KuCoin, Gate.io, Bitget, HTX, Crypto.com Exchange, BingX, Deribit, Bitfinex, WhiteBIT, Phemex |
