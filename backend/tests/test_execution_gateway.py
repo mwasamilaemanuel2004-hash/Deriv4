@@ -29,6 +29,7 @@ from app.models import (
     AuditEvent,
     BrokerConnection,
     Execution,
+    ExecutionReconciliation,
     Order,
     OrderEvent,
     Position,
@@ -417,6 +418,12 @@ class SandboxGatewayTests(GatewayTestCase):
         self.assertTrue(second.replayed)
         self.assertEqual(first.order.id, second.order.id)
         self.assertEqual(submitted, ["sent"])
+        self.assertIsNotNone(first.reconciliation)
+        with SessionLocal() as db:
+            sweep = db.query(ExecutionReconciliation).filter_by(provider="fake-sandbox").one()
+        self.assertEqual(sweep.user_id, self.user_id)
+        self.assertEqual(sweep.connection_id, connection_id)
+        self.assertEqual(sweep.environment, "demo")
 
 
 class FillTests(GatewayTestCase):
