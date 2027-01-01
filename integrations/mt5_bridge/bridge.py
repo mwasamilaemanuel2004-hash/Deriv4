@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import threading
+import time
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from collections.abc import Callable
@@ -46,8 +47,35 @@ def signature_matches(expected_hex: str, header: str | None) -> bool:
     return hmac.compare_digest(expected, received)
 
 
-def expected_signature(raw: bytes) -> str:
-    return hmac.new(SECRET.encode(), raw, hashlib.sha256).hexdigest()
+def expected_signature(raw: bytes, timestamp: str, nonce: str) -> str:
+    signed = f"{timestamp}.{nonce}.".encode() + raw
+    return hmac.new(SECRET.encode(), signed, hashlib.sha256).hexdigest()
+
+
+_NONCE_LOCK = threading.Lock()
+_NONCES: dict[str, float] = {}
+
+
+def verify_request_signature(
+    raw: bytes, timestamp: str | None, nonce: str | None, signature: str | None, *, now: float | None = None
+) -> bool:
+    """Verify HMAC, a short timestamp window and a single-use nonce before touching MT5."""
+    if not timestamp or not timestamp.isdigit() or not nonce or len(nonce) < 16 or len(nonce) > 128:
+        return False
+    moment = time.time() if now is None else now
+    if abs(moment - int(timestamp)) > 60:
+        return False
+    expected = expected_signature(raw, timestamp, nonce)
+    if not signature_matches(expected, signature):
+        return False
+    with _NONCE_LOCK:
+        expired = [key for key, seen_at in _NONCES.items() if moment - seen_at > 120]
+        for key in expired:
+            _NONCES.pop(key, None)
+        if nonce in _NONCES:
+            return False
+        _NONCES[nonce] = moment
+    return True
 
 
 def _require_terminal() -> Any:
@@ -454,8 +482,13 @@ class Handler(BaseHTTPRequestHandler):
         if not SECRET:
             self._reply(503, {"ok": False, "error": "bridge secret is not configured"})
             return
-        if not signature_matches(expected_signature(raw), self.headers.get("X-Bridge-Signature")):
-            self._reply(401, {"ok": False, "error": "signature"})
+        if not verify_request_signature(
+            raw,
+            self.headers.get("X-Bridge-Timestamp"),
+            self.headers.get("X-Bridge-Nonce"),
+            self.headers.get("X-Bridge-Signature"),
+        ):
+            self._reply(401, {"ok": False, "error": "signature, timestamp or nonce"})
             return
         try:
             payload = json.loads(raw) if raw else {}
