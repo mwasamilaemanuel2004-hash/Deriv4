@@ -64,6 +64,7 @@ Until these acceptance gates pass, MT5 account verification and the account-scop
 - The gateway requires a server-issued, short-lived, one-order risk approval.
 - Risk approval is bound to owner, TradingAccount, BrokerConnection, provider, environment, strategy, symbol, side, quantity and notional.
 - The approval is revalidated against fresh account state, instrument rules and reconciliation state before submission, and atomically consumed once.
+- The live account context independently requires an owned, CONNECTED broker connection, a provider verification no older than 15 minutes, and the provider-reported `can_trade=true` flag; user-granted `READ_TRADE` / `FULL_TRADING` permission alone is insufficient.
 - Explicit per-connection live activation is required after readiness; it is audited and can be paused.
 - Withdrawal is prohibited. Funding/deposit/transfer capabilities are not claimed as implemented.
 - Binance and MT5 now have provider-specific account-scoped adapter code. Binance intentionally claims no VERIFIED submission capability until provider sandbox evidence is supplied and accepted. MT5 wires submit/status/cancel/fill methods but keeps `claims=()` and disconnected health, so the router refuses submission before the terminal bridge is called. Other provider catalogue entries do not become live adapters merely because their provider APIs exist.
