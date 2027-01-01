@@ -213,6 +213,8 @@ class Mt5BridgeContractTests(unittest.TestCase):
                 "volume_min": "0.01",
                 "volume_max": "100",
                 "volume_step": "0.01",
+                "trade_mode": 4,
+                "order_mode": 7,
             }]
 
         with patch("app.execution.providers.mt5_symbols", side_effect=fake_symbols):
@@ -226,6 +228,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual(rules.quantity_step, money("0.01", "step"))
         self.assertEqual({item.value for item in rules.order_types}, {"market", "limit", "stop"})
         self.assertEqual({item.value for item in rules.time_in_force}, {"gtc"})
+        self.assertEqual({item.value for item in rules.allowed_sides}, {"buy", "sell"})
         self.assertEqual({item.value for item in adapter.divisions}, {"forex", "crypto", "stocks", "commodities", "indices", "metals"})
         self.assertEqual(adapter.capabilities(), ())
         self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
