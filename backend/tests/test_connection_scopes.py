@@ -15,6 +15,7 @@ from app.accounts.scopes import (
     grant,
 )
 from app.accounts.venues import VENUES
+from app.execution.context import AccountContext
 
 
 def capabilities(venue: str):
@@ -130,3 +131,21 @@ def test_broker_catalogue_preserves_multiple_official_connection_routes():
     assert ava == {ConnectionMethod.API, ConnectionMethod.TERMINAL, ConnectionMethod.NO_API}
     fxcm = set(capabilities("fxcm").methods)
     assert fxcm == {ConnectionMethod.API, ConnectionMethod.FIX}
+
+
+def test_account_context_persists_the_provider_specific_connection_method():
+    def context(venue: str) -> AccountContext:
+        return AccountContext(
+            user_id=1,
+            venue=venue,
+            environment="demo",
+            connection_id=1,
+            connection_label="test",
+            permission="READ_ONLY",
+            strategy_key="test",
+        )
+
+    assert context("binance").method == "API"
+    assert context("deriv").method == "WEBSOCKET"
+    assert context("mt5").method == "TERMINAL"
+    assert context("ctrader").method == "OAUTH2"
