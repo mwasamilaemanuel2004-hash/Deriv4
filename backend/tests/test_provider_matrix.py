@@ -140,7 +140,7 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
     binance_methods = provider_matrix.connection_methods(VENUES["binance"])
     assert mt5_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
-    assert "Windows host" in mt5_methods["NO_API"]["detail"]
+    assert "isolated, broker-approved terminal gateway" in mt5_methods["NO_API"]["detail"]
     assert binance_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
     assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
     ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
@@ -169,7 +169,7 @@ def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_ada
 
 def test_deriv_websocket_is_not_misreported_as_rest():
     methods = provider_matrix.connection_methods(VENUES["deriv"])
-    assert methods["API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert methods["API"]["status"] == provider_matrix.UNAVAILABLE
     assert methods["WEBSOCKET"]["status"] == provider_matrix.IMPLEMENTED
 
 
