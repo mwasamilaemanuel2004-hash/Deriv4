@@ -509,9 +509,9 @@ class ExecutionGateway:
         state = self._state(order)
         if not lifecycle.is_working(state):
             return GatewayOutcome(order=order, state=state, reasons=("order is not working",))
-        adapter = self._adapter(order.provider)
+        adapter = self._adapter_for_order(session, order)
         if adapter is None or order.provider_order_id is None:
-            raise GatewayError("venue_unknown", "no venue adapter for this order")
+            raise GatewayError("venue_unknown", "no account-scoped venue adapter for this order")
 
         status = adapter.status(order.provider_order_id)
         fills = self._capture(session, order, adapter)
