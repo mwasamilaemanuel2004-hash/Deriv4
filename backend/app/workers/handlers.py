@@ -64,7 +64,38 @@ def _int(value: object, default: int) -> int:
         return default
 
 
+
 MAX_EVALUATION_BARS = 1500
+
+
+def _dataset_evidence_error(row: object, series: object, *, division: str, symbol: str) -> str | None:
+    """Reject evaluations whose persisted market-data lineage is incomplete.
+
+    Historical datasets may be old by design; freshness is reported separately
+    from research validity. This gate checks immutable provenance and the
+    dataset's quality state rather than applying an arbitrary age cutoff.
+    """
+    status = str(getattr(row, "status", ""))
+    if status != "verified":
+        return f"dataset status is {status or 'missing'}, expected verified"
+    digest = str(getattr(row, "content_hash", ""))
+    if len(digest) != 64:
+        return "dataset content hash is missing or malformed"
+    try:
+        int(digest, 16)
+    except ValueError:
+        return "dataset content hash is not hexadecimal"
+    lineage = getattr(row, "lineage", None) or {}
+    source = str(lineage.get("source", ""))
+    if not source or source != str(getattr(series, "source", "")):
+        return "dataset source lineage is missing or does not match the stored series"
+    if str(getattr(series, "division", "")) != division:
+        return "dataset division does not match the requested evaluation"
+    if str(getattr(series, "symbol", "")) != symbol:
+        return "dataset symbol does not match the requested evaluation"
+    if len(getattr(series, "prices", ())) < 2:
+        return "dataset has fewer than two usable observations"
+    return None
 
 
 def _complete_task(session: Session, job_name: str, status: str, detail: dict[str, object]) -> None:
@@ -507,6 +538,11 @@ class ChampionHandler:
                 status="skipped", detail={"reason": f"no dataset version for {division}/{symbol}"}
             )
         series = datasets.version_series(row)
+        evidence_error = _dataset_evidence_error(row, series, division=division, symbol=symbol)
+        if evidence_error:
+            detail = {"reason": evidence_error, "dataset_version": row.version, "dataset_hash": row.content_hash}
+            _complete_task(session, job.name, ResearchTaskStatus.BLOCKED.value, detail)
+            return HandlerResult(status="skipped", detail=detail)
         if len(series) > MAX_EVALUATION_BARS:
             series = series.slice(len(series) - MAX_EVALUATION_BARS)
         spec = strategies_module.build_spec(strategy_key)
