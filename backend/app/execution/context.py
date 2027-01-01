@@ -13,7 +13,7 @@ from dataclasses import dataclass as _dc
 
 from sqlalchemy.orm import Session
 
-from app.accounts import health as connection_health, venues
+from app.accounts import health as connection_health, scopes, venues
 from app.execution.contracts import ExecutionAdapter, ExecutionMode, VenueHealth
 from app.execution.credentials import CredentialUnavailable, trading_credential
 from app.execution.gateway import GatewayError
@@ -42,7 +42,8 @@ class AccountContext:
 
     @property
     def method(self) -> str:
-        return "API"
+        methods = scopes.capabilities_for(venues.spec_for(self.venue)).methods
+        return methods[0].value if methods else scopes.ConnectionMethod.MANUAL.value
 
     def as_public_dict(self) -> dict[str, object]:
         """Safe to persist and to return: identifiers only, never secret material."""
