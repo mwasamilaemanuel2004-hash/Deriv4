@@ -16,7 +16,7 @@ does not match the selected connection.
 - Connection method: terminal / provider-approved no-API bridge.
 - API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
 - Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
-- Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers; only account verification is wired into the existing connection service.
+- Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers. Account verification plus owner-scoped quote, positions and pending-order read endpoints are wired into the existing connection service.
 - Market and pending order, pending cancellation, position close, SL/TP modification and history bridge operations are implemented with broker pre-checks and volume/tick constraints. The account-scoped `Mt5AccountAdapter` wires submit, status, cancel and fill-capture methods, but its capability claims are empty and health is unverified; `LiveVenueAdapter` therefore refuses submission before any order reaches the terminal.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
@@ -26,7 +26,7 @@ The official `MetaTrader5` Python package controls a running MetaTrader 5 termin
 
 1. A dedicated, hardened Windows x64 host (Windows Server or a supported Windows workstation) with the broker's official MT5 terminal installed.
 2. The exact broker server name and a broker-issued demo account login and trading password.
-3. A Python runtime supported by the installed MetaTrader5 package, with the package installed on that same Windows host.
+3. Python 3.11 x64 with the official MetaTrader5 package installed on that same Windows host (`pip install -r integrations/mt5_bridge/requirements.txt`).
 4. A dedicated OS service identity, encrypted secret storage, restricted outbound network access, host monitoring and controlled terminal updates.
 5. One isolated terminal session / gateway worker per broker account. A worker must not reuse another user's terminal session or credentials.
 6. An authenticated, encrypted application-to-gateway channel. Do not expose the terminal or an unauthenticated bridge directly to the public internet.
@@ -69,7 +69,7 @@ The repository now contains an account-verification bridge implementation:
 - The bridge has handlers for account state, quotes, symbols, positions, pending orders, market and pending submission, pending cancellation, position close, SL/TP modification, and historical order/deal reads.
 
 The platform exposes verified MT5 quotes, positions and pending orders through `GET /api/connections/mt5/{environment}/quote?connection_id=...&symbol=...`, `/positions?connection_id=...` and `/pending-orders?connection_id=...`. The catalogue exposes MT5 under Forex, Crypto, Stocks, Commodities, Indices and Metals; only symbols actually returned by the selected broker terminal with valid instrument rules can pass execution preflight. These are read-only endpoints, owner-scoped and require provider verification no older than 15 minutes; non-MT5 providers return `capability_not_implemented` until their own position/order readers exist. Market/pending submissions use a deterministic client-order identity so uncertain retries cannot silently create a duplicate.
-- `app/accounts/venues.py` wires the read-only `Mt5Client` into the existing connection verification service. This can verify account identity and read account data when deployed with a real Windows terminal.
+- `app/accounts/venues.py` wires the `Mt5Client` into the existing connection service for account verification, quote reads, positions and pending-order snapshots when deployed with a real Windows terminal.
 - `app/execution/providers/__init__.py` builds an account-scoped `Mt5AccountAdapter` from the selected encrypted connection. It wires market/pending submit, status, cancel and fill capture, plus explicit close/SL-TP helper methods. Its `claims=()` and disconnected health keep it ineligible for live routing; the gateway refuses submission before the bridge is called.
 
 This is **not yet a production multi-account execution adapter**:
