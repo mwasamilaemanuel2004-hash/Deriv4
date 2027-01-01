@@ -108,6 +108,9 @@ class RiskApproval:
             raise RiskGateError("approval_expired", "this approval has expired")
         if connection_id is None:
             raise RiskGateError("account_state_unavailable", "the approval is not bound to an account")
+        bound_connection_id = int(self.detail.get("connection_id", 0))
+        if bound_connection_id != connection_id:
+            raise RiskGateError("approval_binding_mismatch", "the approval belongs to another broker connection")
         account_id = int(self.detail.get("account_id", 0))
         if account_id <= 0:
             raise RiskGateError("account_state_unavailable", "the approval has no TradingAccount binding")
@@ -398,6 +401,7 @@ def evaluate_order(
         profile=profile,
         detail={
             "account_id": account_id,
+            "connection_id": connection_id,
             "requested_quantity": str(quantity),
             "notional": str(proposed),
             "exposure_total": str(state.total_exposure),
