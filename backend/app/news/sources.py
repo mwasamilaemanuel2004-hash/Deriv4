@@ -67,8 +67,8 @@ _SOURCES: tuple[NewsSource, ...] = (
         state=SourceState.CREDENTIALS_MISSING,
         kind="filings",
         docs_url="https://www.sec.gov/edgar/sec-api-documentation",
-        credentials=("SEC_USER_AGENT",),
-        notes="Filings need a declared user agent; none is configured.",
+        credentials=("SEC_USER_AGENT", "SEC_COMPANY_CIK"),
+        notes="Read-only SEC EDGAR adapter is implemented; operator User-Agent and company CIK are required.",
     ),
     NewsSource(
         key="market_news",
