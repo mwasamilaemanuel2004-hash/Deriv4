@@ -171,11 +171,7 @@ class LiveApprovalTests(unittest.TestCase):
         )
         self.assertEqual(stored.status_code, 201, stored.text)
         self.connection_id = int(stored.json()["connection_id"])
-        with SessionLocal() as db:
-            account = db.get(TradingAccount, self.account_id)
-            assert account is not None
-            account.connection_id = self.connection_id
-            db.commit()
+        legacy_account_id = self.account_id
         with SessionLocal() as db:
             verified = connection_service.verify(
                 db,
@@ -186,6 +182,19 @@ class LiveApprovalTests(unittest.TestCase):
                 base_url=self.base_url,
             )
             self.assertEqual(verified.status, connection_service.STATUS_CONNECTED)
+        with SessionLocal() as db:
+            mapped = db.query(TradingAccount).filter_by(
+                user_id=self.user_id, connection_id=self.connection_id
+            ).one()
+            self.account_id = mapped.id
+            snapshots = db.query(PortfolioSnapshot).filter_by(account_id=legacy_account_id).all()
+            for snapshot in snapshots:
+                snapshot.account_id = self.account_id
+                snapshot.provenance = f"provider:binance:{self.connection_id}"
+            legacy = db.get(TradingAccount, legacy_account_id)
+            if legacy is not None:
+                db.delete(legacy)
+            db.commit()
         with SessionLocal() as db:
             db.add(
                 ConnectionHealth(
