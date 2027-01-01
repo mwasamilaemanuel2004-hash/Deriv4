@@ -173,6 +173,48 @@ class InstrumentPersistenceTests(unittest.TestCase):
         instruments.clear_cache()
         self.assertIsNone(instruments.cached("binance", self.session))
 
+    def test_persisted_custom_expiry_survives_cache_restart(self):
+        now = datetime.now(UTC)
+        snapshot = instruments.refresh(
+            "binance",
+            base_url="http://unused",
+            fetch=lambda _u: EXCHANGE_INFO,
+            now=now - timedelta(minutes=10),
+            session=self.session,
+            ttl=timedelta(minutes=30),
+        )
+        self.assertFalse(snapshot.is_stale(now, timedelta(hours=1)))
+        instruments.clear_cache()
+        restored = instruments.cached("binance", self.session, now=now)
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored.expires_at, snapshot.expires_at)
+        self.assertFalse(restored.is_stale(now, timedelta(hours=1)))
+
+    def test_persisted_expiry_refuses_rules_even_when_caller_ttl_is_longer(self):
+        now = datetime.now(UTC)
+        instruments.refresh(
+            "binance",
+            base_url="http://unused",
+            fetch=lambda _u: EXCHANGE_INFO,
+            now=now - timedelta(minutes=10),
+            session=self.session,
+            ttl=timedelta(minutes=5),
+        )
+        instruments.clear_cache()
+        restored = instruments.cached("binance", self.session, now=now)
+        self.assertIsNotNone(restored)
+        self.assertTrue(restored.is_stale(now, timedelta(hours=1)))
+        self.assertTrue(
+            instruments.check_order(
+                restored,
+                symbol="BTCUSDT",
+                quantity=Decimal("0.001"),
+                price=Decimal("60000"),
+                now=now,
+                ttl=timedelta(hours=1),
+            )
+        )
+
 
 class AccountSyncTests(unittest.TestCase):
     @classmethod
