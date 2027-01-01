@@ -25,7 +25,7 @@ from app.execution.context import resolve_account_context
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.risk_gate import RiskGateError, evaluate_order
 from app.main import app
-from app.models import Execution, Order, PortfolioSnapshot, TradingAccount
+from app.models import BrokerConnection, Execution, LiveActivation, Order, PortfolioSnapshot, TradingAccount
 from app.orchestration.risk_profiles import USER
 
 PASSWORD = "password1234"
@@ -143,6 +143,19 @@ class LiveApprovalTests(unittest.TestCase):
         settings.__dict__["live_trading_enabled"] = True
         self.user_id, token = register(self.client, f"s31-{self._testMethodName}@example.com")
         self.account_id = seed_account(self.user_id)
+        with SessionLocal() as db:
+            db.add(
+                BrokerConnection(
+                    user_id=self.user_id,
+                    provider="oanda",
+                    environment="live",
+                    label="separate-id-fixture",
+                    status="configured_unverified",
+                    encrypted_credentials="fixture-only",
+                    metadata_json={"permission": "READ_ONLY"},
+                )
+            )
+            db.commit()
         seed_rules()
         stored = self.client.post(
             "/api/connections",
@@ -156,6 +169,7 @@ class LiveApprovalTests(unittest.TestCase):
             },
         )
         self.assertEqual(stored.status_code, 201, stored.text)
+        self.connection_id = int(stored.json()["connection_id"])
         self.token = token
 
     def tearDown(self) -> None:
@@ -203,7 +217,8 @@ class LiveApprovalTests(unittest.TestCase):
             return evaluate_order(
                 db,
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 venue="binance",
                 environment="live",
                 strategy_key=params["strategy"],
@@ -225,26 +240,112 @@ class LiveApprovalTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, "risk_approval_required")
 
+    def test_live_order_requires_owner_activation_after_risk_approval(self):
+        scoped = self.scoped()
+        approval = self.approval()
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            self.gateway().submit(
+                db,
+                user_id=self.user_id,
+                intent=self.intent(),
+                risk_context=None,
+                account=scoped,
+                approval=approval,
+            )
+        self.assertEqual(caught.exception.code, "live_not_activated")
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Order).count(), 0)
+
+    def test_multiple_same_provider_connections_keep_activation_isolated(self):
+        scoped = self.scoped()
+        approval = self.approval()
+        with SessionLocal() as db:
+            other = BrokerConnection(
+                user_id=self.user_id,
+                provider="binance",
+                environment="live",
+                label="secondary",
+                status="configured_unverified",
+                encrypted_credentials="fixture-only",
+                metadata_json={"permission": "FULL_TRADING"},
+            )
+            db.add(other)
+            db.flush()
+            db.add(
+                LiveActivation(
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=other.id,
+                    active=True,
+                    activated_at=datetime.now(UTC),
+                )
+            )
+            db.commit()
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            self.gateway().submit(
+                db,
+                user_id=self.user_id,
+                intent=self.intent(),
+                risk_context=None,
+                account=scoped,
+                approval=approval,
+            )
+        self.assertEqual(caught.exception.code, "live_not_activated")
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Order).count(), 0)
+        readiness = self.client.get(
+            "/api/connections/binance/live/live-readiness",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual(readiness.status_code, 200, readiness.text)
+        self.assertEqual(readiness.json()["state"], "LIVE_BLOCKED")
+        self.assertIn("connection_selection_unambiguous", readiness.json()["blocking_gates"])
+        self.assertEqual(readiness.json()["matching_connections"], 2)
+        selected = self.client.get(
+            "/api/connections/binance/live/live-readiness",
+            headers={"Authorization": f"Bearer {self.token}"},
+            params={"connection_id": self.connection_id},
+        )
+        self.assertEqual(selected.status_code, 200, selected.text)
+        self.assertTrue(selected.json()["gates"]["connection_selection_unambiguous"]["passed"])
+        self.assertFalse(selected.json()["activation"]["active"])
+
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
         later = approval.expires_at + timedelta(seconds=1)
         with SessionLocal() as db:
             self.assertFalse(
                 approval.matches(
-                    self.intent(), user_id=self.user_id, connection_id=self.account_id, now=later
+                    self.intent(), user_id=self.user_id, connection_id=self.connection_id, now=later
                 )
             )
             with self.assertRaises(RiskGateError) as caught:
                 approval.revalidate(
-                    db, connection_id=self.account_id, venue="binance", symbol="BTCUSDT", now=later
+                    db, connection_id=self.connection_id, venue="binance", symbol="BTCUSDT", now=later
                 )
         self.assertEqual(caught.exception.code, "approval_expired")
+
+    def test_approval_records_distinct_trading_and_broker_account_ids(self):
+        approval = self.approval()
+        self.assertEqual(approval.detail["account_id"], self.account_id)
+        self.assertEqual(approval.detail["connection_id"], self.connection_id)
+        self.assertNotEqual(self.account_id, self.connection_id)
+
+    def test_revalidation_refuses_a_different_broker_connection(self):
+        approval = self.approval()
+        with SessionLocal() as db, self.assertRaises(RiskGateError) as caught:
+            approval.revalidate(db, connection_id=self.connection_id + 1, venue="binance", symbol="BTCUSDT")
+        self.assertEqual(caught.exception.code, "approval_binding_mismatch")
 
     def test_an_approval_for_another_account_is_rejected(self):
         approval = self.approval()
         self.assertFalse(
             approval.matches(
-                self.intent(), user_id=self.user_id, connection_id=self.account_id + 1, now=datetime.now(UTC)
+                self.intent(),
+                user_id=self.user_id,
+                connection_id=self.connection_id + 1,
+                now=datetime.now(UTC),
             )
         )
 
@@ -254,7 +355,7 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(strategy="mean_reversion"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -265,7 +366,7 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(symbol="ETHUSDT"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -276,7 +377,7 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(quantity="0.0007"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -290,7 +391,7 @@ class LiveApprovalTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertTrue(consumed.consume(db, order_id=3))
             with self.assertRaises(RiskGateError) as caught:
-                consumed.revalidate(db, connection_id=self.account_id, venue="binance", symbol="BTCUSDT")
+                consumed.revalidate(db, connection_id=self.connection_id, venue="binance", symbol="BTCUSDT")
         self.assertEqual(caught.exception.code, "approval_consumed")
 
     def test_concurrent_claims_allow_exactly_one_winner(self):
@@ -344,7 +445,8 @@ class LiveApprovalTests(unittest.TestCase):
                 evaluate_order(
                     db,
                     user_id=self.user_id,
-                    connection_id=self.account_id,
+                    account_id=self.account_id,
+                    connection_id=self.connection_id,
                     venue="binance",
                     environment="live",
                     strategy_key="breakout",
@@ -590,6 +692,7 @@ class RiskProfileApiTests(unittest.TestCase):
             evaluate_order(
                 db,
                 user_id=self.user_id,
+                account_id=self.account_id,
                 connection_id=self.account_id,
                 venue="binance",
                 environment="live",

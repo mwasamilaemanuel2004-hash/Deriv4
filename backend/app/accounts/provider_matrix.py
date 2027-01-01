@@ -2,9 +2,8 @@
 
 Phase 7/8 carried this idea as `app/capabilities.py` (16 capabilities x 35 providers). Phase 4 already owns two things
 that must not be duplicated: the capability *registry* (`app/capabilities/`, with its activation gate) and the venue
-*catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). So this module adds nothing new to either - it
-derives per-venue rows from the `VenueSpec` itself plus the test suite, and lists the catalogued-only providers that
-neither line can reach.
+*catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). This module derives per-venue rows from that single
+catalogue and the execution gateway; it does not maintain a second provider list.
 
 Rules kept in code:
   * `VERIFIED` and `ACTIVE` require evidence, and `validate()` refuses them without it.
@@ -59,28 +58,8 @@ CAPABILITIES = (
     "funding",
 )
 
-#: Providers a directive names that neither line ships an adapter for. Kept here so the answer to "can we trade
-#: KuCoin?" is a row, not a guess.
-CATALOGUED_ONLY: tuple[tuple[str, str, str], ...] = (
-    ("kucoin", "KuCoin", "exchange"),
-    ("gate", "Gate.io", "exchange"),
-    ("bitget", "Bitget", "exchange"),
-    ("htx", "HTX", "exchange"),
-    ("crypto_com", "Crypto.com", "exchange"),
-    ("bingx", "BingX", "exchange"),
-    ("deribit", "Deribit", "exchange"),
-    ("bitfinex", "Bitfinex", "exchange"),
-    ("whitebit", "WhiteBIT", "exchange"),
-    ("phemex", "Phemex", "exchange"),
-    ("fxcm", "FXCM", "broker"),
-    ("xm", "XM", "broker"),
-    ("fp_markets", "FP Markets", "broker"),
-    ("tickmill", "Tickmill", "broker"),
-    ("admirals", "Admirals", "broker"),
-    ("hfm", "HFM", "broker"),
-    ("avatrade", "AvaTrade", "broker"),
-    ("roboforex", "RoboForex", "broker"),
-)
+#: Provider identity and connection requirements come only from app/accounts/venues.py VENUES.
+
 
 TESTS_DIR = Path(__file__).resolve().parents[2] / "tests"
 
@@ -120,38 +99,59 @@ def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
 
 
 def connection_methods(spec) -> dict[str, dict[str, object]]:
-    """Which connection methods exist for this provider, honestly labelled.
-
-    Only REST is implemented, and only where the venue is implemented. The terminal, browser, desktop, local connector
-    and MCP methods are enumerated because the platform must distinguish "not built" from "impossible": a provider whose
-    API is absent may still have an official terminal, so the row says NOT_IMPLEMENTED, not UNAVAILABLE.
-    """
+    """Classify only methods declared by the authoritative provider catalogue."""
     methods: dict[str, dict[str, object]] = {}
+    supported = set(scopes.capabilities_for(spec).methods)
+    implemented = {
+        scopes.ConnectionMethod.API: spec.implemented and spec.venue != "deriv",
+        scopes.ConnectionMethod.WEBSOCKET: spec.implemented and spec.venue == "deriv",
+    }
     for method in scopes.ConnectionMethod:
-        if method is scopes.ConnectionMethod.API:
-            implemented = bool(spec.implemented)
-            methods[method.value] = {
-                "status": IMPLEMENTED if implemented else NOT_IMPLEMENTED,
-                "detail": "REST with key or signed requests"
-                if implemented
-                else (spec.blocker or "no connector"),
-            }
-        elif method is scopes.ConnectionMethod.TERMINAL:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": "no terminal bridge is implemented; MT4/MT5 need a local connector with a bridge EA",
-            }
-        elif method is scopes.ConnectionMethod.MCP:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": "MCP servers are not implemented; a configured URL is not a client",
-            }
+        if method is scopes.ConnectionMethod.MCP:
+            status = NOT_IMPLEMENTED
+            detail = "platform MCP client/server integration is not implemented"
+        elif method not in supported:
+            status = UNAVAILABLE
+            detail = "no provider-specific route for this method is declared in the authoritative catalogue"
+        elif implemented.get(method, False):
+            status = IMPLEMENTED
+            detail = (
+                "existing Deriv WebSocket account authorization client"
+                if method is scopes.ConnectionMethod.WEBSOCKET
+                else "existing authenticated REST account client"
+            )
         else:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": f"no {method.value.lower()} connector is implemented",
-            }
+            status = NOT_IMPLEMENTED
+            detail = "provider-specific connection method is documented but its production adapter is not implemented"
+            if method in (scopes.ConnectionMethod.TERMINAL, scopes.ConnectionMethod.NO_API):
+                detail += "; requires an isolated, broker-approved terminal gateway"
+            elif method is scopes.ConnectionMethod.OAUTH2:
+                detail += "; OAuth2 authorization, token refresh and revocation lifecycle are required"
+            elif method is scopes.ConnectionMethod.FIX:
+                detail += "; FIX session, certification and broker credentials are required"
+            elif method is scopes.ConnectionMethod.WEBSOCKET:
+                detail += "; provider WebSocket authentication and reconnect lifecycle are required"
+        methods[method.value] = {"status": status, "detail": detail}
     return methods
+
+def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
+    """Catalogued-only providers have no verified provider-specific connection implementation."""
+    return {
+        method.value: {
+            "status": (
+                UNAVAILABLE
+                if method
+                in (
+                    scopes.ConnectionMethod.NO_API,
+                    scopes.ConnectionMethod.OAUTH2,
+                    scopes.ConnectionMethod.SDK,
+                )
+                else NOT_IMPLEMENTED
+            ),
+            "detail": "catalogued only; provider-specific connection method is not verified",
+        }
+        for method in scopes.ConnectionMethod
+    }
 
 
 def _venue_rows(spec) -> list[Capability]:
@@ -161,6 +161,17 @@ def _venue_rows(spec) -> list[Capability]:
     adapter_evidence = (
         f"app/accounts/venues.py VenueSpec({venue})" if spec.implemented else (spec.blocker or "no client")
     )
+    # VenueSpec.supports_orders describes provider capability, not shipped execution code.
+    # Execution capabilities below are derived from the gateway's evidence-backed claims.
+    # Catalogue order support is not an execution adapter. Derive execution capabilities
+    # from the exact gateway that would receive an order, not from VenueSpec.supports_orders.
+    from app.execution.contracts import ExecutionCapability
+    from app.execution.factory import describe_gateway
+
+    gateway = describe_gateway()
+    claims = set(gateway.get("capabilities", {}).get(venue, []))
+    sandbox_submit = ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION.value in claims
+    live_submit = ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in claims
     statuses: dict[str, tuple[str, str]] = {
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
@@ -175,55 +186,47 @@ def _venue_rows(spec) -> list[Capability]:
             if instruments.cached(venue)
             else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
         ),
-        "submit": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
-        "order_lookup": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
-        "cancel": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "submit": (
+            (VERIFIED, "gateway adapter claims verified_order_submission")
+            if live_submit
+            else (TESTED, "gateway adapter claims verified_sandbox_submission; live submission is not claimed")
+            if sandbox_submit
+            else (
+                NOT_IMPLEMENTED,
+                "catalogue order support is not proof; no provider gateway adapter currently claims verified submission",
+            )
+        ),
+        "order_lookup": (VERIFIED, "gateway adapter claims verified_order_status")
+        if ExecutionCapability.VERIFIED_ORDER_STATUS.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified order-status access"),
+        "cancel": (NOT_IMPLEMENTED, "no provider-specific cancellation capability is registered in the execution gateway"),
         "balance": (IMPLEMENTED, "VenueClient balance")
         if spec.implemented
         else (NOT_IMPLEMENTED, "no client"),
-        "executions": (NOT_IMPLEMENTED, "fills are not read back; port Phase 8 execution work in stage 3"),
-        "positions": (NOT_IMPLEMENTED, "positions are not synchronised yet"),
-        "reconciliation": (NOT_IMPLEMENTED, "port the Phase 7/8 reconciliation worker in stage 2"),
-        "fees": (NOT_IMPLEMENTED, "fees are not parsed from fills"),
-        "funding": (UNAVAILABLE, "no provider publishes a third-party funding API"),
+        "executions": (VERIFIED, "gateway adapter claims verified_fill_capture")
+        if ExecutionCapability.VERIFIED_FILL_CAPTURE.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified fill capture"),
+        "positions": (VERIFIED, "gateway adapter claims verified_position_access")
+        if ExecutionCapability.VERIFIED_POSITION_ACCESS.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified position access"),
+        "reconciliation": (VERIFIED, "gateway adapter claims verified_reconciliation")
+        if ExecutionCapability.VERIFIED_RECONCILIATION.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified reconciliation"),
+        "fees": (NOT_IMPLEMENTED, "provider fill fee/commission parsing is not integrated"),
+        "funding": (NOT_IMPLEMENTED, "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled"),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
 
 
-def _catalogued_rows(provider_id: str, blocker: str) -> list[Capability]:
-    rows: list[Capability] = []
-    for capability in CAPABILITIES:
-        if capability == "provider_listed":
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, "not in VENUES; catalogued here only"))
-        elif capability == "adapter_code":
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
-        elif capability in ("sandbox_connection", "live_authentication"):
-            rows.append(_row(provider_id, capability, DATA_REQUIRED, "no adapter, so nothing to probe"))
-        elif capability == "funding":
-            rows.append(_row(provider_id, capability, UNAVAILABLE, "no provider funding API"))
-        else:
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
-    return rows
-
-
 def matrix(provider_id: str) -> list[Capability]:
-    for spec in VENUES.values():
-        if spec.venue == provider_id:
-            return _venue_rows(spec)
-    for row_id, _title, _category in CATALOGUED_ONLY:
-        if row_id == provider_id:
-            return _catalogued_rows(row_id, f"catalogued only: {row_id} has no adapter in this repository")
-    raise KeyError(provider_id)
+    spec = VENUES.get(provider_id)
+    if spec is None:
+        raise KeyError(provider_id)
+    return _venue_rows(spec)
 
 
 def provider_ids() -> list[str]:
-    return [spec.venue for spec in VENUES.values()] + [row_id for row_id, _t, _c in CATALOGUED_ONLY]
+    return [spec.venue for spec in VENUES.values()]
 
 
 def all_matrices() -> list[dict[str, object]]:
@@ -236,19 +239,9 @@ def all_matrices() -> list[dict[str, object]]:
                 "category": spec.group,
                 "implemented": spec.implemented,
                 "supports_orders": spec.supports_orders,
+                "execution_adapter": spec.execution_adapter,
                 "connection_methods": connection_methods(spec),
                 "capabilities": [row.as_dict() for row in _venue_rows(spec)],
-            }
-        )
-    for provider_id, title, category in CATALOGUED_ONLY:
-        rows.append(
-            {
-                "provider_id": provider_id,
-                "title": title,
-                "category": category,
-                "implemented": False,
-                "supports_orders": False,
-                "capabilities": [row.as_dict() for row in _catalogued_rows(provider_id, "no adapter")],
             }
         )
     return rows

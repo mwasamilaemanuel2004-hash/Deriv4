@@ -16,6 +16,7 @@ import hashlib
 import hmac
 import json
 import os
+import threading
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -53,15 +54,27 @@ def _require_terminal() -> Any:
     return mt5
 
 
-def connect() -> None:
+def connect(credentials: dict) -> dict:
+    """Authenticate the exact account carried by this signed request; never reuse a global login."""
     terminal = _require_terminal()
-    if not terminal.initialize(
-        path=os.environ.get("MT5_TERMINAL_PATH"),
-        login=int(os.environ["MT5_LOGIN"]),
-        password=os.environ["MT5_PASSWORD"],
-        server=os.environ["MT5_SERVER"],
-    ):
+    login_text = str(credentials.get("login", "")).strip()
+    password = str(credentials.get("password", ""))
+    server = str(credentials.get("server", "")).strip()
+    if not login_text.isdigit() or not password or not server:
+        raise ValueError("login, password and exact broker server are required")
+    login = int(login_text)
+    terminal.shutdown()
+    kwargs: dict[str, object] = {"login": login, "password": password, "server": server}
+    path = os.environ.get("MT5_TERMINAL_PATH", "").strip()
+    if path:
+        kwargs["path"] = path
+    if not terminal.initialize(**kwargs):
         raise RuntimeError(f"mt5.initialize failed: {terminal.last_error()}")
+    info = terminal.account_info()
+    if info is None or int(info.login) != login or str(info.server) != server:
+        terminal.shutdown()
+        raise RuntimeError("MT5 session does not match requested login/server")
+    return {"login": int(info.login), "server": str(info.server)}
 
 
 def quote(symbol: str) -> dict:
@@ -91,6 +104,10 @@ def account() -> dict:
         "balance": info.balance,
         "equity": info.equity,
         "currency": info.currency,
+        "margin": info.margin,
+        "free_margin": info.margin_free,
+        "trade_allowed": bool(info.trade_allowed),
+        "trade_expert": bool(info.trade_expert),
     }
 
 
@@ -128,18 +145,34 @@ def order(symbol: str, side: str, volume: str) -> dict:
 HANDLERS: dict[str, Callable[..., dict]] = {"quote": quote, "account": account, "order": order}
 
 
+_TERMINAL_LOCK = threading.RLock()
+
+
 def dispatch(action: str, payload: dict) -> dict:
-    """Route a verified request. Kept separate so tests can assert it is never reached unsigned."""
+    """Authenticate the selected account before any MT5 read or trade; serialize terminal access."""
     handler = HANDLERS.get(action)
     if handler is None:
         return {"ok": False, "error": f"unknown action {action!r}"}
-    if action == "quote":
-        return handler(str(payload.get("symbol", "")))
-    if action == "order":
-        return handler(
-            str(payload.get("symbol", "")), str(payload.get("side", "")), str(payload.get("volume", ""))
-        )
-    return handler()
+    credentials = payload.get("credentials")
+    if not isinstance(credentials, dict):
+        return {"ok": False, "error": "per-account credentials are required"}
+    try:
+        with _TERMINAL_LOCK:
+            identity = connect(credentials)
+            if action == "quote":
+                result = handler(str(payload.get("symbol", "")))
+            elif action == "order":
+                result = handler(
+                    str(payload.get("symbol", "")), str(payload.get("side", "")), str(payload.get("volume", ""))
+                )
+            else:
+                result = handler()
+            if result.get("ok"):
+                result["account_login"] = identity["login"]
+                result["account_server"] = identity["server"]
+            return result
+    except Exception as exc:  # noqa: BLE001 - typed refusal, never a fabricated success
+        return {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -182,7 +215,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port: int = PORT) -> None:
-    connect()
+    if not SECRET:
+        raise RuntimeError("BRIDGE_SECRET must be set before the MT5 bridge starts")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 

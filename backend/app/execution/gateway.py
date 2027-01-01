@@ -23,8 +23,9 @@ Order of authority, and why it is that order:
 9. **Submission, capture, reconciliation** walk the lifecycle and record every
    edge in ``order_events``.
 
-Nothing in this module talks to a network. A real venue is reachable only through
-an adapter, and the only adapter in this release is the simulator.
+The gateway itself does not perform network I/O. Paper uses the deterministic simulator; live execution may
+receive one account-scoped adapter resolved from that user's encrypted connection. The adapter must independently
+prove the capabilities required by the router before any live order can be transmitted.
 """
 
 from __future__ import annotations
@@ -66,7 +67,15 @@ from app.execution.sizing import SizingOutcome, size_position
 from app.intelligence import temperament as temperament_rules
 from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
-from app.models import Execution, ExecutionReconciliation, Order, OrderEvent, Position
+from app.models import (
+    BrokerConnection,
+    Execution,
+    ExecutionReconciliation,
+    LiveActivation,
+    Order,
+    OrderEvent,
+    Position,
+)
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 from app.security.audit import record_audit
 
@@ -208,7 +217,41 @@ class ExecutionGateway:
             moment=moment,
         )
 
+        if intent.mode is ExecutionMode.LIVE:
+            selected_connection_id = getattr(context, "connection_id", None)
+            selected_connection = session.scalar(
+                select(BrokerConnection.id).where(
+                    BrokerConnection.id == selected_connection_id,
+                    BrokerConnection.user_id == user_id,
+                    BrokerConnection.provider == getattr(context, "venue", ""),
+                    BrokerConnection.environment == getattr(context, "environment", "live"),
+                )
+            )
+            if selected_connection is None:
+                raise GatewayError(
+                    "connection_not_found",
+                    "live execution requires an owned connection matching the selected provider and environment",
+                )
+            activation = session.execute(
+                select(LiveActivation).where(
+                    LiveActivation.user_id == user_id,
+                    LiveActivation.venue == getattr(context, "venue", ""),
+                    LiveActivation.environment == getattr(context, "environment", "live"),
+                    LiveActivation.connection_id == selected_connection_id,
+                    LiveActivation.active.is_(True),
+                )
+            ).scalar_one_or_none()
+            if activation is None:
+                raise GatewayError(
+                    "live_not_activated",
+                    "the account owner has not activated live trading for this venue and environment",
+                )
+
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
+        if context is not None:
+            order.connection_id = getattr(context, "connection_id", None)
+            order.connection_label = getattr(context, "connection_label", None)
+            order.connection_method = getattr(context, "method", None)
         session.add(order)
         try:
             session.commit()

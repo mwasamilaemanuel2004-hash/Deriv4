@@ -27,6 +27,7 @@ if not os.environ.get("TOKEN_ENCRYPTION_KEY"):
 
     os.environ["TOKEN_ENCRYPTION_KEY"] = Fernet.generate_key().decode()
 
+from app.config import settings  # noqa: E402
 from app.database import SessionLocal, engine  # noqa: E402
 from app.migrations import run_migrations  # noqa: E402
 from app.security import ensure_default_roles  # noqa: E402
@@ -68,6 +69,7 @@ def head_revision() -> str:
 def fresh_database() -> None:
     """Recreate the database from migrations and seed the built-in roles."""
 
+    settings.__dict__["live_trading_enabled"] = False
     _remove_database_file()
     run_migrations()
     with SessionLocal() as db:

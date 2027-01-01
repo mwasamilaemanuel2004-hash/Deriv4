@@ -160,6 +160,79 @@ describe("ConnectionsPanel", () => {
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
   });
 
+  it("selects the exact stored account when verifying multiple connections", async () => {
+    const accounts = [
+      { ...connected, connection_id: 11, label: "primary" },
+      { ...connected, connection_id: 22, label: "secondary", account_id: "binance:secondary" },
+    ];
+    api.mockImplementation(async (path: string) => {
+      if (path === "/connections/catalogue") return catalogue;
+      if (path === "/connections") return accounts;
+      return accounts[1];
+    });
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
+    const selector = await screen.findByLabelText("Stored account");
+    fireEvent.change(selector, { target: { value: "22" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify with venue/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/verify?label=secondary"),
+      ).toBe(true);
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Check connection health/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/health/check?connection_id=22"),
+      ).toBe(true);
+    });
+  });
+
+  it("activates and pauses live trading only for the selected connection", async () => {
+    const account = { ...connected, connection_id: 11, label: "primary" };
+    api.mockImplementation(async (path: string, init?: { body?: string }) => {
+      if (path === "/connections/catalogue") return catalogue;
+      if (path === "/connections") return [account];
+      if (path.includes("/live-readiness")) {
+        return { state: "LIVE_READY", blocking_gates: [], activation: { active: false } };
+      }
+      if (path.includes("/live-activation")) {
+        const body = JSON.parse(init?.body ?? "{}");
+        return {
+          state: body.active ? "LIVE_ACTIVE" : "LIVE_READY",
+          blocking_gates: [],
+          activation: { active: body.active },
+        };
+      }
+      return account;
+    });
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
+    const confirmation = await screen.findByLabelText("Type LIVE:binance:demo to activate this account");
+    fireEvent.change(confirmation, { target: { value: "LIVE:binance:demo" } });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole("button", { name: /Activate live trading for this account/ }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false);
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Activate live trading for this account/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/live-activation?connection_id=11"),
+      ).toBe(true);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Pause live trading for this account/ }));
+    await waitFor(() => {
+      const pauseCall = api.mock.calls.find(
+        ([path, init]) =>
+          path === "/connections/binance/demo/live-activation?connection_id=11" &&
+          JSON.parse(init?.body ?? "{}").active === false,
+      );
+      expect(pauseCall).toBeTruthy();
+    });
+  });
+
   it("states that withdrawal is never granted", async () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));

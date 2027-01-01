@@ -37,7 +37,15 @@ interface Provider {
   notes: string;
 }
 
+interface LiveReadiness {
+  state: string;
+  blocking_gates: string[];
+  activation: { active: boolean };
+}
+
 interface Connection {
+  connection_id: number;
+  label: string;
   venue: string;
   title: string;
   category: string;
@@ -94,6 +102,10 @@ export function ConnectionsPanel() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedConnectionId, setSelectedConnectionId] = useState<number | null>(null);
+  const [label, setLabel] = useState("primary");
+  const [liveReadiness, setLiveReadiness] = useState<LiveReadiness | null>(null);
+  const [liveConfirm, setLiveConfirm] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [environment, setEnvironment] = useState("demo");
   const [permission, setPermission] = useState("READ_ONLY");
@@ -128,12 +140,49 @@ export function ConnectionsPanel() {
   }, [providers]);
 
   const active = providers.find((provider) => provider.venue === selected) ?? null;
-  const stored = connections.find((connection) => connection.venue === selected && connection.environment === environment) ?? null;
+  const storedConnections = connections.filter(
+    (connection) => connection.venue === selected && connection.environment === environment,
+  );
+  const stored =
+    storedConnections.find((connection) => connection.connection_id === selectedConnectionId) ??
+    storedConnections[0] ??
+    null;
+
+  useEffect(() => {
+    setLiveConfirm("");
+    if (!active || !stored) {
+      setLiveReadiness(null);
+      return;
+    }
+    let current = true;
+    api<LiveReadiness>(
+      `/connections/${active.venue}/${environment}/live-readiness?connection_id=${stored.connection_id}`,
+    )
+      .then((result) => {
+        if (current) {
+          setLiveReadiness(
+            result && typeof result.state === "string" && result.activation ? result : null,
+          );
+        }
+      })
+      .catch(() => {
+        if (current) setLiveReadiness(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [active?.venue, environment, stored?.connection_id]);
 
   function choose(provider: Provider) {
     setSelected(provider.venue);
     setValues({});
-    setEnvironment(provider.environments.includes("demo") ? "demo" : provider.environments[0]);
+    const nextEnvironment = provider.environments.includes("demo") ? "demo" : provider.environments[0];
+    setEnvironment(nextEnvironment);
+    const existing = connections.find(
+      (connection) => connection.venue === provider.venue && connection.environment === nextEnvironment,
+    );
+    setSelectedConnectionId(existing?.connection_id ?? null);
+    setLabel(existing?.label ?? "primary");
     setPermission("READ_ONLY");
     setNotice(null);
   }
@@ -143,15 +192,18 @@ export function ConnectionsPanel() {
     setBusy(true);
     setNotice(null);
     try {
-      await api(`/connections`, {
+      const created = await api<Connection>(`/connections`, {
         method: "POST",
         body: JSON.stringify({
           venue: active.venue,
           environment,
+          label: label.trim(),
           permission,
           credentials: values,
         }),
       });
+      setSelectedConnectionId(created.connection_id ?? null);
+      setLabel(created.label ?? label.trim());
       setValues({});
       await load();
       setNotice({
@@ -170,7 +222,11 @@ export function ConnectionsPanel() {
     setBusy(true);
     setNotice(null);
     try {
-      const view = await api<Connection>(`/connections/${active.venue}/${environment}/verify`, { method: "POST" });
+      if (!stored) return;
+      const view = await api<Connection>(
+        `/connections/${active.venue}/${environment}/verify?label=${encodeURIComponent(stored.label)}`,
+        { method: "POST" },
+      );
       await load();
       setNotice({
         tone: view.status === "connected" ? "success" : "error",
@@ -186,12 +242,106 @@ export function ConnectionsPanel() {
     }
   }
 
+  async function checkHealth() {
+    if (!stored) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<{ status: string }>(
+        `/connections/${active?.venue}/${environment}/health/check?connection_id=${stored.connection_id}`,
+        { method: "POST" },
+      );
+      await load();
+      const readiness = await api<LiveReadiness>(
+        `/connections/${active?.venue}/${environment}/live-readiness?connection_id=${stored.connection_id}`,
+      );
+      setLiveReadiness(
+        readiness && typeof readiness.state === "string" && readiness.activation ? readiness : null,
+      );
+      setNotice({
+        tone: result.status === "CONNECTED" ? "success" : "error",
+        text: `Connection #${stored.connection_id} health: ${result.status}.`,
+      });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Connection health check could not run.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function activateLive() {
+    if (!active || !stored) return;
+    const expected = `LIVE:${active.venue}:${environment}`;
+    if (liveConfirm !== expected) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<LiveReadiness>(
+        `/connections/${active.venue}/${environment}/live-activation?connection_id=${stored.connection_id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            active: true,
+            confirm: liveConfirm,
+            note: "owner activated this exact connection from Connections Centre",
+          }),
+        },
+      );
+      setLiveReadiness(result);
+      setLiveConfirm("");
+      setNotice({ tone: "success", text: `Live activation enabled for connection #${stored.connection_id}.` });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Live activation was refused.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pauseLive() {
+    if (!active || !stored) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<LiveReadiness>(
+        `/connections/${active.venue}/${environment}/live-activation?connection_id=${stored.connection_id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            active: false,
+            note: "owner paused this exact connection from Connections Centre",
+          }),
+        },
+      );
+      setLiveReadiness(result);
+      setLiveConfirm("");
+      setNotice({ tone: "success", text: `Live activation paused for connection #${stored.connection_id}.` });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Live activation could not be paused.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disconnect() {
     if (!active) return;
     setBusy(true);
     setNotice(null);
     try {
-      await api(`/connections/${active.venue}/${environment}`, { method: "DELETE" });
+      if (!stored) return;
+      await api(
+        `/connections/${active.venue}/${environment}?label=${encodeURIComponent(stored.label)}`,
+        { method: "DELETE" },
+      );
+      setSelectedConnectionId(null);
       await load();
       setNotice({ tone: "success", text: `${active.title} credentials were deleted.` });
     } catch (reason) {
@@ -289,13 +439,36 @@ export function ConnectionsPanel() {
               <div className="connection-form">
                 <label>
                   Environment
-                  <select value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+                  <select
+                    value={environment}
+                    onChange={(event) => {
+                      const nextEnvironment = event.target.value;
+                      setEnvironment(nextEnvironment);
+                      const existing = connections.find(
+                        (connection) =>
+                          connection.venue === active.venue && connection.environment === nextEnvironment,
+                      );
+                      setSelectedConnectionId(existing?.connection_id ?? null);
+                      setLabel(existing?.label ?? "primary");
+                    }}
+                  >
                     {active.environments.map((option) => (
                       <option key={option} value={option}>
                         {option === "demo" ? "Demo / testnet" : "Live"}
                       </option>
                     ))}
                   </select>
+                </label>
+                <label>
+                  Connection label
+                  <input
+                    type="text"
+                    maxLength={32}
+                    autoComplete="off"
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                    placeholder="e.g. primary, scalping, long-term"
+                  />
                 </label>
                 {active.credential_fields.map((field) => (
                   <label key={field.name}>
@@ -326,13 +499,20 @@ export function ConnectionsPanel() {
                 <button
                   className="button primary"
                   aria-busy={busy}
-                  disabled={busy || active.credential_fields.some((field) => !(values[field.name] ?? "").trim())}
+                  disabled={
+                    busy ||
+                    !label.trim() ||
+                    active.credential_fields.some((field) => !(values[field.name] ?? "").trim())
+                  }
                   onClick={connect}
                 >
                   <KeyRound size={15} /> Store credentials
                 </button>
                 <button className="button subtle" aria-busy={busy} disabled={busy || !stored} onClick={verify}>
                   <PlugZap size={15} /> Verify with venue
+                </button>
+                <button className="button subtle" aria-busy={busy} disabled={busy || !stored} onClick={checkHealth}>
+                  <PlugZap size={15} /> Check connection health
                 </button>
                 <button className="button danger" aria-busy={busy} disabled={busy || !stored} onClick={disconnect}>
                   <Trash2 size={15} /> Disconnect
@@ -344,6 +524,26 @@ export function ConnectionsPanel() {
                 Trading still passes the risk gate on every order.
               </p>
 
+              {storedConnections.length > 1 && (
+                <label className="connection-account-select">
+                  Stored account
+                  <select
+                    value={stored?.connection_id ?? ""}
+                    onChange={(event) => {
+                      const nextId = Number(event.target.value);
+                      const next = storedConnections.find((connection) => connection.connection_id === nextId);
+                      setSelectedConnectionId(next?.connection_id ?? null);
+                      setLabel(next?.label ?? "primary");
+                    }}
+                  >
+                    {storedConnections.map((connection) => (
+                      <option key={connection.connection_id} value={connection.connection_id}>
+                        {connection.label} · #{connection.connection_id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {stored && (
                 <div className="connection-status">
                   <div className="kv">
@@ -363,6 +563,49 @@ export function ConnectionsPanel() {
                       <>
                         <dt>Last error</dt>
                         <dd className="negative">{stored.last_error}</dd>
+                      </>
+                    )}
+                  </div>
+                  <div className="live-readiness">
+                    <h4>Live trading readiness</h4>
+                    <p className="muted">
+                      {liveReadiness
+                        ? `${liveReadiness.state} · connection #${stored.connection_id}`
+                        : "Readiness has not been resolved for this connection yet."}
+                    </p>
+                    {liveReadiness?.blocking_gates?.length ? (
+                      <ul className="muted">
+                        {liveReadiness.blocking_gates.map((gate) => (
+                          <li key={gate}>{gate}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {liveReadiness?.activation?.active ? (
+                      <button className="button danger" disabled={busy} onClick={pauseLive}>
+                        Pause live trading for this account
+                      </button>
+                    ) : (
+                      <>
+                        <label>
+                          Type LIVE:{active.venue}:{environment} to activate this account
+                          <input
+                            value={liveConfirm}
+                            onChange={(event) => setLiveConfirm(event.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <button
+                          className="button primary"
+                          disabled={
+                            busy ||
+                            liveReadiness?.state !== "LIVE_READY" ||
+                            liveConfirm !== `LIVE:${active.venue}:${environment}`
+                          }
+                          onClick={activateLive}
+                        >
+                          Activate live trading for this account
+                        </button>
                       </>
                     )}
                   </div>

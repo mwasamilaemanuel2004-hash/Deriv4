@@ -108,7 +108,15 @@ class RiskApproval:
             raise RiskGateError("approval_expired", "this approval has expired")
         if connection_id is None:
             raise RiskGateError("account_state_unavailable", "the approval is not bound to an account")
-        state = account_state(session, account_id=connection_id, venue=venue, now=moment)
+        bound_connection_id = int(str(self.detail.get("connection_id", 0)))
+        if bound_connection_id != connection_id:
+            raise RiskGateError(
+                "approval_binding_mismatch", "the approval belongs to another broker connection"
+            )
+        account_id = int(str(self.detail.get("account_id", 0)))
+        if account_id <= 0:
+            raise RiskGateError("account_state_unavailable", "the approval has no TradingAccount binding")
+        state = account_state(session, account_id=account_id, venue=venue, now=moment)
         rules = instrument_state(session, venue=venue, symbol=symbol, now=moment)
         if rules["missing"]:
             raise RiskGateError("instrument_rules_missing", "instrument rules disappeared after the approval")
@@ -309,6 +317,7 @@ def evaluate_order(
     session: Session,
     *,
     user_id: int,
+    account_id: int,
     connection_id: int,
     venue: str,
     environment: str,
@@ -328,7 +337,7 @@ def evaluate_order(
     profile = effective_profile(
         session,
         user_id=user_id,
-        account_id=connection_id,
+        account_id=account_id,
         strategy_key=strategy_key,
         venue=venue,
         environment=environment,
@@ -343,6 +352,7 @@ def evaluate_order(
             codes=("profile_invalid",),
             decision=RiskDecision(verdict=RiskVerdict.BLOCK, reasons=(str(error),)),
             user_id=user_id,
+            account_id=account_id,
             connection_id=connection_id,
             venue=venue,
             environment=environment,
@@ -351,11 +361,11 @@ def evaluate_order(
             side=side,
             quantity=ZERO,
             profile=profile,
-            detail={"error": str(error)},
+            detail={"account_id": account_id, "connection_id": connection_id, "error": str(error)},
             now=moment,
         )
 
-    state = account_state(session, account_id=connection_id, venue=venue, now=moment)
+    state = account_state(session, account_id=account_id, venue=venue, now=moment)
     rules = instrument_state(session, venue=venue, symbol=symbol, now=moment)
     degraded, reason = reconciliation_state(session, connection_id=connection_id, venue=venue)
 
@@ -382,6 +392,7 @@ def evaluate_order(
         codes=codes,
         decision=decision,
         user_id=user_id,
+        account_id=account_id,
         connection_id=connection_id,
         venue=venue,
         environment=environment,
@@ -391,6 +402,8 @@ def evaluate_order(
         quantity=quantity,
         profile=profile,
         detail={
+            "account_id": account_id,
+            "connection_id": connection_id,
             "requested_quantity": str(quantity),
             "notional": str(proposed),
             "exposure_total": str(state.total_exposure),
@@ -410,6 +423,7 @@ def _record(
     codes: tuple[str, ...],
     decision: RiskDecision,
     user_id: int,
+    account_id: int,
     connection_id: int,
     venue: str,
     environment: str,
@@ -434,7 +448,7 @@ def _record(
     )
     row = RiskDecisionRecord(
         user_id=user_id,
-        account_id=connection_id,
+        account_id=account_id,
         connection_id=connection_id,
         venue=venue,
         environment=environment,

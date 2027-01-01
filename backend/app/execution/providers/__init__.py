@@ -169,6 +169,15 @@ class BinanceAccountAdapter(LiveVenueAdapter):
         return self._symbols.get(provider_order_id, "")
 
 
+def live_adapter_available(venue: str) -> bool:
+    """Whether a provider-specific account-scoped execution adapter is implemented.
+
+    This is deliberately separate from process-global gateway registration: live API
+    requests build an adapter from the selected owner's connection at request time.
+    """
+    return venue == "binance"
+
+
 def build_live_adapter(
     session: Session,
     *,

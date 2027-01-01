@@ -68,12 +68,15 @@ ACCESS_GROUPS: dict[Scope, str] = {
 
 class ConnectionMethod(StrEnum):
     API = "API"
+    OAUTH2 = "OAUTH2"
+    SDK = "SDK"
     MCP = "MCP"
     BROWSER = "BROWSER"
     TERMINAL = "TERMINAL"
     FIX = "FIX"
     WEBSOCKET = "WEBSOCKET"
     MANUAL = "MANUAL"
+    NO_API = "NO_API"
 
 
 @dataclass(frozen=True)
@@ -113,11 +116,28 @@ class Grant:
 
 
 def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
-    if not spec.implemented:
+    """Expose only provider-specific connection paths named by the authoritative catalogue.
+
+    This describes the method a provider supports or requires; implementation state is
+    reported separately by the provider matrix.
+    """
+    required = spec.required_method.lower()
+    if spec.venue == "mt4":
         return (ConnectionMethod.MANUAL,)
-    if spec.group == "terminal":
-        return (ConnectionMethod.TERMINAL,)
-    return (ConnectionMethod.API,)
+    if spec.venue == "deriv":
+        return (ConnectionMethod.WEBSOCKET,)
+    if "oauth2" in required or "oauth 2" in required:
+        return (ConnectionMethod.OAUTH2,)
+    if "mt5" in required or spec.group == "terminal":
+        return (ConnectionMethod.TERMINAL, ConnectionMethod.NO_API)
+    methods: list[ConnectionMethod] = []
+    if "rest" in required or "api" in required or spec.implemented:
+        methods.append(ConnectionMethod.API)
+    if "websocket" in required:
+        methods.append(ConnectionMethod.WEBSOCKET)
+    if "fix" in required:
+        methods.append(ConnectionMethod.FIX)
+    return tuple(methods) or (ConnectionMethod.MANUAL,)
 
 
 def capabilities_for(spec: VenueSpec) -> ProviderAccountCapabilities:
@@ -129,7 +149,7 @@ def capabilities_for(spec: VenueSpec) -> ProviderAccountCapabilities:
     supported: set[Scope] = set()
     if spec.implemented:
         supported |= READ_SCOPES - {Scope.READ_TRANSACTIONS}
-        if spec.supports_orders:
+        if spec.execution_adapter:
             supported |= {Scope.TRADE, Scope.CANCEL_ORDERS, Scope.CLOSE_POSITIONS}
     return ProviderAccountCapabilities(
         venue=spec.venue,

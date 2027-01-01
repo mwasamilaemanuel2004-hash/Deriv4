@@ -97,6 +97,7 @@ class CredentialMode(StrEnum):
     KEY_AND_SECRET = "key_and_secret"
     KEY_SECRET_PASSPHRASE = "key_secret_passphrase"
     KEY_NAME_AND_PRIVATE_KEY = "key_name_and_private_key"
+    MT5_LOGIN_PASSWORD_SERVER = "mt5_login_password_server"
 
     @property
     def description(self) -> str:
@@ -105,6 +106,7 @@ class CredentialMode(StrEnum):
             CredentialMode.KEY_AND_SECRET: "an API key and an API secret, both required",
             CredentialMode.KEY_SECRET_PASSPHRASE: "an API key, a secret and a passphrase",
             CredentialMode.KEY_NAME_AND_PRIVATE_KEY: "a key name and an EC private key (PEM)",
+            CredentialMode.MT5_LOGIN_PASSWORD_SERVER: "an MT5 broker server, numeric account login and trading password",
         }[self]
 
     @property
@@ -114,6 +116,7 @@ class CredentialMode(StrEnum):
             CredentialMode.KEY_AND_SECRET: 2,
             CredentialMode.KEY_SECRET_PASSPHRASE: 3,
             CredentialMode.KEY_NAME_AND_PRIVATE_KEY: 2,
+            CredentialMode.MT5_LOGIN_PASSWORD_SERVER: 3,
         }[self]
 
 
@@ -170,6 +173,8 @@ class VenueSpec:
             return CredentialMode.KEY_SECRET_PASSPHRASE
         if names == {"api_key_name", "private_key"}:
             return CredentialMode.KEY_NAME_AND_PRIVATE_KEY
+        if names == {"login", "password", "server"}:
+            return CredentialMode.MT5_LOGIN_PASSWORD_SERVER
         raise ValueError(f"{self.venue} declares an unknown credential shape: {sorted(names)}")
 
     def as_dict(self) -> dict[str, object]:
@@ -182,6 +187,7 @@ class VenueSpec:
             "environments": list(self.environments),
             "implemented": self.implemented,
             "supports_orders": self.supports_orders,
+            "execution_adapter": self.execution_adapter,
             "keyless_market_data": self.keyless_market_data,
             "credential_mode": mode.value if mode else None,
             "credential_mode_description": mode.description if mode else "",
@@ -819,6 +825,7 @@ VENUES: dict[str, VenueSpec] = {
         ),
         keyless_market_data=True,
         supports_orders=True,
+        execution_adapter=True,
         documentation="https://developers.binance.com/docs/binance-spot-api-docs",
         notes=(
             "Create the key with spot trading enabled and withdrawals disabled, and restrict "
@@ -972,11 +979,10 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=False,
         category="terminal",
-        required_method="broker-approved Manager/Server API or a signed Expert Advisor bridge",
+        required_method="OUT_OF_SCOPE — this platform targets MT5, not MT4",
         blocker=(
-            "MT4 has no universal retail REST API. A broker-approved API agreement or a "
-            "signed EA bridge is required, and broker manager credentials are never "
-            "requested by this platform."
+            "MT4 is explicitly outside the requested scope. Use the MT5 terminal gateway; "
+            "this catalogue entry is retained only to explain the exclusion and is not connectable."
         ),
     ),
     "mt5": VenueSpec(
@@ -986,11 +992,20 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=False,
         category="terminal",
-        required_method="MetaTrader5 Python package on a hardened terminal gateway host",
+        credential_fields=(
+            CredentialField("login", "MT5 account login", hint="numeric broker account login"),
+            CredentialField("password", "MT5 trading password"),
+            CredentialField(
+                "server", "Broker server", secret=False, hint="exact server name shown by the broker"
+            ),
+        ),
+        required_method=(
+            "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
+        ),
         blocker=(
-            "The official MetaTrader5 package controls a running terminal on a Windows "
-            "host. This deployment has no such gateway, so the connection is reported "
-            "UNAVAILABLE rather than simulated."
+            "The official MetaTrader5 Python package controls a running MT5 terminal on a Windows host. "
+            "This deployment has no hardened Windows terminal gateway, so MT5 is UNAVAILABLE and no account "
+            "or order capability is simulated. MT4 is not an alternative."
         ),
     ),
     "ibkr": VenueSpec(
@@ -1035,6 +1050,40 @@ VENUES: dict[str, VenueSpec] = {
             "That flow is not implemented here."
         ),
     ),
+    # Additional broker and exchange catalogue entries. They are deliberately non-connectable
+    # until a provider-specific adapter, account scopes and sandbox evidence are implemented.
+    **{
+        provider_id: VenueSpec(
+            venue=provider_id,
+            title=title,
+            division=division,
+            base_url="",
+            implemented=False,
+            category=category,
+            required_method=method,
+            blocker=blocker,
+        )
+        for provider_id, title, division, category, method, blocker in (
+            ("kucoin", "KuCoin", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("gate", "Gate.io", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("bitget", "Bitget", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("htx", "HTX", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("crypto_com", "Crypto.com", MarketDivision.CRYPTO, "exchange", "Official Exchange API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("bingx", "BingX", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("deribit", "Deribit", MarketDivision.CRYPTO, "exchange", "Official JSON-RPC/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("bitfinex", "Bitfinex", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("whitebit", "WhiteBIT", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("phemex", "Phemex", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
+            ("fxcm", "FXCM", MarketDivision.FOREX, "broker", "Official REST API / FIX where enabled", "No provider-specific adapter or account permission verification is implemented."),
+            ("xm", "XM", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No public retail API adapter or broker-approved MT5 host is deployed."),
+            ("fp_markets", "FP Markets", MarketDivision.FOREX, "broker", "cTrader Open API (OAuth2) or broker-approved MT5 bridge", "No cTrader OAuth2 or isolated MT5 adapter is implemented."),
+            ("tickmill", "Tickmill", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
+            ("admirals", "Admirals", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
+            ("hfm", "HFM", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
+            ("avatrade", "AvaTrade", MarketDivision.FOREX, "broker", "Broker-approved API or MT5 terminal bridge where offered", "No provider-specific API or isolated MT5 adapter is implemented."),
+            ("roboforex", "RoboForex", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
+        )
+    },
 }
 
 

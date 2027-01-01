@@ -2,8 +2,8 @@
 
 Every endpoint here is scoped to the calling user: an order belonging to someone
 else is reported as missing, not as forbidden, so the API never confirms that
-another account's order exists. Live submission is refused by the gateway before
-any venue is consulted.
+another account's order exists. Live submission resolves an owned BrokerConnection and a separate
+TradingAccount before the gateway can reach a venue.
 """
 
 from datetime import datetime
@@ -62,6 +62,7 @@ class OrderRequestBody(BaseModel):
     time_in_force: TimeInForce = TimeInForce.GTC
     provider: str | None = None
     account_id: int | None = None
+    connection_id: int | None = None
     expires_at: datetime | None = None
     reduce_only: bool = False
     #: Fraction of equity the trade may lose if ``stop_price`` is hit. With a
@@ -290,24 +291,60 @@ def submit_order(
     gateway: Annotated[ExecutionGateway, Depends(get_gateway)],
 ) -> dict[str, object]:
     approval = None
+    scoped_account = None
+    if body.account_id is not None:
+        account = db.get(TradingAccount, body.account_id)
+        if account is None or account.user_id != user.id:
+            raise HTTPException(
+                status_code=404, detail={"code": "account_not_found", "message": "no such account"}
+            )
+
     if body.mode is ExecutionMode.LIVE:
         step_up.require(db, user, action="live order submission")
         if not settings.live_trading_enabled:
-            # Deployment gate first, so a disabled deployment still reports why rather than a risk detail.
             raise HTTPException(
                 status_code=409,
                 detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"},
             )
-        # Server-side, always: the gateway is built with require_approval=True, and the only way to obtain an approval
-        # is this gate. A client cannot supply one, and an environment variable cannot switch the requirement off.
-        if body.provider is None or body.account_id is None:
+        if body.provider is None or body.account_id is None or body.connection_id is None:
             raise HTTPException(
                 status_code=422,
                 detail={
-                    "code": "risk_scope_unavailable",
-                    "message": "live orders need a provider and an account so risk can be scoped to them",
+                    "code": "live_account_scope_required",
+                    "message": (
+                        "live orders require provider, TradingAccount account_id and "
+                        "owned BrokerConnection connection_id"
+                    ),
                 },
             )
+        live_account = db.get(TradingAccount, body.account_id)
+        if live_account is None or live_account.user_id != user.id:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "account_not_found", "message": "no such account"},
+            )
+        if live_account.account_type.strip().lower() not in {"live", "real"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "account_environment_mismatch",
+                    "message": "a demo TradingAccount cannot back a live order",
+                },
+            )
+        from app.execution.context import resolve_account_context
+
+        try:
+            scoped_account = resolve_account_context(
+                db,
+                user_id=user.id,
+                venue=body.provider,
+                environment="live",
+                strategy_key=body.strategy_key,
+                connection_id=body.connection_id,
+                mode=ExecutionMode.LIVE,
+            )
+        except GatewayError as exc:
+            raise HTTPException(status_code=409, detail={"code": exc.code, "message": exc.message}) from exc
         price = body.price if body.price is not None else body.reference_price
         if price is None:
             raise HTTPException(
@@ -321,9 +358,10 @@ def submit_order(
             approval = risk_gate.evaluate_order(
                 db,
                 user_id=user.id,
-                connection_id=body.account_id,
+                account_id=body.account_id,
+                connection_id=body.connection_id,
                 venue=body.provider,
-                environment=body.mode.value,
+                environment="live",
                 strategy_key=body.strategy_key,
                 symbol=body.symbol,
                 side=body.side.value,
@@ -341,13 +379,6 @@ def submit_order(
                     "reasons": list(approval.reason_codes),
                     "risk_decision_id": approval.record_id,
                 },
-            )
-
-    if body.account_id is not None:
-        account = db.get(TradingAccount, body.account_id)
-        if account is None or account.user_id != user.id:
-            raise HTTPException(
-                status_code=404, detail={"code": "account_not_found", "message": "no such account"}
             )
 
     intent = OrderIntent(
@@ -379,7 +410,12 @@ def submit_order(
     risk_context, risk_source = _risk_context(db, body)
     try:
         outcome = gateway.submit(
-            db, user_id=user.id, intent=intent, risk_context=risk_context, approval=approval
+            db,
+            user_id=user.id,
+            intent=intent,
+            risk_context=risk_context,
+            approval=approval,
+            account=scoped_account,
         )
     except GatewayError as exc:
         status = 409 if exc.code in {"live_disabled", "mode_not_executing"} else 400

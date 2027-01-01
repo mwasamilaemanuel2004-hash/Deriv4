@@ -67,12 +67,23 @@ class Snapshot:
     venue: str
     fetched_at: datetime
     rules: dict[str, SymbolRules]
+    expires_at: datetime | None = None
 
     def age(self, now: datetime | None = None) -> timedelta:
-        return (now or datetime.now(UTC)) - self.fetched_at
+        moment = now or datetime.now(UTC)
+        fetched = self.fetched_at.replace(tzinfo=UTC) if self.fetched_at.tzinfo is None else self.fetched_at
+        moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+        return moment - fetched
 
     def is_stale(self, now: datetime | None = None, ttl: timedelta = DEFAULT_TTL) -> bool:
-        return self.age(now) > ttl
+        moment = now or datetime.now(UTC)
+        moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+        if self.expires_at is not None:
+            expiry = (
+                self.expires_at.replace(tzinfo=UTC) if self.expires_at.tzinfo is None else self.expires_at
+            )
+            return moment >= expiry
+        return self.age(moment) > ttl
 
 
 _CACHE: dict[str, Snapshot] = {}
@@ -135,14 +146,21 @@ def refresh(
     fetch: Callable[[str], dict[str, Any]] | None = None,
     now: datetime | None = None,
     session: Session | None = None,
+    ttl: timedelta = DEFAULT_TTL,
 ) -> Snapshot:
     """Fetch and cache public metadata. `fetch` is injectable so tests never touch the network."""
     payload = (fetch or _fetch_exchange_info)(base_url)
-    snapshot = Snapshot(venue=venue, fetched_at=now or datetime.now(UTC), rules=parse_exchange_info(payload))
+    fetched_at = now or datetime.now(UTC)
+    snapshot = Snapshot(
+        venue=venue,
+        fetched_at=fetched_at,
+        rules=parse_exchange_info(payload),
+        expires_at=fetched_at + ttl,
+    )
     with _REFRESH_LOCK:
         _CACHE[venue] = snapshot
         if session is not None:
-            persist(session, snapshot)
+            persist(session, snapshot, ttl=ttl)
     return snapshot
 
 
@@ -162,7 +180,7 @@ def persist(session: Session, snapshot: Snapshot, *, ttl: timedelta = DEFAULT_TT
     """
     from app.models import Instrument
 
-    expires_at = snapshot.fetched_at + ttl
+    expires_at = snapshot.expires_at or snapshot.fetched_at + ttl
     stored = 0
     for symbol, rules in snapshot.rules.items():
         row = session.execute(
@@ -199,14 +217,20 @@ def persist(session: Session, snapshot: Snapshot, *, ttl: timedelta = DEFAULT_TT
 
 
 def load(session: Session, venue: str) -> Snapshot | None:
-    """Rebuild a snapshot from the database. Incomplete rows are skipped, not guessed."""
+    """Rebuild only the newest complete metadata generation from the database."""
     from app.models import Instrument
 
     rows = list(session.execute(select(Instrument).where(Instrument.provider == venue)).scalars())
+    fetched_times = [row.rules_fetched_at for row in rows if row.rules_fetched_at is not None]
+    if not fetched_times:
+        return None
+    fetched = max(fetched_times)
+    if fetched.tzinfo is None:
+        fetched = fetched.replace(tzinfo=UTC)
+    generation = [row for row in rows if row.rules_fetched_at == max(fetched_times)]
     rules: dict[str, SymbolRules] = {}
-    fetched: datetime | None = None
-    for row in rows:
-        if row.tick_size is None or row.step_size is None or row.rules_fetched_at is None:
+    for row in generation:
+        if row.tick_size is None or row.step_size is None:
             continue
         rules[row.symbol] = SymbolRules(
             symbol=row.symbol,
@@ -223,11 +247,13 @@ def load(session: Session, venue: str) -> Snapshot | None:
             market_order_allowed=bool(row.market_order_allowed),
             trading_allowed=bool(row.trading_allowed),
         )
-        if fetched is None or row.rules_fetched_at > fetched:
-            fetched = row.rules_fetched_at
-    if not rules or fetched is None:
+    if not rules:
         return None
-    return Snapshot(venue=venue, fetched_at=fetched, rules=rules)
+    expiries = [row.rules_expires_at for row in generation if row.rules_expires_at is not None]
+    expires_at = min(expiries) if expiries else None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    return Snapshot(venue=venue, fetched_at=fetched, rules=rules, expires_at=expires_at)
 
 
 def cached(venue: str, session: Session | None = None, *, now: datetime | None = None) -> Snapshot | None:

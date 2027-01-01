@@ -15,6 +15,7 @@ from app.accounts import venues
 from app.config import settings
 from app.execution.contracts import ExecutionCapability
 from app.execution.factory import describe_gateway
+from app.execution.providers import live_adapter_available
 from app.models import BrokerConnection, LiveActivation
 
 LIVE_CAPABLE = "LIVE_CAPABLE"
@@ -41,48 +42,83 @@ TRADING_PERMISSIONS = ("READ_TRADE", "FULL_TRADING")
 _HEALTHY = {connection_health.CONNECTED}
 
 
-def _connection(session: Session, user_id: int, venue: str, environment: str) -> BrokerConnection | None:
-    return (
-        session.execute(
-            select(BrokerConnection).where(
+def _connections(session: Session, user_id: int, venue: str, environment: str) -> list[BrokerConnection]:
+    """Return every matching connection; never silently choose the first of several accounts."""
+    return list(
+        session.scalars(
+            select(BrokerConnection)
+            .where(
                 BrokerConnection.user_id == user_id,
                 BrokerConnection.provider == venue,
                 BrokerConnection.environment == environment,
             )
+            .order_by(BrokerConnection.id)
         )
-        .scalars()
-        .first()
     )
 
 
-def _activation(session: Session, user_id: int, venue: str, environment: str) -> LiveActivation | None:
+def _activation(
+    session: Session, user_id: int, venue: str, environment: str, connection_id: int
+) -> LiveActivation | None:
     return session.execute(
         select(LiveActivation).where(
             LiveActivation.user_id == user_id,
             LiveActivation.venue == venue,
             LiveActivation.environment == environment,
+            LiveActivation.connection_id == connection_id,
         )
     ).scalar_one_or_none()
 
 
 def evaluate(
-    session: Session, *, user_id: int, venue: str, environment: str = "live", now: datetime | None = None
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    connection_id: int | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Resolve the highest state this account has actually earned, with every gate reported."""
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
     gateway = describe_gateway()
-    row = _connection(session, user_id, venue, environment)
+    matching_connections = _connections(session, user_id, venue, environment)
+    row = (
+        next((item for item in matching_connections if item.id == connection_id), None)
+        if connection_id is not None
+        else matching_connections[0]
+        if len(matching_connections) == 1
+        else None
+    )
+    selection_valid = row is not None if connection_id is not None else len(matching_connections) <= 1
     permission = "READ_ONLY"
     if row is not None and row.metadata_json:
         permission = str(row.metadata_json.get("permission") or "READ_ONLY")
 
     health_view = (
-        connection_health.current(session, user_id=user_id, venue=venue, environment=environment) or {}
+        connection_health.current(
+            session,
+            user_id=user_id,
+            venue=venue,
+            environment=environment,
+            connection_id=row.id if row is not None else None,
+        )
+        or {}
     )
-    activation = _activation(session, user_id, venue, environment)
+    activation = _activation(session, user_id, venue, environment, row.id) if row is not None else None
 
     gates: dict[str, dict[str, Any]] = {
+        "connection_selection_unambiguous": {
+            "passed": selection_valid,
+            "detail": (
+                "no connection stored yet"
+                if not matching_connections
+                else "exactly one connection is available"
+                if len(matching_connections) == 1
+                else f"{len(matching_connections)} connections share this provider/environment; supply a valid connection_id"
+            ),
+        },
         "provider_implemented": {
             "passed": bool(spec.implemented and spec.supports_orders),
             "detail": "the venue declares order support"
@@ -96,8 +132,12 @@ def evaluate(
             else "LIVE_TRADING_ENABLED is false, so no live order can be placed by any account",
         },
         "adapter_registered": {
-            "passed": venue in gateway["providers"],
-            "detail": f"registered gateways: {', '.join(gateway['providers'])}",
+            "passed": live_adapter_available(venue),
+            "detail": (
+                "an account-scoped provider adapter can be built for the selected connection"
+                if live_adapter_available(venue)
+                else "no provider-specific account-scoped execution adapter is implemented"
+            ),
         },
         "credentials_stored": {
             "passed": row is not None and bool(row.encrypted_credentials),
@@ -128,7 +168,8 @@ def evaluate(
 
     state: str
     if (
-        not gates["provider_implemented"]["passed"]
+        not gates["connection_selection_unambiguous"]["passed"]
+        or not gates["provider_implemented"]["passed"]
         or not gates["adapter_registered"]["passed"]
         or not gates["deployment_allows_live"]["passed"]
     ):
@@ -157,6 +198,8 @@ def evaluate(
     return {
         "venue": venue,
         "environment": environment,
+        "connection_id": row.id if row is not None else None,
+        "matching_connections": len(matching_connections),
         "state": state,
         "states_model": list(STATES),
         "gates": gates,

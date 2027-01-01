@@ -259,6 +259,16 @@ class LiveReadinessTests(unittest.TestCase):
         self.assertNotEqual(body["state"], readiness.LIVE_ACTIVE)
         self.assertIn("deployment_allows_live", body["blocking_gates"])
 
+    def test_readiness_uses_the_account_scoped_adapter_not_global_registration(self):
+        with patch.object(settings, "live_trading_enabled", True):
+            self.store()
+            body = self.client.get(
+                "/api/connections/binance/live/live-readiness", headers=self.headers()
+            ).json()
+            self.assertTrue(body["gates"]["adapter_registered"]["passed"])
+            self.assertEqual(body["state"], readiness.LIVE_CONFIGURED)
+            self.assertEqual(factory.describe_gateway()["live_providers"], [])
+
     def test_the_ladder_moves_one_rung_at_a_time(self):
         with patch.object(settings, "live_trading_enabled", True):
             factory.register_live_adapter(

@@ -52,22 +52,34 @@ def test_every_venue_in_the_registry_appears_exactly_once():
         assert venue.venue in ids
 
 
-def test_the_matrix_agrees_with_the_venue_spec_it_derives_from():
+def test_catalogue_order_support_never_fabricates_execution_gateway_capability():
+    from app.execution.factory import describe_gateway
+
+    gateway = describe_gateway()
     for venue in VENUES.values():
         rows = {row.capability: row for row in provider_matrix.matrix(venue.venue)}
-        expected = provider_matrix.IMPLEMENTED if venue.supports_orders else provider_matrix.NOT_IMPLEMENTED
-        assert rows["submit"].status == expected, venue.venue
+        claims = set(gateway.get("capabilities", {}).get(venue.venue, []))
+        if "verified_order_submission" in claims:
+            assert rows["submit"].status == provider_matrix.VERIFIED, venue.venue
+        elif "verified_sandbox_submission" in claims:
+            assert rows["submit"].status == provider_matrix.TESTED, venue.venue
+        else:
+            assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED, venue.venue
         expected_adapter = (
             provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
         )
         assert rows["adapter_code"].status == expected_adapter, venue.venue
 
-
 def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     rows = {row.capability: row for row in provider_matrix.matrix("kucoin")}
+    assert rows["provider_listed"].status == provider_matrix.IMPLEMENTED
     assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["sandbox_connection"].status == provider_matrix.DATA_REQUIRED
+    assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED
+    catalogue_row = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "kucoin")
+    assert "connection_methods" in catalogue_row
+    assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.UNAVAILABLE
 
 
 def test_an_unknown_provider_is_a_key_error_not_an_empty_answer():
@@ -105,3 +117,83 @@ def test_a_viewer_reads_the_matrix_but_cannot_attach_a_credential():
         json={"venue": "binance", "credentials": {"api_key": "k", "api_secret": "s"}},
     )
     assert write.status_code == 403, write.text
+
+
+def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_availability():
+    mt5 = VENUES["mt5"]
+    spec = mt5.as_dict()
+    assert mt5.implemented is False
+    assert mt5.supports_orders is False
+    assert spec["credential_mode"] == "mt5_login_password_server"
+    assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
+    assert "Windows" in mt5.blocker
+    assert "MetaTrader5 Python package" in mt5.required_method
+
+
+def test_mt4_is_explicitly_out_of_scope():
+    mt4 = VENUES["mt4"]
+    assert mt4.implemented is False
+    assert "OUT_OF_SCOPE" in mt4.required_method
+
+
+def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
+    mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
+    binance_methods = provider_matrix.connection_methods(VENUES["binance"])
+    assert mt5_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert "Windows host" in mt5_methods["NO_API"]["detail"]
+    assert binance_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
+    assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
+    ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
+    assert ctrader_methods["OAUTH2"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert "OAuth2" in ctrader_methods["OAUTH2"]["detail"]
+
+
+
+def test_theoretical_order_support_does_not_claim_an_unwired_execution_adapter():
+    deriv = {row.capability: row for row in provider_matrix.matrix("deriv")}
+    assert VENUES["deriv"].supports_orders is True
+    assert deriv["submit"].status == provider_matrix.NOT_IMPLEMENTED
+    assert deriv["order_lookup"].status == provider_matrix.NOT_IMPLEMENTED
+    assert deriv["cancel"].status == provider_matrix.NOT_IMPLEMENTED
+    binance = {row.capability: row for row in provider_matrix.matrix("binance")}
+    assert binance["submit"].status == provider_matrix.IMPLEMENTED
+    assert binance["executions"].status == provider_matrix.IMPLEMENTED
+    assert binance["fees"].status == provider_matrix.IMPLEMENTED
+
+
+def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_adapter():
+    for provider_id in provider_matrix.provider_ids():
+        rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
+        assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
+
+
+def test_deriv_websocket_is_not_misreported_as_rest():
+    methods = provider_matrix.connection_methods(VENUES["deriv"])
+    assert methods["API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert methods["WEBSOCKET"]["status"] == provider_matrix.IMPLEMENTED
+
+
+def test_funding_is_not_claimed_unavailable_at_provider_level():
+    for provider in provider_matrix.provider_ids():
+        row = next(item for item in provider_matrix.matrix(provider) if item.capability == "funding")
+        assert row.status == provider_matrix.NOT_IMPLEMENTED
+        assert "withdrawals remain disabled" in row.evidence
+
+
+
+def test_all_catalogued_brokers_and_exchanges_live_in_the_single_venue_registry():
+    expected = {
+        "kucoin", "gate", "bitget", "htx", "crypto_com", "bingx", "deribit",
+        "bitfinex", "whitebit", "phemex", "fxcm", "xm", "fp_markets",
+        "tickmill", "admirals", "hfm", "avatrade", "roboforex",
+    }
+    assert expected <= set(VENUES)
+    assert set(provider_matrix.provider_ids()) == set(VENUES)
+    assert len(provider_matrix.provider_ids()) == len(VENUES)
+    for provider_id in expected:
+        spec = VENUES[provider_id]
+        rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
+        assert spec.implemented is False
+        assert rows["provider_listed"].status == provider_matrix.IMPLEMENTED
+        assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
+        assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
