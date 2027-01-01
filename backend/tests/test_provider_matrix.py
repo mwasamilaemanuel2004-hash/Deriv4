@@ -106,6 +106,7 @@ def test_a_viewer_reads_the_matrix_but_cannot_attach_a_credential():
     )
     assert write.status_code == 403, write.text
 
+
 def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_availability():
     mt5 = VENUES["mt5"]
     spec = mt5.as_dict()
@@ -121,6 +122,7 @@ def test_mt4_is_explicitly_out_of_scope():
     mt4 = VENUES["mt4"]
     assert mt4.implemented is False
     assert "OUT_OF_SCOPE" in mt4.required_method
+
 
 def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
