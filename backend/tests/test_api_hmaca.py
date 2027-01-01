@@ -116,6 +116,40 @@ class HmacaApiTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(db.query(AgentTaskRun).count(), 1)
 
+    def test_a_trader_can_request_a_coordinated_objective_review(self) -> None:
+        token = self.register("hmaca-objective@example.com", "trader")
+        response = self.client.post(
+            "/api/hmaca/delegate/objective",
+            json={
+                "objective": "Comprehensive market, quant and capital risk review",
+                "symbol": "R_100",
+            },
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["supervisor"], "mother_brain")
+        self.assertEqual(
+            body["selected_supervisors"],
+            ["market_supervisor", "quant_supervisor", "risk_supervisor"],
+        )
+        self.assertEqual(len(body["tasks"]), 3)
+        self.assertFalse(body["executed"])
+        self.assertFalse(body["execution_permitted"])
+        with SessionLocal() as db:
+            self.assertEqual(db.query(AgentTaskRun).count(), 3)
+
+    def test_a_viewer_cannot_request_coordinated_objective_delegation(self) -> None:
+        token = self.register("hmaca-objective-viewer@example.com", "viewer")
+        response = self.client.post(
+            "/api/hmaca/delegate/objective",
+            json={"objective": "Review market and risk", "symbol": "R_100"},
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 403, response.text)
+        with SessionLocal() as db:
+            self.assertEqual(db.query(AgentTaskRun).count(), 0)
+
     def test_a_plan_name_outside_the_list_is_rejected(self) -> None:
         token = self.register("hmaca-bad@example.com", "trader")
         response = self.client.post(
