@@ -579,7 +579,9 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             rules_lookup=lambda symbol: None,
             status_lookup=(lambda order_id: unavailable("status")) if status else None,
             cancel_lookup=(lambda order_id: unavailable("cancel")) if cancel else None,
-            fills_lookup=(lambda order_id, symbol=None: unavailable("fills")) if fills else (lambda *_: ()),
+            fills_lookup=(
+                (lambda order_id, symbol=None: unavailable("fills")) if fills else (lambda *_: ())
+            ),
         )
 
     def test_fill_capture_contract_error_is_recorded_not_raised(self) -> None:
@@ -613,6 +615,20 @@ class ProviderFailureSafetyTests(GatewayTestCase):
         self.assertEqual(cancelled.state, OrderState.CANCEL_PENDING)
         self.assertIn("cancel_outcome_unknown", cancelled.order.last_error)
         self.assertIn("refresh provider status", cancelled.reasons[1])
+
+
+    def test_cancel_pending_refuses_a_second_cancel_until_refresh(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = self._failing_adapter(cancel=True)
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                pending = self.gateway.cancel(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(pending.state, OrderState.CANCEL_PENDING)
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            self.gateway.cancel(db, order_id=outcome.order.id, user_id=self.user_id, now=NOW)
+        self.assertEqual(caught.exception.code, "cancel_pending")
 
 
     def test_refresh_resolves_cancel_pending_only_after_provider_confirms_order_open(self) -> None:
