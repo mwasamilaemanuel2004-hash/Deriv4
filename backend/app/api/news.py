@@ -241,9 +241,7 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
 
 
 @router.post("/collect/ecb")
-def collect_ecb_press_releases(
-    db: Annotated[Session, Depends(get_db)], actor: Operator
-) -> dict[str, object]:
+def collect_ecb_press_releases(db: Annotated[Session, Depends(get_db)], actor: Operator) -> dict[str, object]:
     """Collect the fixed official ECB RSS feed; callers cannot supply a URL."""
     try:
         items = fetch_press_releases()
