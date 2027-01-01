@@ -169,8 +169,8 @@ export function ConnectionsPanel() {
           credentials: values,
         }),
       });
-      setSelectedConnectionId(created.connection_id);
-      setLabel(created.label);
+      setSelectedConnectionId(created.connection_id ?? null);
+      setLabel(created.label ?? label.trim());
       setValues({});
       await load();
       setNotice({
