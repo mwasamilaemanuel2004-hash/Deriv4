@@ -54,7 +54,7 @@ The single catalogue exposes the provider's documented connection route separate
 | Browser | No provider-specific browser connector is implemented. |
 | MCP | No provider MCP client/dispatch integration is implemented; a URL or generic MCP label is not treated as a working connection. |
 
-The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, swap/funding costs and account funding transfers. Provider catalogue order support does not automatically become execution capability.
+The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, swap/funding costs and account funding transfers. Provider catalogue order support does not automatically become execution capability. MT5 deal swap/funding costs and account funding history are implemented; perpetual funding-rate market data and deposits/withdrawals/transfers remain `NOT_IMPLEMENTED`, with withdrawals disabled.
 
 MT5 quotes, positions and pending orders are also exposed through owner-scoped `GET /api/connections/{venue}/{environment}/quote`, `/positions` and `/pending-orders`. The MT5 catalogue now declares Forex, Crypto, Stocks, Commodities, Indices and Metals; actual availability is limited to the selected broker's returned symbols and parsed contract rules. Both endpoints require an explicit `connection_id` and provider verification no older than 15 minutes; providers without an implemented reader return `capability_not_implemented` rather than an empty or invented snapshot.
 
