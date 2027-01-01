@@ -6,6 +6,7 @@ audited, and every refusal has a code. None of them touches a network.
 """
 
 import unittest
+from types import SimpleNamespace
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -14,6 +15,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
+from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_evidence
 from app.execution.adapters import (
     FillBehaviour,
     SimulatedVenue,
@@ -21,9 +23,9 @@ from app.execution.adapters import (
     default_simulated_venue,
 )
 from app.execution import modes
-from app.execution.contracts import OrderIntent
+from app.execution.contracts import ExecutionCapability, InstrumentRules, OrderIntent, VenueHealth
 from app.execution.gateway import ExecutionGateway, GatewayError
-from app.models import AuditEvent, Execution, Order, OrderEvent, Position, TradingAccount, User
+from app.models import AuditEvent, BrokerConnection, Execution, Order, OrderEvent, Position, TradingAccount, User
 from app.orchestration.risk_guardian import RiskContext, RiskLimits
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
@@ -288,6 +290,80 @@ class IdempotencyTests(GatewayTestCase):
             )
         self.assertEqual(caught.exception.code, "idempotency_conflict")
 
+
+class SandboxGatewayTests(GatewayTestCase):
+    def test_demo_order_routes_through_gateway_once_and_reconciles_in_scope(self) -> None:
+        submitted: list[str] = []
+        adapter = LiveVenueAdapter(
+            "fake-sandbox",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: InstrumentRules(
+                symbol=symbol,
+                tick_size=Decimal("0.01"),
+                quantity_step=Decimal("0.00000001"),
+                min_quantity=Decimal("0.00000001"),
+                min_notional=Decimal("1"),
+            ),
+            submitter=lambda _draft: (submitted.append("sent") or ack_for("sandbox-order-1")),
+            fills_lookup=lambda _order_id, _symbol=None: (),
+            claims=claims_from_evidence(
+                {
+                    ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION: 
+                        "fixture: fake sandbox adapter used only to verify gateway routing"
+                }
+            ),
+            health=VenueHealth(connected=True, reason="local fake sandbox"),
+        )
+        with SessionLocal() as db:
+            connection = BrokerConnection(
+                user_id=self.user_id,
+                provider="fake-sandbox",
+                environment="demo",
+                label="demo",
+                status="connected",
+                encrypted_credentials="fixture-only",
+            )
+            db.add(connection)
+            db.flush()
+            account = db.get(TradingAccount, self.account_id)
+            assert account is not None
+            account.connection_id = connection.id
+            db.commit()
+            connection_id = connection.id
+            modes.grant_authorization(
+                db, mode=ExecutionMode.SANDBOX, granted_by="test", hours=1, reason="sandbox test", now=NOW
+            )
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(
+                user_id=self.user_id,
+                venue="fake-sandbox",
+                environment="demo",
+                strategy_key="crypto.trend",
+                connection_id=connection_id,
+                connection_label="demo",
+                method="API",
+            ),
+            adapter=adapter,
+        )
+        gateway = ExecutionGateway(adapters=(adapter,), risk=self.gateway.risk)
+        request = intent(
+            account_id=self.account_id,
+            provider="fake-sandbox",
+            mode=ExecutionMode.SANDBOX,
+            idempotency_key="sandbox-gateway-once",
+        )
+        with SessionLocal() as db:
+            first = gateway.submit(
+                db, user_id=self.user_id, intent=request, risk_context=context(), account=scoped, now=NOW
+            )
+        with SessionLocal() as db:
+            second = gateway.submit(
+                db, user_id=self.user_id, intent=request, risk_context=context(), account=scoped, now=NOW
+            )
+        self.assertEqual(first.order.provider, "fake-sandbox")
+        self.assertTrue(second.replayed)
+        self.assertEqual(first.order.id, second.order.id)
+        self.assertEqual(submitted, ["sent"])
 
 class FillTests(GatewayTestCase):
     def make_venue(self, behaviour: FillBehaviour) -> None:
