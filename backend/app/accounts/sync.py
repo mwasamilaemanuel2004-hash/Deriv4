@@ -139,13 +139,19 @@ def sync_account_state(
     snapshot_exposure = Decimal("0")
     snapshot_currency = selected_quote_asset
     if division is MarketDivision.CRYPTO:
-        if not non_quote_assets and quote_free > 0:
+        if orders is None or orders_status != "ACTIVE":
+            snapshot_reason = "crypto_open_orders_unavailable"
+        elif orders:
+            snapshot_reason = "crypto_open_orders_require_quote_valuation"
+        elif not non_quote_assets and quote_free > 0:
             snapshot_complete = True
-            snapshot_reason = "cash_only_quote_asset"
+            snapshot_reason = "cash_only_quote_asset_no_open_orders"
             snapshot_equity = quote_free
             snapshot_cash = quote_free
+        elif non_quote_assets:
+            snapshot_reason = "non_quote_assets_require_pricing"
         else:
-            snapshot_reason = "non_quote_assets_require_pricing" if non_quote_assets else "quote_balance_missing"
+            snapshot_reason = "quote_balance_missing"
     elif venue == "mt5":
         try:
             account_currency = str(details.get("currency") or account.currency)
