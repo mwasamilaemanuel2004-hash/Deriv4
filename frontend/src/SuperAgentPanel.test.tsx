@@ -158,19 +158,6 @@ beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 
-  it("shows available and blocked Buddy domain skills honestly", async () => {
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => catalog });
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => objectives });
-    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => inventory });
-
-    render(<SuperAgentPanel />);
-
-    expect(await screen.findByText("Buddy domain skills")).toBeInTheDocument();
-    expect(screen.getByText("Trading intelligence")).toBeInTheDocument();
-    expect(screen.getByText("Betting")).toBeInTheDocument();
-    expect(screen.getByText("explicit approval required")).toBeInTheDocument();
-  });
-
 });
 
 function respond(body: unknown, status = 200) {
@@ -298,4 +285,18 @@ describe("SuperAgentPanel", () => {
       await screen.findByText(/Super Agent state could not be loaded/),
     ).toBeInTheDocument();
   });
+
+  it("shows available and blocked Buddy domain skills honestly", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => catalog });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => objectives });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => inventory });
+
+    render(<SuperAgentPanel />);
+
+    expect(await screen.findByText("Buddy domain skills")).toBeInTheDocument();
+    expect(screen.getByText("Trading intelligence")).toBeInTheDocument();
+    expect(screen.getByText("Betting")).toBeInTheDocument();
+    expect(screen.getByText("explicit approval required")).toBeInTheDocument();
+  });
+
 });
