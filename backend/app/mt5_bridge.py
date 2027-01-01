@@ -112,6 +112,8 @@ async def account(credentials: Mapping[str, str], mode: str = "demo") -> dict:
         "margin": money(payload.get("margin", "0"), "margin"),
         "free_margin": money(payload.get("free_margin", "0"), "free_margin"),
         "currency": payload.get("currency"),
+        "trade_allowed": bool(payload.get("trade_allowed", False)),
+        "trade_expert": bool(payload.get("trade_expert", False)),
     }
 
 
