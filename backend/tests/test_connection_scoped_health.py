@@ -197,6 +197,23 @@ class ConnectionScopedHealthTests(unittest.TestCase):
         self.assertEqual(resolve.call_args.kwargs["connection_id"], self.second_id)
         self.assertEqual(resolve.call_args.kwargs["user_id"], self.user_id)
 
+    def test_health_probe_verifies_the_exact_connection_id(self) -> None:
+        fake_view = SimpleNamespace(verified=True, as_dict=lambda: {"status": "connected"})
+        with SessionLocal() as db, patch(
+            "app.accounts.health.connection_service.verify", return_value=fake_view
+        ) as verify:
+            result = health.probe(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                connection_id=self.second_id,
+            )
+        verify.assert_called_once()
+        self.assertEqual(verify.call_args.kwargs["connection_id"], self.second_id)
+        self.assertEqual(result["connection_id"], self.second_id)
+        self.assertEqual(result["status"], health.CONNECTED)
+
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
             health._selected_connection(
