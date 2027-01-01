@@ -116,6 +116,8 @@ class Grant:
 def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
     if spec.venue == "mt4":
         return (ConnectionMethod.MANUAL,)
+    if "OAuth2" in spec.required_method or "OAuth 2" in spec.required_method:
+        return (ConnectionMethod.OAUTH2,)
     if spec.group == "terminal" or "MT5" in spec.required_method:
         return (ConnectionMethod.TERMINAL, ConnectionMethod.NO_API)
     if not spec.implemented:
