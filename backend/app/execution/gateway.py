@@ -462,7 +462,7 @@ class ExecutionGateway:
         )
         try:
             status = adapter.cancel(order.provider_order_id)
-        except (VenueError, ExecutionContractError) as exc:
+        except Exception as exc:  # noqa: BLE001 - cancel outcome may be ambiguous after network I/O
             # The cancel request may have reached the venue. Keep CANCEL_PENDING and
             # require a status refresh/reconciliation; never infer CANCELLED or retry blindly.
             order.last_error = f"cancel_outcome_unknown: {exc}"[:256]
@@ -540,7 +540,7 @@ class ExecutionGateway:
 
         try:
             status = adapter.status(order.provider_order_id)
-        except (VenueError, ExecutionContractError) as exc:
+        except Exception as exc:  # noqa: BLE001 - failed reads cannot establish provider state
             # A failed read is not evidence that an order disappeared or failed.
             order.last_error = f"status_unavailable: {exc}"[:256]
             session.commit()
@@ -688,7 +688,7 @@ class ExecutionGateway:
                 raise GatewayError("venue_unknown", f"no account-scoped adapter for {provider}")
             try:
                 venue_fills = order_adapter.fills(order.provider_order_id, symbol=order.symbol)
-            except (VenueError, ExecutionContractError) as exc:
+            except Exception as exc:  # noqa: BLE001 - reconciliation must expose every provider read failure
                 discrepancies.append(
                     Discrepancy(
                         "provider_read_failed",
@@ -982,6 +982,11 @@ class ExecutionGateway:
             return self._record_submission_failure(
                 session, order, state, str(exc), error_class, decision, routing, actor, now
             )
+        except Exception as exc:  # noqa: BLE001 - adapter boundary must preserve submission uncertainty
+            return self._record_submission_failure(
+                session, order, OrderState.UNKNOWN, str(exc), "unclassified_adapter_error",
+                decision, routing, actor, now
+            )
 
         try:
             ack.validate()
@@ -1093,7 +1098,7 @@ class ExecutionGateway:
         assert order.provider_order_id is not None
         try:
             venue_fills = adapter.fills(order.provider_order_id)
-        except (VenueError, ExecutionContractError) as exc:
+        except Exception as exc:  # noqa: BLE001 - provider read failures must not erase order state
             order.last_error = f"fill_capture_unavailable: {exc}"[:256]
             return ()
         stored = {
@@ -1102,7 +1107,11 @@ class ExecutionGateway:
         }
         recorded: list[VenueFill] = []
         for fill in venue_fills:
-            fill.validate()
+            try:
+                fill.validate()
+            except ExecutionContractError as exc:
+                order.last_error = f"invalid_provider_fill: {exc}"[:256]
+                continue
             if fill.provider_execution_id in stored:
                 continue
             session.add(
