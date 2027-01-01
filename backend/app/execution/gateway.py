@@ -697,13 +697,27 @@ class ExecutionGateway:
                     )
                 )
                 continue
-            fills_checked += len(venue_fills)
+            valid_venue_fills: list[VenueFill] = []
+            for fill in venue_fills:
+                try:
+                    fill.validate()
+                except ExecutionContractError as exc:
+                    discrepancies.append(
+                        Discrepancy(
+                            "invalid_provider_fill",
+                            f"{order.provider_order_id}: provider returned an invalid fill: {exc}",
+                            "critical",
+                        )
+                    )
+                    continue
+                valid_venue_fills.append(fill)
+            fills_checked += len(valid_venue_fills)
             stored = {
                 row.provider_execution_id: row
                 for row in session.scalars(select(Execution).where(Execution.order_id == order.id))
             }
-            venue_ids = {fill.provider_execution_id for fill in venue_fills}
-            for fill in venue_fills:
+            venue_ids = {fill.provider_execution_id for fill in valid_venue_fills}
+            for fill in valid_venue_fills:
                 if fill.provider_execution_id not in stored:
                     discrepancies.append(
                         Discrepancy(
@@ -720,7 +734,7 @@ class ExecutionGateway:
                         "critical",
                     )
                 )
-            venue_total = sum((fill.quantity for fill in venue_fills), ZERO)
+            venue_total = sum((fill.quantity for fill in valid_venue_fills), ZERO)
             stored_total = sum((row.filled_quantity for row in stored.values()), ZERO)
             if venue_total != stored_total:
                 discrepancies.append(
