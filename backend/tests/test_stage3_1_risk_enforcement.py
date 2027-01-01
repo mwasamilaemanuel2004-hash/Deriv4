@@ -156,6 +156,7 @@ class LiveApprovalTests(unittest.TestCase):
             },
         )
         self.assertEqual(stored.status_code, 201, stored.text)
+        self.connection_id = int(stored.json()["id"])
         self.token = token
 
     def tearDown(self) -> None:
@@ -203,7 +204,8 @@ class LiveApprovalTests(unittest.TestCase):
             return evaluate_order(
                 db,
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 venue="binance",
                 environment="live",
                 strategy_key=params["strategy"],
@@ -231,12 +233,12 @@ class LiveApprovalTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertFalse(
                 approval.matches(
-                    self.intent(), user_id=self.user_id, connection_id=self.account_id, now=later
+                    self.intent(), user_id=self.user_id, connection_id=self.connection_id, now=later
                 )
             )
             with self.assertRaises(RiskGateError) as caught:
                 approval.revalidate(
-                    db, connection_id=self.account_id, venue="binance", symbol="BTCUSDT", now=later
+                    db, connection_id=self.connection_id, venue="binance", symbol="BTCUSDT", now=later
                 )
         self.assertEqual(caught.exception.code, "approval_expired")
 
@@ -244,7 +246,7 @@ class LiveApprovalTests(unittest.TestCase):
         approval = self.approval()
         self.assertFalse(
             approval.matches(
-                self.intent(), user_id=self.user_id, connection_id=self.account_id + 1, now=datetime.now(UTC)
+                self.intent(), user_id=self.user_id, connection_id=self.connection_id + 1, now=datetime.now(UTC)
             )
         )
 
@@ -254,7 +256,8 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(strategy="mean_reversion"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -265,7 +268,8 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(symbol="ETHUSDT"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -276,7 +280,8 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(quantity="0.0007"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -290,7 +295,7 @@ class LiveApprovalTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertTrue(consumed.consume(db, order_id=3))
             with self.assertRaises(RiskGateError) as caught:
-                consumed.revalidate(db, connection_id=self.account_id, venue="binance", symbol="BTCUSDT")
+                consumed.revalidate(db, connection_id=self.connection_id, venue="binance", symbol="BTCUSDT")
         self.assertEqual(caught.exception.code, "approval_consumed")
 
     def test_concurrent_claims_allow_exactly_one_winner(self):
@@ -344,7 +349,8 @@ class LiveApprovalTests(unittest.TestCase):
                 evaluate_order(
                     db,
                     user_id=self.user_id,
-                    connection_id=self.account_id,
+                    account_id=self.account_id,
+                    connection_id=self.connection_id,
                     venue="binance",
                     environment="live",
                     strategy_key="breakout",
@@ -590,7 +596,8 @@ class RiskProfileApiTests(unittest.TestCase):
             evaluate_order(
                 db,
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                account_id=self.account_id,
+                connection_id=self.connection_id,
                 venue="binance",
                 environment="live",
                 strategy_key="breakout",
