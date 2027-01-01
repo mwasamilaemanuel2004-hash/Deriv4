@@ -49,6 +49,7 @@ def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
     return [
         {**spec.as_dict(), "connection_methods": provider_matrix_module.connection_methods(spec)}
         for spec in venues.VENUES.values()
+        if spec.venue != "mt4"
     ]
 
 
