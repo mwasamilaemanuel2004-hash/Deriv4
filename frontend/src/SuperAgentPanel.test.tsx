@@ -17,7 +17,7 @@ const catalog = {
     "Super Agent never grants trade.write or trade.live. Execution authorization is a separate domain enforced by the execution gateway.",
   skills: [
     { domain: "trading", label: "Trading intelligence", status: "implemented", state: "available", route_enabled: true, requires_approval: false, permissions: [], detail: "Orders remain behind Hard Risk." },
-    { domain: "betting", label: "Betting", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: false, permissions: [], detail: "Blocked pending jurisdiction/legal review." },
+    { domain: "betting", label: "Betting", status: "not_implemented", state: "blocked", route_enabled: false, requires_approval: false, permissions: [], detail: "Blocked pending jurisdiction/legal review." },
     { domain: "ecommerce", label: "E-commerce and dropshipping", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: true, permissions: [], detail: "No product or store workflow is registered." },
   ],
   modes: [
