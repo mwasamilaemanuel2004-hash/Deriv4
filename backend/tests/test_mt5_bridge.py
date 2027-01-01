@@ -10,7 +10,7 @@ import support  # noqa: F401
 
 from app.config import settings
 from app.mt5_bridge import Mt5BridgeError, Mt5DataError, _credentials, _post, money, volume
-from app.accounts.venues import Mt5Client
+from app.accounts.venues import Mt5Client, VenueUnavailable
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
@@ -109,7 +109,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
             }
 
         with patch("app.mt5_bridge.account", side_effect=fake_account):
-            with self.assertRaisesRegex(Exception, "does not match the selected connection"):
+            with self.assertRaisesRegex(VenueUnavailable, "does not match the selected connection"):
                 Mt5Client(environment="demo").fetch_account(
                     {"login": "123456", "password": "secret", "server": "Broker-Demo"}
                 )
