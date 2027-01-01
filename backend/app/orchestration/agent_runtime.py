@@ -89,6 +89,7 @@ class AgentTask:
     steps: tuple[TaskStep, ...]
     actor_user_id: int | None = None
     task_key: str = field(default_factory=lambda: uuid.uuid4().hex)
+    correlation_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.objective.strip():
@@ -128,6 +129,7 @@ class TaskReport:
     finished_at: datetime
     error: str | None = None
     note: str = ""
+    correlation_id: str | None = None
 
     @property
     def executed(self) -> bool:
@@ -142,6 +144,7 @@ class TaskReport:
     def as_dict(self) -> dict[str, object]:
         return {
             "task_key": self.task_key,
+            "correlation_id": self.correlation_id,
             "agent_id": self.agent_id,
             "objective": self.objective,
             "status": self.status.value,
@@ -198,6 +201,7 @@ class AgentRuntime:
                 finished_at=self._clock(),
                 error=f"unknown agent: {task.agent_id}",
                 note="No policy exists for this agent, so no step was attempted.",
+                correlation_id=task.correlation_id,
             )
         if not task.steps:
             return TaskReport(
@@ -210,6 +214,7 @@ class AgentRuntime:
                 finished_at=self._clock(),
                 error="a task needs at least one step",
                 note="An empty task proves nothing, so it is not run.",
+                correlation_id=task.correlation_id,
             )
         if len(task.steps) > MAX_STEPS:
             return TaskReport(
@@ -222,6 +227,7 @@ class AgentRuntime:
                 finished_at=self._clock(),
                 error=f"{len(task.steps)} steps requested, the ceiling is {MAX_STEPS}",
                 note="The task was refused before the first step.",
+                correlation_id=task.correlation_id,
             )
 
         with self._sessions() as db:
@@ -292,6 +298,7 @@ class AgentRuntime:
             finished_at=self._clock(),
             error=error,
             note=_NOTE[status],
+            correlation_id=task.correlation_id,
         )
 
     def _attempt(self, policy: AgentPolicy, proposal: Proposal) -> tuple[StepRecord | None, str | None]:
@@ -336,6 +343,7 @@ class AgentRuntime:
     def _open(self, db: Session, task: AgentTask, policy: AgentPolicy, started: datetime) -> AgentTaskRun:
         record = AgentTaskRun(
             task_key=task.task_key,
+            correlation_id=task.correlation_id,
             user_id=task.actor_user_id,
             agent_id=task.agent_id,
             objective=task.objective,
@@ -356,6 +364,7 @@ class AgentRuntime:
             resource_id=task.agent_id,
             detail={
                 "task_key": task.task_key,
+                "correlation_id": task.correlation_id,
                 "objective": task.objective,
                 "steps": len(task.steps),
                 "timeout_seconds": policy.timeout_seconds,
@@ -387,6 +396,7 @@ class AgentRuntime:
             ),
             detail={
                 "task_key": report.task_key,
+                "correlation_id": report.correlation_id,
                 "steps": len(report.steps),
                 "pending_approvals": report.pending_approvals,
                 "error": report.error,
