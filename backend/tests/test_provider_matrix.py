@@ -119,14 +119,13 @@ def test_a_viewer_reads_the_matrix_but_cannot_attach_a_credential():
     assert write.status_code == 403, write.text
 
 
-def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_availability():
+def test_mt5_catalogue_declares_its_terminal_credentials_and_separates_execution_evidence():
     mt5 = VENUES["mt5"]
     spec = mt5.as_dict()
     assert mt5.implemented is True
     assert mt5.supports_orders is True
     assert mt5.execution_adapter is True
     assert mt5.supports_position_close is False
-    assert mt5.execution_adapter is False
     assert spec["credential_mode"] == "mt5_login_password_server"
     assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
     assert "Windows" in mt5.required_method
