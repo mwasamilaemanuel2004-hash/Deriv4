@@ -192,6 +192,42 @@ describe("ConnectionsPanel", () => {
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
   });
 
+  it("keeps MT5 live activation disabled without verified order submission", async () => {
+    const mt5Account = {
+      ...connected,
+      venue: "mt5",
+      title: "MetaTrader 5",
+      category: "terminal",
+      connection_id: 55,
+      account_id: "mt5:123456@Broker-Demo",
+      account_details: {
+        balance: "1000",
+        equity: "1050",
+        margin: "100",
+        free_margin: "950",
+      },
+    };
+    api.mockImplementation(async (path: string) => {
+      if (path === "/connections/catalogue") return catalogue;
+      if (path === "/connections") return [mt5Account];
+      if (path.includes("/live-readiness")) {
+        return {
+          state: "LIVE_VERIFIED",
+          blocking_gates: ["order_submission_verified"],
+          activation: { active: false },
+        };
+      }
+      return mt5Account;
+    });
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /MetaTrader 5/ }));
+    const confirmation = await screen.findByLabelText("Type LIVE:mt5:demo to activate this account");
+    fireEvent.change(confirmation, { target: { value: "LIVE:mt5:demo" } });
+    const activate = await screen.findByRole("button", { name: /Activate live trading for this account/ });
+    expect((activate as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/order_submission_verified/)).toBeTruthy();
+  });
+
   it("selects the exact stored account when verifying multiple connections", async () => {
     const accounts = [
       { ...connected, connection_id: 11, label: "primary" },
