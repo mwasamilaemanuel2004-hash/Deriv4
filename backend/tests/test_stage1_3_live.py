@@ -31,7 +31,7 @@ from app.execution.contracts import (
 from app.enums import MarketDivision, OrderSide, OrderType
 from app.execution.router import ExecutionRouter
 from app.main import app
-from app.models import ConnectionHealth, LiveActivation, UserRole
+from app.models import ConnectionHealth, LiveActivation, TradingAccount, UserRole
 from app.security import assign_role
 
 PASSWORD = "password1234"
