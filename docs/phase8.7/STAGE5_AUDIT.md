@@ -63,3 +63,9 @@ This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mot
 ### Stage 5 risk-authority regression extension
 - `a057f6a` adds an operator/emergency-path regression proving the same injected authoritative RiskDecision is reused and the kill-switch emergency outcome cannot be replaced by a second guardian evaluation.
 - Stage 5 remains PARTIAL: trusted market/strategy context resolution and actual gateway-path integration are not implemented yet.
+
+
+### Risk decision trace linkage
+- `004aa65` adds `risk_decision_id` to the Mother Brain context/decision response so the same account-bound Risk Gate record can be linked to the decision trace.
+- `57e0c47` tests that the persisted risk record ID survives into the Mother Brain decision output.
+- The API/order-path caller has not yet been wired to supply this ID; this is a trace contract, not proof of execution integration.
