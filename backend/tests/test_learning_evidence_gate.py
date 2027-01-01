@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import unittest
+
+import support  # noqa: F401
 from types import SimpleNamespace
 
 from app.data import datasets
