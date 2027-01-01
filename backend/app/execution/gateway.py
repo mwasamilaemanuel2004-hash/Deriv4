@@ -583,6 +583,18 @@ class ExecutionGateway:
                 reason="venue confirms the order exists",
                 now=moment,
             )
+        elif state is OrderState.CANCEL_PENDING and status.state in {
+            OrderState.SUBMITTED,
+            OrderState.ACKNOWLEDGED,
+        }:
+            self._move(
+                session,
+                order,
+                OrderState.ACKNOWLEDGED,
+                actor=actor,
+                reason="venue confirms the order is still working; cancel was not confirmed",
+                now=moment,
+            )
         session.commit()
         return GatewayOutcome(order=order, state=self._state(order), fills=fills)
 
@@ -1065,7 +1077,11 @@ class ExecutionGateway:
             state=state,
             risk=decision,
             routing=routing,
-            reasons=(message, "reconcile before any resubmission" if state is OrderState.UNKNOWN else ""),
+            reasons=(
+                (message, "reconcile before any resubmission")
+                if state is OrderState.UNKNOWN
+                else (message,)
+            ),
         )
 
     def _capture(self, session: Session, order: Order, adapter: ExecutionAdapter) -> tuple[VenueFill, ...]:
