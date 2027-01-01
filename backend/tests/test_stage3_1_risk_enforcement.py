@@ -25,7 +25,7 @@ from app.execution.context import resolve_account_context
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.risk_gate import RiskGateError, evaluate_order
 from app.main import app
-from app.models import Execution, Order, PortfolioSnapshot, TradingAccount
+from app.models import BrokerConnection, Execution, Order, PortfolioSnapshot, TradingAccount
 from app.orchestration.risk_profiles import USER
 
 PASSWORD = "password1234"
@@ -143,6 +143,19 @@ class LiveApprovalTests(unittest.TestCase):
         settings.__dict__["live_trading_enabled"] = True
         self.user_id, token = register(self.client, f"s31-{self._testMethodName}@example.com")
         self.account_id = seed_account(self.user_id)
+        with SessionLocal() as db:
+            db.add(
+                BrokerConnection(
+                    user_id=self.user_id,
+                    provider="oanda",
+                    environment="live",
+                    label="separate-id-fixture",
+                    status="configured_unverified",
+                    encrypted_credentials="fixture-only",
+                    metadata_json={"permission": "READ_ONLY"},
+                )
+            )
+            db.commit()
         seed_rules()
         stored = self.client.post(
             "/api/connections",
@@ -246,6 +259,7 @@ class LiveApprovalTests(unittest.TestCase):
         approval = self.approval()
         self.assertEqual(approval.detail["account_id"], self.account_id)
         self.assertEqual(approval.detail["connection_id"], self.connection_id)
+        self.assertNotEqual(self.account_id, self.connection_id)
 
     def test_revalidation_refuses_a_different_broker_connection(self):
         approval = self.approval()
