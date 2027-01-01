@@ -116,28 +116,25 @@ class Grant:
 
 
 def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
-    """Expose only provider-specific connection paths named by the authoritative catalogue.
-
-    This describes the method a provider supports or requires; implementation state is
-    reported separately by the provider matrix.
-    """
+    """Expose every provider-specific route named by the authoritative catalogue."""
     required = spec.required_method.lower()
     if spec.venue == "mt4":
         return (ConnectionMethod.MANUAL,)
     if spec.venue == "deriv":
         return (ConnectionMethod.WEBSOCKET,)
-    if "oauth2" in required or "oauth 2" in required:
-        return (ConnectionMethod.OAUTH2,)
-    if "mt5" in required or spec.group == "terminal":
-        return (ConnectionMethod.TERMINAL, ConnectionMethod.NO_API)
+
     methods: list[ConnectionMethod] = []
+    if "oauth2" in required or "oauth 2" in required:
+        methods.append(ConnectionMethod.OAUTH2)
+    if "mt5" in required or spec.group == "terminal":
+        methods.extend((ConnectionMethod.TERMINAL, ConnectionMethod.NO_API))
     if "rest" in required or "api" in required or spec.implemented:
         methods.append(ConnectionMethod.API)
     if "websocket" in required:
         methods.append(ConnectionMethod.WEBSOCKET)
     if "fix" in required:
         methods.append(ConnectionMethod.FIX)
-    return tuple(methods) or (ConnectionMethod.MANUAL,)
+    return tuple(dict.fromkeys(methods)) or (ConnectionMethod.MANUAL,)
 
 
 def capabilities_for(spec: VenueSpec) -> ProviderAccountCapabilities:
