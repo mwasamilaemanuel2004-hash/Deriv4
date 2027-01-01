@@ -64,6 +64,17 @@ class SecEdgarAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_company_submissions(cik="123", user_agent="bad\nagent", opener=lambda *_a, **_k: self.fail())
 
+    def test_accepts_amended_sec_filing_form(self) -> None:
+        amended = json.loads(payload())
+        amended["filings"]["recent"]["form"] = ["8-K/A"]
+        items = fetch_company_submissions(
+            cik="123", user_agent="MWASA contact ops@example.com",
+            opener=lambda *_a, **_k: FakeResponse(json.dumps(amended).encode()),
+            now=datetime(2027, 1, 1, tzinfo=UTC),
+        )
+        self.assertEqual(len(items), 1)
+        self.assertIn("8-K/A", items[0].headline)
+
     def test_rejects_invalid_provider_schema(self) -> None:
         with self.assertRaises(SecEdgarError):
             fetch_company_submissions(
