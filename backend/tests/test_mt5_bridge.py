@@ -336,6 +336,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             self.initialized = []
             self.checked = []
             self.sent = []
+            self.current_orders = []
             self.mode = self.ACCOUNT_TRADE_MODE_DEMO
 
         def shutdown(self):
@@ -372,7 +373,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         def orders_get(self, **kwargs):
             from types import SimpleNamespace
 
-            return [SimpleNamespace(ticket=kwargs.get("ticket", 789))]
+            return [SimpleNamespace(ticket=kwargs["ticket"])] if "ticket" in kwargs else self.current_orders
 
         def positions_get(self, **kwargs):
             from types import SimpleNamespace
@@ -434,6 +435,25 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertEqual(result["ticket"], 789)
         self.assertEqual(len(self.bridge.mt5.checked), 1)
         self.assertEqual(len(self.bridge.mt5.sent), 1)
+
+    def test_market_order_reuses_prior_order_for_the_same_client_id(self):
+        magic, comment = self.bridge._client_order_identity("same-idempotency-key")
+        from types import SimpleNamespace
+
+        self.bridge.mt5.current_orders = [
+            SimpleNamespace(
+                ticket=654,
+                magic=magic,
+                comment=comment,
+                price_open=1.2,
+                volume_initial=0.02,
+            )
+        ]
+        result = self.bridge.order("EURUSD", "BUY", "0.02", "same-idempotency-key")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["duplicate"])
+        self.assertEqual(result["ticket"], "654")
+        self.assertEqual(self.bridge.mt5.sent, [])
 
     def test_market_order_refuses_invalid_side_and_off_step_volume(self):
         bad_side = self.bridge.order("EURUSD", "HOLD", "0.02", "bad-side-001")
