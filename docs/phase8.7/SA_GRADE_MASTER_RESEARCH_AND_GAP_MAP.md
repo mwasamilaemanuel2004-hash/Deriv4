@@ -289,3 +289,10 @@ Commits for this increment:
 - `989a34d`, `0dda9bd`, `c0df6be`, `aec986c` — supervisor and API regression tests.
 
 **Validation:** GitHub Actions has not reported a run for the latest commits in the available run lookup. These changes are `IMPLEMENTED / TESTS_ADDED / CI_UNVERIFIED`, not TESTED or VERIFIED. PR #16 remains draft and unmerged; `main` remains untouched.
+
+
+### Coordination test correction
+- `76e30f1` — corrected the regression assertion to inspect the persisted `TaskReport.task_key` field directly; the shared correlation prefix remains the trace link across the coordinated tasks.
+
+**Latest inspected head:** `76e30f1877533355b48819c6d95afeb978e2240d`.  
+**Exact-head CI:** no GitHub Actions run is currently attached to this SHA for either `pull_request` or `push`; validation remains `CI_UNVERIFIED`.
