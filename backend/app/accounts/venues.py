@@ -147,6 +147,8 @@ class VenueSpec:
     category: str = ""
     #: Whether an order can be placed through the client in this repository today.
     supports_orders: bool = False
+    #: Whether an account-scoped execution adapter is wired for this provider.
+    execution_adapter: bool = False
     #: How the account would be reached, for venues whose adapter is not written.
     required_method: str = ""
     #: What is missing before the venue can be connected. Empty when implemented.
