@@ -47,9 +47,12 @@ the public internet.
 - Symbol quote and contract size.
 - Symbol catalogue with volume constraints and contract metadata.
 - Open positions and pending orders.
-- Market order endpoint with broker volume min/max/step validation.
+- Market and pending-order endpoints with broker volume min/max/step validation and MT5 order_check preflight.
+- Pending-order cancellation and exact-ticket position close.
+- Historical order and deal retrieval for reconciliation evidence.
+- Per-request login/server identity checks and strict demo-versus-live account-mode enforcement.
 
 The MWASA connection service currently uses the bridge for account verification and reports the returned account
-state. The execution gateway does **not** yet claim verified MT5 order submission, order modification/cancellation,
-fill capture or reconciliation. Those capabilities remain disabled until their complete lifecycle is integrated and
-tested against a broker demo account. A working bridge endpoint alone is not live-trading approval.
+state. The bridge operations are implemented, but the execution gateway does **not** yet claim verified MT5 order
+submission, order modification, fill capture or reconciliation. Those capabilities remain disabled until the full
+lifecycle is integrated and tested against a broker demo account. A working bridge endpoint alone is not live-trading approval.
