@@ -101,6 +101,21 @@ def _require_trade_permission(terminal: Any) -> None:
         raise PermissionError("MT5 account or terminal does not permit automated trading")
 
 
+def _market_filling_mode(terminal: Any, symbol_info: Any) -> int:
+    """Choose a filling policy the broker advertises for this symbol and execution mode."""
+    allowed = int(getattr(symbol_info, "filling_mode", 0))
+    ioc_flag = getattr(terminal, "SYMBOL_FILLING_IOC", None)
+    fok_flag = getattr(terminal, "SYMBOL_FILLING_FOK", None)
+    if ioc_flag is not None and allowed & int(ioc_flag):
+        return int(terminal.ORDER_FILLING_IOC)
+    if fok_flag is not None and allowed & int(fok_flag):
+        return int(terminal.ORDER_FILLING_FOK)
+    market_execution = getattr(terminal, "SYMBOL_TRADE_EXECUTION_MARKET", None)
+    if market_execution is None or int(getattr(symbol_info, "trade_exemode", -1)) != int(market_execution):
+        return int(terminal.ORDER_FILLING_RETURN)
+    raise RuntimeError("symbol advertises no supported filling policy for market execution")
+
+
 def connect(credentials: dict, environment: str) -> dict:
     """Authenticate one exact account and reject demo/live environment mismatches."""
     terminal = _require_terminal()
@@ -337,7 +352,7 @@ def order(symbol: str, side: str, volume: str, client_order_id: str) -> dict:
         "price": price,
         "deviation": 20,
         "type_time": terminal.ORDER_TIME_GTC,
-        "type_filling": terminal.ORDER_FILLING_IOC,
+        "type_filling": _market_filling_mode(terminal, info),
     }
     check = terminal.order_check(request)
     if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
@@ -467,7 +482,7 @@ def close_position(ticket: str) -> dict:
         "price": tick.bid if is_buy else tick.ask,
         "deviation": 20,
         "type_time": terminal.ORDER_TIME_GTC,
-        "type_filling": terminal.ORDER_FILLING_IOC,
+        "type_filling": _market_filling_mode(terminal, terminal.symbol_info(symbol)),
     }
     check = terminal.order_check(request)
     if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
