@@ -241,6 +241,7 @@ class VenueAccount:
     is_virtual: bool | None = None
     observed_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     raw_status: str = ""
+    details: dict[str, object] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -253,6 +254,7 @@ class VenueAccount:
             "is_virtual": self.is_virtual,
             "observed_at": self.observed_at.isoformat(),
             "raw_status": self.raw_status,
+            "details": dict(self.details),
         }
 
 
@@ -834,17 +836,29 @@ class Mt5Client:
             raise VenueUnavailable("MT5 bridge returned an account that does not match the selected connection")
         currency = str(payload.get("currency") or "USD")
         balance = _decimal(payload.get("balance"), "balance")
+        equity = _decimal(payload.get("equity"), "equity")
+        margin = _decimal(payload.get("margin"), "margin")
+        free_margin = _decimal(payload.get("free_margin"), "free_margin")
+        trade_allowed = bool(payload.get("trade_allowed"))
+        trade_expert = bool(payload.get("trade_expert"))
         return VenueAccount(
             venue=self.venue,
             account_id=f"mt5:{payload.get('login')}@{payload.get('server')}",
             currency=currency,
-            balances=(Balance(asset=currency, free=balance),),
-            can_trade=bool(payload.get("trade_allowed") and payload.get("trade_expert")),
+            # Free margin plus used margin reconciles to provider-reported equity.
+            balances=(Balance(asset=currency, free=free_margin, locked=margin),),
+            can_trade=trade_allowed and trade_expert,
             is_virtual=mode == "demo",
-            raw_status=(
-                f"equity={payload.get('equity')}; margin={payload.get('margin')}; "
-                f"free_margin={payload.get('free_margin')}; trade_allowed={payload.get('trade_allowed')}"
-            ),
+            raw_status=f"server={payload.get('server')}; trade_mode={payload.get('trade_mode')}",
+            details={
+                "balance": str(balance),
+                "equity": str(equity),
+                "margin": str(margin),
+                "free_margin": str(free_margin),
+                "trade_mode": int(payload.get("trade_mode", -1)),
+                "trade_allowed": trade_allowed,
+                "trade_expert": trade_expert,
+            },
         )
 
     def fetch_positions(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
