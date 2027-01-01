@@ -36,3 +36,17 @@
 ## Acceptance
 
 Stage 5 is not complete until the decision trace proves one L0 authority and one final Hard Risk veto across Mother Brain, Buddy, agents and the gateway, with the full suite green on the exact integration head. No live authority is granted by a historical accuracy score or by this audit.
+
+
+## Stage 5 handoff — current gate and implementation sequence (2027-01-01)
+
+Stage 5 remains `DEGRADED / INTEGRATION_REQUIRED`; the audit above remains authoritative. Stage 4 has additional account-scope, provider-response and coordination hardening, but its exact-head CI is still unverified. Do not treat the Stage 4 external provider requirements as satisfied.
+
+The Stage 5 implementation must use this order:
+1. Build a trusted context resolver from provider/account-scoped snapshots, instrument freshness, the existing market intelligence output, strategy evidence and the effective risk profile. Caller-supplied confidence/equity/data flags are not trusted authority.
+2. Reuse the existing account-bound `RiskApproval` / Risk Guardian result as the final veto. Do not instantiate a weaker second risk configuration or allow research/news/LLM confidence to override it.
+3. Add a decision trace linking Mother Brain stages, selected agents, provenance, risk decision ID, account/connection/environment and final gateway outcome.
+4. Route only a validated `TRADE` intent through the existing `ExecutionGateway`; all other commands must have explicit semantics and tests. The gateway remains the only component that can submit orders.
+5. Test missing/stale data, provider disconnect, market gaps, news shocks, strategy disagreement, stale risk profile, kill switch, duplicate intent, cross-account attempts and provider timeout. Keep live routing disabled until the provider-specific gates pass.
+
+No Stage 5 live authority is enabled by this handoff. The current `/mother-brain/evaluate` endpoint remains advisory/read-only and accepts caller-supplied context; it must not be represented as a trusted execution decision.
