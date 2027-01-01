@@ -10,7 +10,8 @@
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -b",
-    "check:bundle": "node scripts/check-bundle-secrets.mjs dist"
+    "check:bundle": "node scripts/check-bundle-secrets.mjs dist",
+    "check:pwa": "node scripts/check-pwa.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^4.3.4",
