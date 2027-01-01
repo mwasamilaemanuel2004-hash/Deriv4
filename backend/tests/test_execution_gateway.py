@@ -303,6 +303,19 @@ class IdempotencyTests(GatewayTestCase):
 
 
 class SandboxGatewayTests(GatewayTestCase):
+    def test_sandbox_requires_a_bound_risk_approval_when_gateway_is_strict(self) -> None:
+        gateway = ExecutionGateway(adapters=(), require_approval=True)
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            gateway._check_approval(
+                None,
+                session=db,
+                intent=intent(mode=ExecutionMode.SANDBOX),
+                user_id=self.user_id,
+                connection_id=7,
+                moment=NOW,
+            )
+        self.assertEqual(caught.exception.code, "risk_approval_required")
+
     def test_demo_order_routes_through_gateway_once_and_reconciles_in_scope(self) -> None:
         submitted: list[str] = []
         adapter = LiveVenueAdapter(
