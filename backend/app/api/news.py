@@ -119,7 +119,9 @@ def list_sources(db: Annotated[Session, Depends(get_db)], _: Reader) -> dict[str
     now = datetime.now(UTC)
     success_at = latest_success.created_at if latest_success else None
     if success_at is not None:
-        success_at = success_at.replace(tzinfo=UTC) if success_at.tzinfo is None else success_at.astimezone(UTC)
+        success_at = (
+            success_at.replace(tzinfo=UTC) if success_at.tzinfo is None else success_at.astimezone(UTC)
+        )
     success_fresh = success_at is not None and now - success_at <= timedelta(hours=24)
     for source in sources:
         if source["key"] != "company_disclosures":
