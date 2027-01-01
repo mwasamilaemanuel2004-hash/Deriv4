@@ -139,7 +139,7 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
         elif method is scopes.ConnectionMethod.TERMINAL:
             methods[method.value] = {
                 "status": NOT_IMPLEMENTED,
-                "detail": "no terminal bridge is implemented; MT4/MT5 need a local connector with a bridge EA",
+                "detail": "no MT5 terminal bridge is implemented; MT5 needs a Windows host with the official terminal and Python package",
             }
         elif method is scopes.ConnectionMethod.MCP:
             methods[method.value] = {
