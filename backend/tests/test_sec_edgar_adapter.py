@@ -11,8 +11,9 @@ from app.news.sec_edgar import SecEdgarError, fetch_company_submissions
 
 
 class FakeResponse:
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, content_type: str = "application/json") -> None:
         self.body = body
+        self.headers = {"Content-Type": content_type}
 
     def __enter__(self):
         return self
@@ -69,6 +70,23 @@ class SecEdgarAdapterTests(unittest.TestCase):
                 cik="123", user_agent="MWASA contact ops@example.com",
                 opener=lambda *_a, **_k: FakeResponse(b'{"filings":{}}'),
             )
+
+    def test_rejects_unexpected_content_type(self) -> None:
+        with self.assertRaises(SecEdgarError):
+            fetch_company_submissions(
+                cik="123", user_agent="MWASA contact ops@example.com",
+                opener=lambda *_a, **_k: FakeResponse(payload(), "text/html"),
+            )
+
+    def test_skips_future_filing_dates(self) -> None:
+        future = json.loads(payload())
+        future["filings"]["recent"]["filingDate"] = ["2027-01-10"]
+        items = fetch_company_submissions(
+            cik="123", user_agent="MWASA contact ops@example.com",
+            opener=lambda *_a, **_k: FakeResponse(json.dumps(future).encode()),
+            now=datetime(2027, 1, 1, tzinfo=UTC),
+        )
+        self.assertEqual(items, [])
 
     def test_rejects_oversized_response(self) -> None:
         with self.assertRaises(SecEdgarError):
