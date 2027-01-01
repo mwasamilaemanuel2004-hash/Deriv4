@@ -141,6 +141,24 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
                 "status": NOT_IMPLEMENTED,
                 "detail": "no MT5 terminal bridge is implemented; MT5 needs a Windows host with the official terminal and Python package",
             }
+        elif method is scopes.ConnectionMethod.OAUTH2:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": (
+                    "provider requires an OAuth2 authorization/token lifecycle; it is not implemented"
+                    if "OAuth2" in spec.required_method or "OAuth 2" in spec.required_method
+                    else "no provider-specific OAuth2 client flow is implemented"
+                ),
+            }
+        elif method is scopes.ConnectionMethod.SDK:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": (
+                    "official provider SDK integration is not implemented"
+                    if "SDK" in spec.required_method
+                    else "no provider-specific SDK integration is documented or implemented"
+                ),
+            }
         elif method is scopes.ConnectionMethod.NO_API:
             terminal_supported = spec.group == "terminal" or "MT5" in spec.required_method
             methods[method.value] = {
