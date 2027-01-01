@@ -1,6 +1,6 @@
 # Stage 10 — Buddy multi-domain skills
 
-**State:** `IMPLEMENTED / TESTS_ADDED / CI_PENDING / PARTIAL`  
+**State:** `DOMAIN_CATALOGUE_API_UI_TESTED / TARGETED_CI_PASSED / PARTIAL`  
 **Inspection date:** 2027-01-01
 
 ## Existing substrate retained
@@ -29,7 +29,7 @@
 
 ## Remaining acceptance gates
 
-- Run backend and frontend tests on the exact head.
+- Exact-head focused CI passed 4 Buddy domain routing/catalogue tests; frontend lint, build, typecheck and UI tests also passed.
 - Implement each domain action in separate bounded increments with provider contracts, permission scopes, fault isolation and audit.
 - Add skill configuration/disablement and execution history only when backed by real handlers and persistence.
 - Verify Mother Brain trace and Hard Risk veto remain unchanged through any future skill delegation.
