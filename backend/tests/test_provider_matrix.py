@@ -127,7 +127,7 @@ def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_a
     assert mt5.execution_adapter is True
     assert spec["credential_mode"] == "mt5_login_password_server"
     assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
-    assert "Windows" in mt5.blocker
+    assert "Windows" in mt5.required_method
     assert "MetaTrader5 Python package" in mt5.required_method
 
 
