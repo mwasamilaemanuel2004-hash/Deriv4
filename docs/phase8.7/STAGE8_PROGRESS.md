@@ -16,7 +16,8 @@
 - Added a shared worker-side dataset evidence gate before champion evaluation and drift observation.
 - The gate requires a `verified` dataset version, a valid 64-character hexadecimal content hash, non-empty source lineage matching the reconstructed series, matching division/symbol identity and at least two observations.
 - A failed champion evidence gate records a blocked research task and returns a skipped worker result with the dataset version/hash and reason. Drift is likewise skipped rather than creating an observation from invalid evidence.
-- Added focused regression tests for valid lineage, partial dataset status, malformed hashes, source mismatch and cross-symbol/division data.
+- Evaluation evidence now persists dataset status, retrieval time, lineage, quality report and first/last timestamps alongside source, bar count, dataset version and hash; the evaluation API returns that evidence.
+- Added focused regression tests for valid lineage, partial dataset status, failed quality, malformed and mismatched hashes, source mismatch and cross-symbol/division data, plus API evidence visibility.
 - Historical research data is not rejected merely because its retrieval timestamp is old: historical backtests are expected to use older observations. Freshness must be evaluated against the data cadence for live decisions; this worker gate protects provenance and quality, not live execution authority.
 
 ## Remaining acceptance gates
