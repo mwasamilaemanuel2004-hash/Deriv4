@@ -174,8 +174,10 @@ def _venue_rows(spec) -> list[Capability]:
         "fake_server_tests": (TESTED, tests) if tests else (NOT_IMPLEMENTED, "no test names this venue"),
         "sandbox_connection": (DATA_REQUIRED, "no owner credentials; nothing probed"),
         "live_authentication": (DATA_REQUIRED, "no owner credentials; nothing probed"),
-        "market_data": (IMPLEMENTED, "keyless market data")
+        "market_data": (IMPLEMENTED, "keyless public market data")
         if spec.keyless_market_data
+        else (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_quote + owner-scoped GET /api/connections/{venue}/{environment}/quote")
+        if venue == "mt5"
         else (NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
         "instruments": (
             (IMPLEMENTED, "Mt5AccountAdapter._rules + signed MT5 symbols bridge")
