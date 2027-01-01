@@ -1,6 +1,6 @@
 """Per-venue capability matrix: what each provider can actually do, and the evidence behind the claim.
 
-Phase 7/8 carried this idea as `app/capabilities.py` (16 capabilities x 35 providers). Phase 4 already owns two things
+Phase 7/8 carried this idea as `app/capabilities.py` (20 capabilities x 35 catalogue entries). Phase 4 already owns two things
 that must not be duplicated: the capability *registry* (`app/capabilities/`, with its activation gate) and the venue
 *catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). This module derives per-venue rows from that single
 catalogue and the execution gateway; it does not maintain a second provider list.
