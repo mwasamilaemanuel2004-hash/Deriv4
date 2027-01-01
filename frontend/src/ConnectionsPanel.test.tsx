@@ -180,6 +180,12 @@ describe("ConnectionsPanel", () => {
         api.mock.calls.some(([path]) => path === "/connections/binance/demo/verify?label=secondary"),
       ).toBe(true);
     });
+    fireEvent.click(screen.getByRole("button", { name: /Check connection health/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/health/check?connection_id=22"),
+      ).toBe(true);
+    });
   });
 
   it("states that withdrawal is never granted", async () => {
