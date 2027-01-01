@@ -351,6 +351,34 @@ class RiskGateTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].binding_hash, approval.binding_hash)
 
+    def test_trading_account_cannot_be_approved_against_another_connection(self):
+        with SessionLocal() as db:
+            other = BrokerConnection(
+                user_id=self.user_id,
+                provider="binance",
+                environment="live",
+                label="other-account",
+                status="connected",
+                encrypted_credentials="other-fixture",
+            )
+            db.add(other)
+            db.flush()
+            with self.assertRaises(RiskGateError) as caught:
+                evaluate_order(
+                    db,
+                    user_id=self.user_id,
+                    account_id=self.account_id,
+                    connection_id=other.id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="breakout",
+                    symbol="BTCUSDT",
+                    side="buy",
+                    quantity=Decimal("0.001"),
+                    price=Decimal("60000"),
+                )
+        self.assertEqual(caught.exception.code, "account_connection_mismatch")
+
     def test_missing_account_state_is_a_typed_refusal(self):
         with SessionLocal() as db:
             db.query(PortfolioSnapshot).delete()
