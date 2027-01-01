@@ -174,8 +174,12 @@ def _venue_rows(spec) -> list[Capability]:
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
         "fake_server_tests": (TESTED, tests) if tests else (NOT_IMPLEMENTED, "no test names this venue"),
-        "sandbox_connection": (DATA_REQUIRED, "no owner credentials; nothing probed"),
-        "live_authentication": (DATA_REQUIRED, "no owner credentials; nothing probed"),
+        "sandbox_connection": (DATA_REQUIRED, "no owner credentials; nothing probed")
+        if spec.implemented
+        else (NOT_IMPLEMENTED, spec.blocker or "provider adapter is not implemented"),
+        "live_authentication": (DATA_REQUIRED, "no owner credentials; nothing probed")
+        if spec.implemented
+        else (NOT_IMPLEMENTED, spec.blocker or "provider adapter is not implemented"),
         "market_data": (IMPLEMENTED, "keyless public market data")
         if spec.keyless_market_data
         else (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_quote + owner-scoped GET /api/connections/{venue}/{environment}/quote")
@@ -188,6 +192,8 @@ def _venue_rows(spec) -> list[Capability]:
                 (IMPLEMENTED, f"{instruments.PUBLIC_ONLY_EVIDENCE}; public filters parsed, freshness tracked")
                 if instruments.cached(venue)
                 else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
+                if spec.implemented
+                else (NOT_IMPLEMENTED, spec.blocker or "provider instrument metadata adapter is not implemented")
             )
         ),
         "submit": (IMPLEMENTED, execution_evidence) if execution_adapter else (
