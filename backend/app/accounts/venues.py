@@ -97,6 +97,7 @@ class CredentialMode(StrEnum):
     KEY_AND_SECRET = "key_and_secret"
     KEY_SECRET_PASSPHRASE = "key_secret_passphrase"
     KEY_NAME_AND_PRIVATE_KEY = "key_name_and_private_key"
+    MT5_LOGIN_PASSWORD_SERVER = "mt5_login_password_server"
 
     @property
     def description(self) -> str:
@@ -105,6 +106,7 @@ class CredentialMode(StrEnum):
             CredentialMode.KEY_AND_SECRET: "an API key and an API secret, both required",
             CredentialMode.KEY_SECRET_PASSPHRASE: "an API key, a secret and a passphrase",
             CredentialMode.KEY_NAME_AND_PRIVATE_KEY: "a key name and an EC private key (PEM)",
+            CredentialMode.MT5_LOGIN_PASSWORD_SERVER: "an MT5 broker server, numeric account login and trading password",
         }[self]
 
     @property
@@ -114,6 +116,7 @@ class CredentialMode(StrEnum):
             CredentialMode.KEY_AND_SECRET: 2,
             CredentialMode.KEY_SECRET_PASSPHRASE: 3,
             CredentialMode.KEY_NAME_AND_PRIVATE_KEY: 2,
+            CredentialMode.MT5_LOGIN_PASSWORD_SERVER: 3,
         }[self]
 
 
@@ -170,6 +173,8 @@ class VenueSpec:
             return CredentialMode.KEY_SECRET_PASSPHRASE
         if names == {"api_key_name", "private_key"}:
             return CredentialMode.KEY_NAME_AND_PRIVATE_KEY
+        if names == {"login", "password", "server"}:
+            return CredentialMode.MT5_LOGIN_PASSWORD_SERVER
         raise ValueError(f"{self.venue} declares an unknown credential shape: {sorted(names)}")
 
     def as_dict(self) -> dict[str, object]:
