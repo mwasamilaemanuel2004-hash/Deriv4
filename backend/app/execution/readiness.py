@@ -41,17 +41,16 @@ TRADING_PERMISSIONS = ("READ_TRADE", "FULL_TRADING")
 _HEALTHY = {connection_health.CONNECTED}
 
 
-def _connection(session: Session, user_id: int, venue: str, environment: str) -> BrokerConnection | None:
-    return (
-        session.execute(
+def _connections(session: Session, user_id: int, venue: str, environment: str) -> list[BrokerConnection]:
+    """Return every matching connection; never silently choose the first of several accounts."""
+    return list(
+        session.scalars(
             select(BrokerConnection).where(
                 BrokerConnection.user_id == user_id,
                 BrokerConnection.provider == venue,
                 BrokerConnection.environment == environment,
-            )
+            ).order_by(BrokerConnection.id)
         )
-        .scalars()
-        .first()
     )
 
 
@@ -72,7 +71,8 @@ def evaluate(
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
     gateway = describe_gateway()
-    row = _connection(session, user_id, venue, environment)
+    matching_connections = _connections(session, user_id, venue, environment)
+    row = matching_connections[0] if len(matching_connections) == 1 else None
     permission = "READ_ONLY"
     if row is not None and row.metadata_json:
         permission = str(row.metadata_json.get("permission") or "READ_ONLY")
@@ -83,6 +83,16 @@ def evaluate(
     activation = _activation(session, user_id, venue, environment)
 
     gates: dict[str, dict[str, Any]] = {
+        "connection_selection_unambiguous": {
+            "passed": len(matching_connections) <= 1,
+            "detail": (
+                "no connection stored yet"
+                if not matching_connections
+                else "exactly one connection is available"
+                if len(matching_connections) == 1
+                else f"{len(matching_connections)} connections share this provider/environment; select a connection-specific activation and health record before live use"
+            ),
+        },
         "provider_implemented": {
             "passed": bool(spec.implemented and spec.supports_orders),
             "detail": "the venue declares order support"
@@ -128,7 +138,8 @@ def evaluate(
 
     state: str
     if (
-        not gates["provider_implemented"]["passed"]
+        not gates["connection_selection_unambiguous"]["passed"]
+        or not gates["provider_implemented"]["passed"]
         or not gates["adapter_registered"]["passed"]
         or not gates["deployment_allows_live"]["passed"]
     ):
@@ -157,6 +168,8 @@ def evaluate(
     return {
         "venue": venue,
         "environment": environment,
+        "connection_id": row.id if row is not None else None,
+        "matching_connections": len(matching_connections),
         "state": state,
         "states_model": list(STATES),
         "gates": gates,
