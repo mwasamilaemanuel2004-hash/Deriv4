@@ -215,6 +215,36 @@ class InstrumentPersistenceTests(unittest.TestCase):
             )
         )
 
+    def test_reload_uses_only_the_latest_metadata_generation(self):
+        old_payload = {
+            "symbols": EXCHANGE_INFO["symbols"]
+            + [
+                {
+                    **EXCHANGE_INFO["symbols"][0],
+                    "symbol": "OLDUSDT",
+                }
+            ]
+        }
+        first = datetime.now(UTC) - timedelta(minutes=1)
+        instruments.refresh(
+            "binance",
+            base_url="http://unused",
+            fetch=lambda _u: old_payload,
+            now=first,
+            session=self.session,
+        )
+        instruments.refresh(
+            "binance",
+            base_url="http://unused",
+            fetch=lambda _u: EXCHANGE_INFO,
+            now=first + timedelta(seconds=1),
+            session=self.session,
+        )
+        instruments.clear_cache()
+        restored = instruments.cached("binance", self.session, now=first + timedelta(seconds=2))
+        self.assertIsNotNone(restored)
+        self.assertEqual(set(restored.rules), {"BTCUSDT"})
+
 
 class AccountSyncTests(unittest.TestCase):
     @classmethod
