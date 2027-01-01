@@ -89,7 +89,8 @@ def evaluate(
         if len(matching_connections) == 1
         else None
     )
-    selection_valid = row is not None if connection_id is not None else len(matching_connections) <= 1
+    # A missing connection is not an unambiguous selection. Require one exact owned row even when the provider has zero matches.
+    selection_valid = row is not None
     permission = "READ_ONLY"
     if row is not None and row.metadata_json:
         permission = str(row.metadata_json.get("permission") or "READ_ONLY")
