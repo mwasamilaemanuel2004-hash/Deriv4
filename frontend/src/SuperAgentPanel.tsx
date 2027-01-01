@@ -165,7 +165,7 @@ export function SuperAgentPanel() {
                     <td>
                       <strong>{skill.execution_mode.replaceAll("_", " ")}</strong>
                       <br />
-                      <small>Version {skill.version}; probe {skill.probe_passed ? "passed" : "failed"}</small>
+                      <small>Version {skill.version}; probe {skill.probe_state.replaceAll("_", " ")}</small>
                       <br />
                       <small>Dependencies: {skill.dependencies.length ? skill.dependencies.join(", ") : "none registered"}</small>
                       <br />
