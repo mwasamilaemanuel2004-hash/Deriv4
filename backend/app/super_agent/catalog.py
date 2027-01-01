@@ -189,9 +189,6 @@ SPECS: tuple[CapabilitySpec, ...] = (
         status=CapabilityStatus.IMPLEMENTED,
         detail="Routes a request to the smallest capability that can answer it, and says why.",
         probe=lambda: _has("app.super_agent.buddy", "route_request"),
-        execution_mode="advisory",
-        dependencies=("buddy.router",),
-        data_scope=("user_request",),
     ),
 )
 
@@ -411,6 +408,9 @@ DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
         "Buddy can answer and explain; no external action is implied.",
         True,
         probe=lambda: _has("app.super_agent.buddy", "route_request"),
+        execution_mode="advisory",
+        dependencies=("buddy.router",),
+        data_scope=("user_request",),
     ),
     DomainSkillSpec(
         "trading",
