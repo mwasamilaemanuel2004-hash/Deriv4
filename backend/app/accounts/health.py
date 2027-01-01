@@ -159,6 +159,7 @@ def probe(
             venue=venue,
             environment=environment,
             label=selected_label,
+            connection_id=connection_id,
             base_url=base_url,
             now=moment,
         )
