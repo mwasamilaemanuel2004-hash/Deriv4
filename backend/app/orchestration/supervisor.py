@@ -9,8 +9,8 @@ The chain check is the point of this module. Without it a supervisor is a label:
 any agent could be tasked by anyone and the hierarchy would be decorative.
 """
 
-from dataclasses import dataclass, field
 import re
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 from app.orchestration import agent_policy
