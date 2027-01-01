@@ -189,6 +189,9 @@ SPECS: tuple[CapabilitySpec, ...] = (
         status=CapabilityStatus.IMPLEMENTED,
         detail="Routes a request to the smallest capability that can answer it, and says why.",
         probe=lambda: _has("app.super_agent.buddy", "route_request"),
+        execution_mode="advisory",
+        dependencies=("buddy.router",),
+        data_scope=("user_request",),
     ),
 )
 
@@ -364,6 +367,15 @@ class DomainSkillSpec:
     requires_approval: bool = False
     permissions: tuple[str, ...] = ()
     probe: Callable[[], bool] = lambda: True
+    version: str = "1.0"
+    execution_mode: str = "not_connected"
+    dependencies: tuple[str, ...] = ()
+    input_contract: tuple[str, ...] = ("user_request",)
+    output_contract: tuple[str, ...] = ("explanation", "limitations", "evidence_status")
+    data_scope: tuple[str, ...] = ()
+    approval_policy: str = "No external action is granted by this catalogue."
+    audit_required: bool = True
+    failure_policy: str = "fail_closed"
 
     def as_dict(self) -> dict[str, object]:
         present = self.probe()
@@ -371,11 +383,21 @@ class DomainSkillSpec:
         return {
             "domain": self.domain,
             "label": self.label,
+            "version": self.version,
             "status": self.status.value,
             "state": "blocked" if self.domain == "betting" else "available" if enabled else "unavailable",
             "route_enabled": enabled,
             "requires_approval": self.requires_approval,
             "permissions": list(self.permissions),
+            "execution_mode": self.execution_mode,
+            "dependencies": list(self.dependencies),
+            "input_contract": list(self.input_contract),
+            "output_contract": list(self.output_contract),
+            "data_scope": list(self.data_scope),
+            "approval_policy": self.approval_policy,
+            "audit_required": self.audit_required,
+            "failure_policy": self.failure_policy,
+            "probe_passed": present,
             "detail": self.detail,
         }
 
@@ -397,6 +419,11 @@ DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
         "Uses the existing market, strategy, risk and execution-review services. Orders remain behind Hard Risk and the B4 gateway.",
         True,
         probe=lambda: _has("app.intelligence.champion", "evaluate_candidate"),
+        execution_mode="review_only",
+        dependencies=("market.data", "strategy.intelligence", "risk.guardian", "execution.gateway"),
+        input_contract=("market_context", "strategy_candidate", "risk_state"),
+        output_contract=("analysis", "risk_review", "recommendation", "evidence_status"),
+        data_scope=("market_data", "strategy_evidence", "account_scoped_read_state"),
     ),
     DomainSkillSpec(
         "research",
@@ -404,18 +431,31 @@ DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
         CapabilityStatus.PARTIAL,
         "Research director and dataset services exist; a general Buddy research execution workflow is not wired.",
         probe=lambda: _has("app.intelligence.director", "ResearchDirector"),
+        execution_mode="read_only_pending_buddy_wiring",
+        dependencies=("research.director", "datasets.store"),
+        input_contract=("research_question", "optional_dataset_reference"),
+        output_contract=("research_findings", "source_lineage", "limitations"),
+        data_scope=("approved_research_datasets",),
     ),
     DomainSkillSpec(
         "coding",
         "Coding",
         CapabilityStatus.NOT_IMPLEMENTED,
         "No isolated repository-edit/build skill is registered.",
+        execution_mode="not_connected",
+        dependencies=("isolated_workspace", "repository_permission_gate", "build_test_runner"),
+        input_contract=("repository_reference", "change_request"),
+        output_contract=("patch", "test_report", "diff_summary"),
     ),
     DomainSkillSpec(
         "documents",
         "Documents",
         CapabilityStatus.NOT_IMPLEMENTED,
         "No bounded document-generation skill is registered.",
+        execution_mode="not_connected",
+        dependencies=("document_renderer", "file_permission_gate"),
+        input_contract=("document_brief", "source_material"),
+        output_contract=("document_artifact", "validation_report"),
     ),
     DomainSkillSpec(
         "automation",
@@ -423,12 +463,21 @@ DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
         CapabilityStatus.PARTIAL,
         "The existing worker scheduler runs registered jobs; Buddy task-to-job delegation is not wired.",
         probe=lambda: _has("app.workers.runtime", "HandlerRegistry"),
+        execution_mode="scheduler_only",
+        dependencies=("workers.runtime", "registered_job_handler", "audit.log"),
+        input_contract=("approved_job_specification",),
+        output_contract=("job_id", "job_state", "execution_trace"),
+        data_scope=("explicitly_scoped_job_inputs",),
     ),
     DomainSkillSpec(
         "education",
         "Education",
         CapabilityStatus.NOT_IMPLEMENTED,
         "No course or learning-progress skill is registered.",
+        execution_mode="not_connected",
+        dependencies=("learning_content_source", "progress_store"),
+        input_contract=("learning_goal", "learner_level"),
+        output_contract=("lesson_plan", "exercises", "progress_evidence"),
     ),
     DomainSkillSpec(
         "ecommerce",
@@ -436,24 +485,44 @@ DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
         CapabilityStatus.NOT_IMPLEMENTED,
         "No product, store or fulfilment connector workflow is registered.",
         requires_approval=True,
+        execution_mode="approval_gated_not_connected",
+        dependencies=("product_provider", "store_connector", "fulfilment_connector", "audit.log"),
+        input_contract=("product_brief", "store_scope", "budget_limit"),
+        output_contract=("draft_listing", "cost_breakdown", "approval_request"),
+        data_scope=("approved_store_and_product_data",),
+        approval_policy="Explicit owner approval required before publishing, purchasing or fulfilment.",
     ),
     DomainSkillSpec(
         "media",
         "Media creation",
         CapabilityStatus.NOT_IMPLEMENTED,
         "No media-generation provider is configured.",
+        execution_mode="not_connected",
+        dependencies=("media_provider", "content_rights_check", "artifact_store"),
+        input_contract=("creative_brief", "licensed_assets"),
+        output_contract=("media_artifact", "rights_and_provenance_report"),
     ),
     DomainSkillSpec(
         "gaming",
         "Gaming and game development",
         CapabilityStatus.NOT_IMPLEMENTED,
         "No sandboxed game project build/test skill is registered.",
+        execution_mode="not_connected",
+        dependencies=("isolated_game_workspace", "engine_toolchain", "test_runner"),
+        input_contract=("game_brief", "project_reference"),
+        output_contract=("project_patch", "build_report", "test_report"),
     ),
     DomainSkillSpec(
         "betting",
         "Betting",
         CapabilityStatus.NOT_IMPLEMENTED,
         "Blocked pending jurisdiction/legal review and separate bankroll/data boundaries; random outcomes are not predictable.",
+        execution_mode="blocked",
+        dependencies=("jurisdiction_legal_review", "age_and_identity_controls", "independent_data_source"),
+        input_contract=("educational_question_only",),
+        output_contract=("risk_explanation", "legal_scope_notice"),
+        data_scope=("public_information_only",),
+        approval_policy="Blocked. No wagers, deposits, withdrawals, bankroll actions or outcome-prediction claims.",
     ),
 )
 
