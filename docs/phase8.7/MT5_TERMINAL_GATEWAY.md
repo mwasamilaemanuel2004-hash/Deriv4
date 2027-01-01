@@ -10,7 +10,7 @@
 - API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
 - Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
 - Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers; only account verification is wired into the existing connection service.
-- Market and pending order, pending cancellation, position close and history bridge operations are implemented with preflight/volume checks. The account-scoped adapter can read symbol rules, order status, cancellation outcomes and fills from history, but deliberately has no order submitter and claims no verified execution capabilities.
+- Market and pending order, pending cancellation, position close, SL/TP modification and history bridge operations are implemented with broker pre-checks and volume/tick constraints. The account-scoped `Mt5AccountAdapter` wires submit, status, cancel and fill-capture methods, but its capability claims are empty and health is unverified; `LiveVenueAdapter` therefore refuses submission before any order reaches the terminal.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
 ## Required host
@@ -61,13 +61,13 @@ The repository now contains an account-verification bridge implementation:
 - `integrations/mt5_bridge/bridge.py` verifies the request signature before any terminal call, initializes the terminal with the request's login/password/server, verifies the returned login/server, and serializes access to the process-global MT5 terminal with a lock.
 - The bridge has handlers for account state, quotes, symbols, positions, pending orders, market and pending submission, pending cancellation, position close, and historical order/deal reads.
 - `app/accounts/venues.py` wires the read-only `Mt5Client` into the existing connection verification service. This can verify account identity and read account data when deployed with a real Windows terminal.
-- `app/execution/providers/__init__.py` builds an account-scoped MT5 read/status/cancel/fill adapter with no submitter and an empty capability-claim set. It is not eligible for live routing. The bridge's reference order handlers are not connected to the gateway's order submission lifecycle.
+- `app/execution/providers/__init__.py` builds an account-scoped `Mt5AccountAdapter` from the selected encrypted connection. It wires market/pending submit, status, cancel and fill capture, plus explicit close/SL-TP helper methods. Its `claims=()` and disconnected health keep it ineligible for live routing; the gateway refuses submission before the bridge is called.
 
 This is **not yet a production multi-account execution adapter**:
 
 - The bridge re-authenticates each request and serializes the terminal singleton, but it is still one process-global terminal instance. Production multi-account deployment must use isolated workers/session routing per `BrokerConnection.id` or prove an equivalent isolation boundary.
-- The bridge reference includes pending-order submission, pending cancellation, position close and history reads, but the integrated execution adapter still lacks the full lifecycle, fee/swap capture, durable ticket mapping and reconciliation.
-- The market-order handler is reference code only and is not connected to the execution gateway or risk approval lifecycle.
+- The adapter reads historical deal commission/swap and derives filled/remaining quantities from provider history. Remaining acceptance work is a real broker-demo test of the complete lifecycle, per-connection terminal-worker isolation, verified position synchronization and automated reconciliation.
+- The adapter submit method is wired behind the execution gateway, but empty capability claims mean the router refuses it before provider submission; no live order is sent.
 - A mocked bridge test proves request signing and refusal logic only; it does not prove a Windows host, broker login or provider sandbox.
 
-The catalogue may therefore report the MT5 account-verification connection path as implemented while keeping order execution NOT_IMPLEMENTED and provider authentication DATA_REQUIRED until the owner deploys a Windows host and completes broker demo acceptance. Do not set `supports_orders=True` or mark MT5 VERIFIED based only on the reference bridge.
+The catalogue may therefore report the MT5 account-verification connection path as implemented while keeping order execution NOT_IMPLEMENTED and provider authentication DATA_REQUIRED until the owner deploys a Windows host and completes broker demo acceptance. Do not promote MT5 to `VERIFIED` or allow live routing based only on the reference bridge. `supports_orders` records the provider's order capability; the empty adapter claims and missing broker-demo evidence remain the hard execution gate.
