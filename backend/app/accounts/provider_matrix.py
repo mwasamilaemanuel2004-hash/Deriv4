@@ -57,6 +57,7 @@ CAPABILITIES = (
     "reconciliation",
     "fees",
     "funding_costs",
+    "account_funding_history",
     "funding",
 )
 
@@ -234,7 +235,10 @@ def _venue_rows(spec) -> list[Capability]:
         "funding_costs": (IMPLEMENTED, "app/execution/providers/__init__.py Mt5AccountAdapter._fills maps deal swap into fill funding")
         if venue == "mt5"
         else (NOT_IMPLEMENTED, "provider funding-cost history is not yet parsed"),
-        "funding": (
+                "account_funding_history": (IMPLEMENTED, "Mt5Client.fetch_funding_history + owner-scoped GET /api/connections/{venue}/{environment}/funding-history")
+        if venue == "mt5"
+        else (NOT_IMPLEMENTED, "provider account funding history is not yet parsed"),
+"funding": (
             NOT_IMPLEMENTED,
             "account deposits, withdrawals and transfers are not integrated; withdrawals remain disabled",
         ),
