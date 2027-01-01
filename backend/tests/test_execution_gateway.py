@@ -9,6 +9,7 @@ import unittest
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import support  # noqa: F401  (must be imported before app modules)
 from sqlalchemy import select
@@ -23,7 +24,13 @@ from app.execution.adapters import (
 )
 from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_evidence
 from app.execution import modes
-from app.execution.contracts import ExecutionCapability, InstrumentRules, OrderIntent, VenueHealth
+from app.execution.contracts import (
+    ExecutionCapability,
+    InstrumentRules,
+    OrderIntent,
+    VenueHealth,
+    VenueOrderStatus,
+)
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.models import (
     AuditEvent,
@@ -424,6 +431,37 @@ class SandboxGatewayTests(GatewayTestCase):
         self.assertEqual(sweep.user_id, self.user_id)
         self.assertEqual(sweep.connection_id, connection_id)
         self.assertEqual(sweep.environment, "demo")
+
+        follow_up = LiveVenueAdapter(
+            "fake-sandbox",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: InstrumentRules(
+                symbol=symbol,
+                tick_size=Decimal("0.01"),
+                quantity_step=Decimal("0.00000001"),
+                min_quantity=Decimal("0.00000001"),
+                min_notional=Decimal("1"),
+            ),
+            status_lookup=lambda order_id: VenueOrderStatus(
+                provider_order_id=order_id,
+                state=OrderState.ACKNOWLEDGED,
+                filled_quantity=Decimal("0"),
+                remaining_quantity=QUANTITY,
+            ),
+            fills_lookup=lambda _order_id, _symbol=None: (),
+        )
+        with patch.object(gateway, "_adapter_for_order", return_value=follow_up) as scoped_lookup:
+            with patch.object(
+                gateway,
+                "_adapter",
+                side_effect=AssertionError("refresh must not use a process-global adapter"),
+            ):
+                with SessionLocal() as db:
+                    refreshed = gateway.refresh(
+                        db, order_id=first.order.id, user_id=self.user_id, now=NOW
+                    )
+        self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
+        scoped_lookup.assert_called_once()
 
 
 class FillTests(GatewayTestCase):
