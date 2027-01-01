@@ -333,6 +333,38 @@ async def close_position(ticket: str, credentials: Mapping[str, str], mode: str 
     }
 
 
+async def modify_position(
+    ticket: str,
+    credentials: Mapping[str, str],
+    *,
+    stop_loss: Decimal | str = "0",
+    take_profit: Decimal | str = "0",
+    mode: str = "demo",
+) -> dict:
+    """Modify protective stop-loss/take-profit for one exact position ticket."""
+    payload = await asyncio.to_thread(
+        _post,
+        mode,
+        "modify-position",
+        {
+            "ticket": str(ticket),
+            "stop_loss": str(money(stop_loss, "stop_loss")),
+            "take_profit": str(money(take_profit, "take_profit")),
+        },
+        credentials,
+    )
+    returned = _ticket(payload.get("ticket"))
+    if returned != str(ticket):
+        raise Mt5DataError("modify_position: bridge returned a different position ticket")
+    return {
+        "venue": "mt5",
+        "ticket": returned,
+        "stop_loss": money(payload.get("sl"), "stop_loss"),
+        "take_profit": money(payload.get("tp"), "take_profit"),
+        "retcode": int(payload.get("retcode", 0)),
+    }
+
+
 async def history(
     date_from: int, date_to: int, credentials: Mapping[str, str], mode: str = "demo"
 ) -> dict:
@@ -359,6 +391,7 @@ __all__ = [
     "close_position",
     "history",
     "money",
+    "modify_position",
     "notional",
     "orders",
     "place_market_order",
