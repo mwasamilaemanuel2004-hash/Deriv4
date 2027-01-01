@@ -139,8 +139,9 @@ def test_mt4_is_explicitly_out_of_scope():
 def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
     binance_methods = provider_matrix.connection_methods(VENUES["binance"])
-    assert mt5_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
-    assert "isolated, broker-approved terminal gateway" in mt5_methods["NO_API"]["detail"]
+    assert mt5_methods["NO_API"]["status"] == provider_matrix.IMPLEMENTED
+    assert "account verification is implemented" in mt5_methods["NO_API"]["detail"]
+    assert "execution lifecycle is not" in mt5_methods["NO_API"]["detail"]
     assert binance_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
     assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
     ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
