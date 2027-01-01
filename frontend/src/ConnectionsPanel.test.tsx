@@ -192,6 +192,7 @@ describe("ConnectionsPanel", () => {
     expect(screen.getByText("0.5")).toBeTruthy();
     expect(screen.getByText("1260.50")).toBeTruthy();
     expect(screen.getByText("1240.50")).toBeTruthy();
+    expect(screen.getByText("#2")).toBeTruthy();
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
   });
 
