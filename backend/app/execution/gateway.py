@@ -51,8 +51,8 @@ from app.execution import lifecycle, modes
 from app.execution.contracts import (
     Discrepancy,
     ExecutionAdapter,
-    ExecutionContractError,
     ExecutionCapability,
+    ExecutionContractError,
     InstrumentRules,
     NoEligibleVenue,
     OrderDraft,
