@@ -169,7 +169,7 @@ class LiveApprovalTests(unittest.TestCase):
             },
         )
         self.assertEqual(stored.status_code, 201, stored.text)
-        self.connection_id = int(stored.json()["id"])
+        self.connection_id = int(stored.json()["connection_id"])
         self.token = token
 
     def tearDown(self) -> None:
