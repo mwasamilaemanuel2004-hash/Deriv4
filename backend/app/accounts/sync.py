@@ -18,6 +18,8 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.accounts import venues
+from app.enums import MarketDivision
 from app.execution.context import resolve_account_context
 from app.execution.credentials import CredentialUnavailable
 from app.models import PortfolioSnapshot, TradingAccount
@@ -84,7 +86,9 @@ def sync_account_state(
         user_id=user_id,
         connection_id=scoped.context.connection_id,
     )
-    selected_quote_asset = quote_asset or account.currency or "USDT"
+    selected_quote_asset = quote_asset or (
+        "USDT" if venues.spec_for(venue).division is MarketDivision.CRYPTO else account.currency or "USD"
+    )
     holdings = sum((free + locked for free, locked in balances.values()), Decimal("0"))
     quote_free = balances.get(selected_quote_asset, (Decimal("0"), Decimal("0")))[0]
     session.add(
