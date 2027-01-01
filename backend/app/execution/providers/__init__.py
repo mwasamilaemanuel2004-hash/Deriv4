@@ -118,6 +118,11 @@ class BinanceAccountAdapter(LiveVenueAdapter):
             balances[str(entry.get("asset"))] = (free, locked)
         return balances
 
+    def account_orders(self) -> tuple[dict[str, object], ...]:
+        """Read open orders for this exact Binance credential."""
+        payload = self.client.open_orders()
+        return tuple(dict(item) for item in payload)
+
     def _venue_fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[VenueFill, ...]:
         payload = self.client.order_fills(
             symbol=symbol or self._symbol_for(provider_order_id), provider_order_id=provider_order_id
