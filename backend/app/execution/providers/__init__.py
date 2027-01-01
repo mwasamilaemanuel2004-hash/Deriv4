@@ -8,12 +8,14 @@ Claims stay empty until evidence exists. The wiring being real is not the same a
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
 
 from app.accounts import instruments, venues
+from app.mt5_bridge import Mt5BridgeError, place_market_order, symbols as mt5_symbols
 from app.enums import MarketDivision, OrderState, OrderType
 from app.execution.adapters.live import LiveVenueAdapter, ack_for
 from app.execution.contracts import (
@@ -169,6 +171,73 @@ class BinanceAccountAdapter(LiveVenueAdapter):
         return self._symbols.get(provider_order_id, "")
 
 
+class Mt5AccountAdapter(LiveVenueAdapter):
+    """Account-scoped MT5 bridge adapter; deliberately claims no verified execution capability yet."""
+
+    def __init__(self, credentials: dict[str, str], *, environment: str) -> None:
+        self.credentials = credentials
+        self.environment = environment
+        self.mode = "demo" if environment == "demo" else "live"
+        super().__init__(
+            "mt5",
+            divisions=(MarketDivision.FOREX,),
+            rules_lookup=self._rules,
+            submitter=self._submit,
+            claims=(),
+            health=VenueHealth(
+                connected=False,
+                reason="MT5 bridge is wired per account; sandbox order lifecycle evidence is still required",
+            ),
+        )
+
+    def _rules(self, symbol: str) -> InstrumentRules | None:
+        try:
+            rows = asyncio.run(mt5_symbols(self.credentials, self.mode))
+        except (Mt5BridgeError, RuntimeError):
+            return None
+        row = next((item for item in rows if str(item.get("symbol", "")) == symbol), None)
+        if row is None:
+            return None
+        try:
+            digits = int(row.get("digits", 0))
+            tick = Decimal(1).scaleb(-digits)
+            step = Decimal(str(row.get("volume_step", "0")))
+            minimum = Decimal(str(row.get("volume_min", "0")))
+            maximum = Decimal(str(row.get("volume_max", "0")))
+        except (InvalidOperation, TypeError, ValueError):
+            return None
+        if tick <= 0 or step <= 0 or minimum <= 0:
+            return None
+        return InstrumentRules(
+            symbol=symbol,
+            tick_size=tick,
+            quantity_step=step,
+            min_quantity=minimum,
+            max_quantity=maximum if maximum > 0 else None,
+            source="MT5 terminal symbol_info",
+        )
+
+    def _submit(self, draft: OrderDraft) -> SubmissionAck:
+        if draft.intent.order_type is not OrderType.MARKET:
+            raise ExecutionContractError("MT5 bridge currently accepts market orders only")
+        try:
+            payload = asyncio.run(
+                place_market_order(
+                    draft.intent.symbol,
+                    draft.intent.side.value,
+                    draft.intent.quantity,
+                    self.credentials,
+                    self.mode,
+                )
+            )
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 submission failed or is uncertain: {exc}") from exc
+        ticket = str(payload.get("ticket", ""))
+        if not ticket:
+            raise ExecutionContractError("MT5 returned no order ticket; submission outcome is unknown")
+        return ack_for(ticket, raw={"mode": self.mode, "symbol": draft.intent.symbol})
+
+
 def live_adapter_available(venue: str) -> bool:
     """Whether a provider-specific account-scoped execution adapter is implemented.
 
@@ -197,6 +266,8 @@ def build_live_adapter(
         label=label,
         connection_id=connection_id,
     )
+    if venue == "mt5":
+        return Mt5AccountAdapter(dict(credential.values), environment=environment)
     if venue == "binance":
         client = binance_client.BinanceAccountClient(
             api_key=credential.values.get("api_key", ""),
