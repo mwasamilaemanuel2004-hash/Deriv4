@@ -155,6 +155,8 @@ def sync_account_state(
                 raise ValueError("invalid account equity or balance")
             if positions is None or positions_status != "ACTIVE":
                 raise ValueError("MT5 positions are unavailable")
+            if orders is None or orders_status != "ACTIVE":
+                raise ValueError("MT5 pending orders are unavailable")
             exposure = Decimal("0")
             for position in positions:
                 profit_currency = str(position.get("currency_profit") or "")
@@ -172,14 +174,30 @@ def sync_account_state(
                 ):
                     raise ValueError("position notional cannot be valued in account currency")
                 exposure += abs(volume) * contract_size * price_current
+            for pending in orders:
+                profit_currency = str(pending.get("currency_profit") or "")
+                volume = Decimal(str(pending.get("volume_current")))
+                contract_size = Decimal(str(pending.get("contract_size")))
+                price_open = Decimal(str(pending.get("price_open")))
+                if (
+                    profit_currency != account_currency
+                    or not volume.is_finite()
+                    or not contract_size.is_finite()
+                    or not price_open.is_finite()
+                    or volume < 0
+                    or contract_size <= 0
+                    or price_open <= 0
+                ):
+                    raise ValueError("pending-order notional cannot be valued in account currency")
+                exposure += abs(volume) * contract_size * price_open
             snapshot_complete = True
-            snapshot_reason = "mt5_equity_and_positions_in_account_currency"
+            snapshot_reason = "mt5_equity_positions_and_pending_orders_in_account_currency"
             snapshot_equity = equity
             snapshot_cash = cash
             snapshot_exposure = exposure
             snapshot_currency = account_currency
         except (InvalidOperation, TypeError, ValueError):
-            snapshot_reason = "mt5_equity_or_position_currency_data_incomplete"
+            snapshot_reason = "mt5_equity_position_or_pending_order_currency_data_incomplete"
     else:
         snapshot_reason = "derivative_or_margin_account_requires_provider_risk_model"
     if snapshot_complete:
