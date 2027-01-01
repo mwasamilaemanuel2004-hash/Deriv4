@@ -624,6 +624,7 @@ class ProviderReadTests(ConnectionCase):
                 )
         self.assertEqual(caught.exception.code, "capability_not_implemented")
 
+
 class CatalogueTests(unittest.TestCase):
     def test_every_connectable_venue_declares_its_credentials(self) -> None:
         # A catalogue-only venue has no credential form on purpose: there is no adapter
