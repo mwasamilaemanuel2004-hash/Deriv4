@@ -5,7 +5,7 @@ from sqlalchemy import inspect, text
 
 from app.database import Base, SessionLocal, engine
 from app.migrations import run_migrations
-from app.models import User
+from app.models import BrokerConnection, ConnectionHealth, LiveActivation, User
 from app.security import hash_password
 
 PLATFORM_TABLES = {
@@ -94,6 +94,62 @@ class MigrationTests(unittest.TestCase):
                     unique_constraints[constraint_name],
                     ("user_id", "venue", "environment", "connection_id"),
                 )
+
+    def test_connection_scope_migration_disables_ambiguous_legacy_live_state(self) -> None:
+        support.alembic("downgrade", "0030")
+        with SessionLocal() as db:
+            user = User(email="connection-migration@example.com", password_hash=hash_password("password1234"))
+            db.add(user)
+            db.flush()
+            db.add_all(
+                [
+                    BrokerConnection(
+                        user_id=user.id,
+                        provider="binance",
+                        environment="live",
+                        label="primary",
+                        status="connected",
+                        encrypted_credentials="encrypted-fixture",
+                    ),
+                    BrokerConnection(
+                        user_id=user.id,
+                        provider="binance",
+                        environment="live",
+                        label="secondary",
+                        status="connected",
+                        encrypted_credentials="encrypted-fixture",
+                    ),
+                ]
+            )
+            db.flush()
+            db.execute(
+                text(
+                    "INSERT INTO connection_health "
+                    "(user_id, venue, environment, status, failure_reason) "
+                    "VALUES (:user_id, 'binance', 'live', 'CONNECTED', '')"
+                ),
+                {"user_id": user.id},
+            )
+            db.execute(
+                text(
+                    "INSERT INTO live_activations "
+                    "(user_id, venue, environment, active, note) "
+                    "VALUES (:user_id, 'binance', 'live', 1, 'legacy active')"
+                ),
+                {"user_id": user.id},
+            )
+            db.commit()
+            user_id = user.id
+
+        support.alembic("upgrade", "head")
+        with SessionLocal() as db:
+            health = db.query(ConnectionHealth).filter_by(user_id=user_id, venue="binance").one()
+            activation = db.query(LiveActivation).filter_by(user_id=user_id, venue="binance").one()
+            self.assertIsNone(health.connection_id)
+            self.assertEqual(health.status, "UNKNOWN")
+            self.assertIsNone(activation.connection_id)
+            self.assertFalse(activation.active)
+            self.assertIn("ambiguous", activation.note)
 
     def test_head_revision_is_recorded(self) -> None:
         with engine.connect() as connection:
