@@ -398,7 +398,18 @@ def verify(
     except venues.VenueAuthError as exc:
         row.status = STATUS_REVOKED
         metadata["last_error"] = exc.message
-        metadata.pop("balances", None)
+        # A rejected credential cannot continue presenting an earlier account snapshot.
+        for key in (
+            "account_id",
+            "currency",
+            "balances",
+            "account_details",
+            "can_trade",
+            "can_withdraw",
+            "is_virtual",
+            "observed_at",
+        ):
+            metadata.pop(key, None)
         row.metadata_json = metadata
         session.commit()
         record_audit(
@@ -415,6 +426,18 @@ def verify(
     except venues.VenuePermissionError as exc:
         row.status = STATUS_INSUFFICIENT
         metadata["last_error"] = exc.message
+        # Permission loss invalidates the cached account snapshot just like revocation.
+        for key in (
+            "account_id",
+            "currency",
+            "balances",
+            "account_details",
+            "can_trade",
+            "can_withdraw",
+            "is_virtual",
+            "observed_at",
+        ):
+            metadata.pop(key, None)
         row.metadata_json = metadata
         session.commit()
         record_audit(
