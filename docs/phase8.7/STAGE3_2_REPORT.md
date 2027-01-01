@@ -43,7 +43,7 @@ The single catalogue exposes the provider's documented connection route separate
 
 The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, swap/funding costs and account funding transfers. Provider catalogue order support does not automatically become execution capability.
 
-MT5 positions and pending orders are also exposed through owner-scoped `GET /api/connections/{venue}/{environment}/positions` and `/pending-orders`. Both endpoints require an explicit `connection_id` and a fresh verified connection; providers without an implemented reader return `capability_not_implemented` rather than an empty or invented snapshot.
+MT5 positions and pending orders are also exposed through owner-scoped `GET /api/connections/{venue}/{environment}/positions` and `/pending-orders`. Both endpoints require an explicit `connection_id` and provider verification no older than 15 minutes; providers without an implemented reader return `capability_not_implemented` rather than an empty or invented snapshot.
 
 ## 4. MT5 — not MT4
 
