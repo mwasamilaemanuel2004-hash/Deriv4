@@ -305,6 +305,11 @@ def submit_order(
             raise HTTPException(status_code=409, detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"})
         if body.provider is None or body.account_id is None or body.connection_id is None:
             raise HTTPException(status_code=422, detail={"code": "live_account_scope_required", "message": "live orders require provider, TradingAccount account_id and owned BrokerConnection connection_id"})
+        account = db.get(TradingAccount, body.account_id)
+        if account is None or account.user_id != user.id:
+            raise HTTPException(status_code=404, detail={"code": "account_not_found", "message": "no such account"})
+        if account.account_type.strip().lower() not in {"live", "real"}:
+            raise HTTPException(status_code=409, detail={"code": "account_environment_mismatch", "message": "a demo TradingAccount cannot back a live order"})
         from app.execution.context import resolve_account_context
         try:
             scoped_account = resolve_account_context(
