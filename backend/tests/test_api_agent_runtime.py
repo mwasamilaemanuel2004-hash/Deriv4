@@ -74,6 +74,27 @@ class AgentRuntimeRouteTests(unittest.TestCase):
         self.assertEqual(listing.status_code, 200, listing.text)
         self.assertEqual(len(listing.json()), 1)
 
+    def test_task_history_and_detail_are_scoped_to_the_requesting_user(self) -> None:
+        body = self._run()
+        other_token = self._register("other-trader@example.com")
+
+        foreign_list = self.client.get("/api/agents/tasks", headers=auth(other_token))
+        self.assertEqual(foreign_list.status_code, 200, foreign_list.text)
+        self.assertEqual(foreign_list.json(), [])
+
+        foreign_detail = self.client.get(
+            f"/api/agents/tasks/{body['task_key']}",
+            headers=auth(other_token),
+        )
+        self.assertEqual(foreign_detail.status_code, 404, foreign_detail.text)
+
+        owner_detail = self.client.get(
+            f"/api/agents/tasks/{body['task_key']}",
+            headers=auth(self.token),
+        )
+        self.assertEqual(owner_detail.status_code, 200, owner_detail.text)
+        self.assertEqual(owner_detail.json()["correlation_id"], body["correlation_id"])
+
     def test_the_listing_can_be_filtered_by_status(self) -> None:
         self._run()
         self._run(
