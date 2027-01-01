@@ -183,7 +183,14 @@ def symbols() -> dict:
         "currency_profit": str(row.currency_profit),
         "currency_margin": str(row.currency_margin),
         "trade_stops_level": int(row.trade_stops_level),
+        "trade_freeze_level": int(row.trade_freeze_level),
+        "order_mode": int(row.order_mode),
+        "expiration_mode": int(row.expiration_mode),
+        "trade_exemode": int(row.trade_exemode),
         "filling_mode": int(row.filling_mode),
+        "swap_mode": int(row.swap_mode),
+        "swap_long": str(row.swap_long),
+        "swap_short": str(row.swap_short),
     } for row in rows]}
 
 
@@ -305,8 +312,11 @@ def pending_order(symbol: str, side: str, order_kind: str, volume: str, price: s
     if info is None:
         return {"ok": False, "error": f"symbol {symbol} unavailable"}
     minimum, maximum, step = Decimal(str(info.volume_min)), Decimal(str(info.volume_max)), Decimal(str(info.volume_step))
+    tick_size = Decimal(str(info.trade_tick_size))
     if lots < minimum or lots > maximum or step <= 0 or (lots - minimum) % step != 0:
         return {"ok": False, "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}"}
+    if tick_size <= 0 or limit_price % tick_size != 0:
+        return {"ok": False, "error": f"price violates broker tick size {tick_size}"}
     request = {
         "action": terminal.TRADE_ACTION_PENDING,
         "symbol": symbol,
