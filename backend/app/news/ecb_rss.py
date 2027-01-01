@@ -13,7 +13,8 @@ from html import unescape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
-from xml.etree import ElementTree
+from defusedxml import ElementTree
+from defusedxml.common import DefusedXmlException
 
 from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
 
@@ -83,7 +84,7 @@ def fetch_press_releases(
         raise EcbFeedError("ECB_RESPONSE_TOO_LARGE")
     try:
         root = ElementTree.fromstring(payload)
-    except ElementTree.ParseError as exc:
+    except (ElementTree.ParseError, DefusedXmlException) as exc:
         raise EcbFeedError("ECB_INVALID_XML") from exc
     if root.tag.rsplit("}", 1)[-1].lower() != "rss":
         raise EcbFeedError("ECB_INVALID_SCHEMA")
