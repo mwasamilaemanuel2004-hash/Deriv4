@@ -379,25 +379,38 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
         "risk", "capital", "exposure", "drawdown", "margin", "loss", "leverage",
         "stop", "safety", "trade", "execution", "order", "position",
     )
+    backtest_terms = (
+        "backtest", "walk-forward", "out-of-sample", "out of sample",
+        "deflated sharpe", "pbo", "validation evidence",
+    )
 
     market_requested = any(term in text for term in market_terms)
     quant_requested = any(term in text for term in quant_terms)
     risk_requested = any(term in text for term in risk_terms)
+    backtest_requested = any(term in text for term in backtest_terms)
 
     selected: list[str] = []
     if market_requested:
         selected.append("market_supervisor")
     if quant_requested:
         selected.append("quant_supervisor")
-    if risk_requested or market_requested or quant_requested:
+    if risk_requested or market_requested or quant_requested or backtest_requested:
         selected.append("risk_supervisor")
+    if backtest_requested:
+        selected.append("backtesting_supervisor")
     if not selected:
-        selected = ["market_supervisor", "quant_supervisor", "risk_supervisor"]
+        selected = [
+            "market_supervisor",
+            "quant_supervisor",
+            "risk_supervisor",
+            "backtesting_supervisor",
+        ]
 
     builders = {
         "market_supervisor": plan_market_review,
         "quant_supervisor": plan_research_review,
         "risk_supervisor": plan_risk_view,
+        "backtesting_supervisor": plan_backtest_review,
     }
     correlation_id = uuid4().hex
     plans: list[TeamPlan] = []
