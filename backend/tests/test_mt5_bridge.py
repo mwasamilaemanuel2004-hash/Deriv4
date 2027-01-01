@@ -564,6 +564,18 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
                 "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.2", "stable-pending-order"
             )
 
+    def test_market_order_refuses_when_terminal_disables_automated_trading(self):
+        original = self.bridge.mt5.account_info
+        self.bridge.mt5.account_info = lambda: type(
+            "Account", (), {"trade_allowed": True, "trade_expert": False}
+        )()
+        try:
+            with self.assertRaisesRegex(PermissionError, "does not permit automated trading"):
+                self.bridge.order("EURUSD", "BUY", "0.02", "trade-disabled-001")
+            self.assertEqual(self.bridge.mt5.sent, [])
+        finally:
+            self.bridge.mt5.account_info = original
+
     def test_market_order_refuses_invalid_side_and_off_step_volume(self):
         bad_side = self.bridge.order("EURUSD", "HOLD", "0.02", "bad-side-001")
         bad_step = self.bridge.order("EURUSD", "BUY", "0.015", "bad-volume-001")
