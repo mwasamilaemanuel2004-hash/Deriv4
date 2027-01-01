@@ -419,8 +419,21 @@ _NOTE = {
 }
 
 
-def recent_runs(db: Session, *, limit: int = 20, status: TaskStatus | None = None) -> Sequence[AgentTaskRun]:
-    query = select(AgentTaskRun).order_by(AgentTaskRun.started_at.desc()).limit(limit)
+def recent_runs(
+    db: Session,
+    *,
+    user_id: int,
+    limit: int = 20,
+    status: TaskStatus | None = None,
+) -> Sequence[AgentTaskRun]:
+    """Return only task history owned by the requesting user."""
+
+    query = (
+        select(AgentTaskRun)
+        .where(AgentTaskRun.user_id == user_id)
+        .order_by(AgentTaskRun.started_at.desc())
+        .limit(limit)
+    )
     if status is not None:
         query = query.where(AgentTaskRun.status == status.value)
     return db.scalars(query).all()
