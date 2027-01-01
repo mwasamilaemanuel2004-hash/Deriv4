@@ -70,6 +70,13 @@ def _decimal(value: object, default: str = "0") -> Decimal:
         return Decimal(default)
 
 
+def _integer(value: object, default: int = 0) -> int:
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return default
+
+
 def _state_for(payload: dict[str, object]) -> OrderState:
     status = str(payload.get("status") or "").upper()
     if status in {"FILLED", "PARTIALLY_FILLED"}:
@@ -282,7 +289,7 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         row = next((item for item in rows if str(item.get("ticket", "")) == provider_order_id), None)
         if row is None:
             raise ExecutionContractError(f"MT5 order {provider_order_id} was not found in the one-year history window")
-        state_code = int(row.get("state", -1))
+        state_code = _integer(row.get("state", -1), -1)
         state = {
             1: OrderState.SUBMITTED,
             2: OrderState.CANCELLED,
@@ -378,7 +385,7 @@ class Mt5AccountAdapter(LiveVenueAdapter):
                 continue
             if symbol is not None and str(row.get("symbol", "")) != symbol:
                 continue
-            time_ms = int(row.get("time_msc", 0))
+            time_ms = _integer(row.get("time_msc", 0))
             quantity = _decimal(row.get("volume"))
             price = _decimal(row.get("price"))
             execution_id = str(row.get("ticket", ""))
@@ -406,7 +413,7 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         if row is None:
             return None
         try:
-            digits = int(row.get("digits", 0))
+            digits = _integer(row.get("digits", 0))
             tick = Decimal(str(row.get("trade_tick_size") or Decimal(1).scaleb(-digits)))
             step = Decimal(str(row.get("volume_step", "0")))
             minimum = Decimal(str(row.get("volume_min", "0")))
