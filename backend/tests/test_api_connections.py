@@ -169,6 +169,66 @@ class ConnectionApiTests(unittest.TestCase):
         self.assertTrue(body["is_virtual"])
         self.assertNotIn("mt5-private-password", verified.text)
 
+    def test_mt5_positions_and_pending_orders_are_read_from_the_selected_connection(self) -> None:
+        token, _ = self.register("mt5-reads@example.com")
+        stored = self.client.post(
+            "/api/connections",
+            headers=self.headers(token),
+            json={
+                "venue": "mt5",
+                "environment": "demo",
+                "permission": "READ_ONLY",
+                "label": "read-terminal",
+                "credentials": {
+                    "login": "123456",
+                    "password": "mt5-private-password",
+                    "server": "Broker-Demo",
+                },
+            },
+        )
+        self.assertEqual(stored.status_code, 201, stored.text)
+        connection_id = int(stored.json()["connection_id"])
+
+        async def fake_account(credentials, mode):
+            return {
+                "login": "123456", "server": "Broker-Demo", "balance": "500",
+                "equity": "500", "margin": "0", "free_margin": "500",
+                "currency": "USD", "trade_allowed": False, "trade_expert": False,
+                "trade_mode": 0,
+            }
+
+        async def fake_positions(credentials, mode):
+            return [{"ticket": "123", "symbol": "EURUSD", "volume": "0.10"}]
+
+        async def fake_orders(credentials, mode):
+            return [{"ticket": "456", "symbol": "EURUSD", "volume_current": "0.10"}]
+
+        with (
+            patch("app.mt5_bridge.account", side_effect=fake_account),
+            patch("app.mt5_bridge.positions", side_effect=fake_positions),
+            patch("app.mt5_bridge.orders", side_effect=fake_orders),
+        ):
+            verified = self.client.post(
+                "/api/connections/mt5/demo/verify",
+                headers=self.headers(token),
+                params={"label": "read-terminal"},
+            )
+            self.assertEqual(verified.status_code, 200, verified.text)
+            positions = self.client.get(
+                "/api/connections/mt5/demo/positions",
+                headers=self.headers(token),
+                params={"connection_id": connection_id},
+            )
+            orders = self.client.get(
+                "/api/connections/mt5/demo/pending-orders",
+                headers=self.headers(token),
+                params={"connection_id": connection_id},
+            )
+        self.assertEqual(positions.status_code, 200, positions.text)
+        self.assertEqual(positions.json()["positions"][0]["ticket"], "123")
+        self.assertEqual(orders.status_code, 200, orders.text)
+        self.assertEqual(orders.json()["pending_orders"][0]["ticket"], "456")
+
     def test_the_list_never_returns_the_secret(self) -> None:
         token, _ = self.register("list@example.com")
         self.client.post(
