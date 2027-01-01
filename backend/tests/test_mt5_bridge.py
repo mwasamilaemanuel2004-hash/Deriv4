@@ -170,7 +170,12 @@ class Mt5BridgeContractTests(unittest.TestCase):
                 {"login": "123456", "password": "secret", "server": "Broker-Demo"}
             )
         self.assertEqual(view.account_id, "mt5:123456@Broker-Demo")
-        self.assertEqual(view.balances[0].free, money("1250.25", "balance"))
+        self.assertEqual(view.balances[0].free, money("1240.50", "free_margin"))
+        self.assertEqual(view.balances[0].locked, money("20", "margin"))
+        self.assertEqual(view.balances[0].total, money("1260.50", "equity"))
+        self.assertEqual(view.details["balance"], "1250.25")
+        self.assertEqual(view.details["equity"], "1260.50")
+        self.assertEqual(view.details["free_margin"], "1240.50")
         self.assertTrue(view.can_trade)
         self.assertTrue(view.is_virtual)
 
