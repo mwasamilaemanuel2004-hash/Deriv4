@@ -137,7 +137,7 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
             detail = (
                 "existing Deriv WebSocket account authorization client"
                 if method is scopes.ConnectionMethod.WEBSOCKET
-                else "signed per-account MT5 Windows terminal bridge; account and order lifecycle handlers are implemented but not broker-demo verified"
+                else "signed per-account MT5 Windows terminal bridge; account verification and order lifecycle handlers are implemented but not broker-demo verified"
                 if method in (scopes.ConnectionMethod.TERMINAL, scopes.ConnectionMethod.NO_API)
                 else "existing authenticated REST account client"
             )
