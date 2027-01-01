@@ -96,7 +96,7 @@ class AccountSyncTests(unittest.TestCase):
                     strategy_key="test",
                 )
                 self.assertTrue(state.risk_snapshot_complete)
-                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_and_positions_in_account_currency")
+                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_positions_and_pending_orders_in_account_currency")
                 self.assertEqual(state.positions_status, "ACTIVE")
                 self.assertEqual(state.orders_status, "ACTIVE")
                 self.assertEqual(state.account_details["equity"], "1025")
