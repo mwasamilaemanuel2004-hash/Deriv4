@@ -568,8 +568,11 @@ class ExecutionGateway:
     ) -> None:
         """A supplied approval must be for this exact order. A missing one is refused when the gateway demands it."""
         if approval is None:
-            if self.require_approval and intent.mode is ExecutionMode.LIVE:
-                raise GatewayError("risk_approval_required", "live execution requires a bound risk approval")
+            if self.require_approval and intent.mode in {ExecutionMode.LIVE, ExecutionMode.SANDBOX}:
+                raise GatewayError(
+                    "risk_approval_required",
+                    f"{intent.mode.value} execution requires a bound, single-order risk approval",
+                )
             return
         if getattr(approval, "veto", False):
             codes = ",".join(getattr(approval, "reason_codes", ()))
