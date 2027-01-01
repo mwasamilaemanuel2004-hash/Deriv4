@@ -21,9 +21,9 @@ from app.mt5_bridge import (
     place_pending_order,
     volume,
 )
-from app.accounts.venues import Mt5Client
+from app.accounts.venues import Mt5Client, VenueUnavailable
 from app.execution.contracts import ExecutionCapability
-from app.execution.providers import Mt5AccountAdapter, VenueUnavailable
+from app.execution.providers import Mt5AccountAdapter
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
