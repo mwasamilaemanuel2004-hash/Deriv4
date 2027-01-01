@@ -61,8 +61,8 @@ def test_catalogue_order_support_never_fabricates_execution_gateway_capability()
         claims = set(gateway.get("capabilities", {}).get(venue.venue, []))
         if "verified_order_submission" in claims:
             assert rows["submit"].status == provider_matrix.VERIFIED, venue.venue
-        elif "verified_sandbox_submission" in claims:
-            assert rows["submit"].status == provider_matrix.TESTED, venue.venue
+        elif venue.execution_adapter:
+            assert rows["submit"].status == provider_matrix.IMPLEMENTED, venue.venue
         else:
             assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED, venue.venue
         expected_adapter = (
@@ -123,8 +123,8 @@ def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_a
     mt5 = VENUES["mt5"]
     spec = mt5.as_dict()
     assert mt5.implemented is True
-    assert mt5.supports_orders is True
-    assert mt5.execution_adapter is True
+    assert mt5.supports_orders is False
+    assert mt5.execution_adapter is False
     assert spec["credential_mode"] == "mt5_login_password_server"
     assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
     assert "Windows" in mt5.required_method
