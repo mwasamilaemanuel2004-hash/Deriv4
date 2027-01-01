@@ -256,6 +256,43 @@ class LiveApprovalTests(unittest.TestCase):
         with SessionLocal() as db:
             self.assertEqual(db.query(Order).count(), 0)
 
+    def test_multiple_same_provider_connections_fail_closed_for_live_execution(self):
+        scoped = self.scoped()
+        approval = self.approval()
+        with SessionLocal() as db:
+            db.add(
+                BrokerConnection(
+                    user_id=self.user_id,
+                    provider="binance",
+                    environment="live",
+                    label="secondary",
+                    status="configured_unverified",
+                    encrypted_credentials="fixture-only",
+                    metadata_json={"permission": "FULL_TRADING"},
+                )
+            )
+            db.commit()
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            self.gateway().submit(
+                db,
+                user_id=self.user_id,
+                intent=self.intent(),
+                risk_context=None,
+                account=scoped,
+                approval=approval,
+            )
+        self.assertEqual(caught.exception.code, "connection_selection_ambiguous")
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Order).count(), 0)
+        readiness = self.client.get(
+            "/api/connections/binance/live/live-readiness",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual(readiness.status_code, 200, readiness.text)
+        self.assertEqual(readiness.json()["state"], "LIVE_BLOCKED")
+        self.assertIn("connection_selection_unambiguous", readiness.json()["blocking_gates"])
+        self.assertEqual(readiness.json()["matching_connections"], 2)
+
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
         later = approval.expires_at + timedelta(seconds=1)
