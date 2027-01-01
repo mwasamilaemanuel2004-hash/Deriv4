@@ -244,8 +244,9 @@ def list_venues(
             ),
         },
         "note": (
-            "A capability is what an adapter has demonstrated. Only the in-process simulator is "
-            "registered, so no request can reach a broker."
+            "A capability is what an adapter has demonstrated. The simulator is process-registered; "
+            "sandbox and live adapters are resolved only from the selected owner's connection and are "
+            "routable only after the adapter proves the mode-specific submission capability."
         ),
     }
 
