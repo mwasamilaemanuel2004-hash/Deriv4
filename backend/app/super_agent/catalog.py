@@ -372,7 +372,7 @@ class DomainSkillSpec:
             "domain": self.domain,
             "label": self.label,
             "status": self.status.value,
-            "state": "available" if enabled else "unavailable",
+            "state": "blocked" if self.domain == "betting" else "available" if enabled else "unavailable",
             "route_enabled": enabled,
             "requires_approval": self.requires_approval,
             "permissions": list(self.permissions),
