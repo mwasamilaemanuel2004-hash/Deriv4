@@ -31,7 +31,9 @@ from app.execution.providers import binance as binance_client
 from app.mt5_bridge import (
     Mt5BridgeError,
     cancel_order as mt5_cancel_order,
+    close_position as mt5_close_position,
     history as mt5_history,
+    modify_position as mt5_modify_position,
     symbols as mt5_symbols,
 )
 
@@ -240,6 +242,30 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         except Mt5BridgeError as exc:
             raise ExecutionContractError(f"MT5 cancel failed: {exc}") from exc
         return self._status(provider_order_id)
+
+    def close_position(self, position_ticket: str) -> dict:
+        """Close one exact MT5 position through the selected account's terminal session."""
+        try:
+            return asyncio.run(mt5_close_position(position_ticket, self.credentials, self.mode))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 position close failed: {exc}") from exc
+
+    def modify_position(
+        self, position_ticket: str, *, stop_loss: Decimal | str = "0", take_profit: Decimal | str = "0"
+    ) -> dict:
+        """Modify protective stops for one exact MT5 position through the selected account."""
+        try:
+            return asyncio.run(
+                mt5_modify_position(
+                    position_ticket,
+                    self.credentials,
+                    stop_loss=stop_loss,
+                    take_profit=take_profit,
+                    mode=self.mode,
+                )
+            )
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 position modification failed: {exc}") from exc
 
     def _fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[VenueFill, ...]:
         history = self._history()
