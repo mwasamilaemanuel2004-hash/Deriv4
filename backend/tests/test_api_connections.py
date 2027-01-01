@@ -116,6 +116,18 @@ class ConnectionApiTests(unittest.TestCase):
         self.assertFalse(body["can_withdraw"])
         self.assertNotIn(API_SECRET, verified.text)
 
+    def test_catalogue_exposes_provider_specific_connection_method_evidence(self) -> None:
+        token, _ = self.register("method-catalogue@example.com")
+        response = self.client.get("/api/connections/catalogue", headers=self.headers(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        mt5 = next(row for row in response.json() if row["venue"] == "mt5")
+        self.assertEqual(mt5["connection_methods"]["TERMINAL"]["status"], "IMPLEMENTED")
+        self.assertEqual(mt5["connection_methods"]["NO_API"]["status"], "IMPLEMENTED")
+        self.assertEqual(mt5["connection_methods"]["API"]["status"], "UNAVAILABLE")
+        self.assertEqual(mt5["connection_methods"]["MCP"]["status"], "NOT_IMPLEMENTED")
+        binance = next(row for row in response.json() if row["venue"] == "binance")
+        self.assertEqual(binance["connection_methods"]["NO_API"]["status"], "UNAVAILABLE")
+
     def test_mt5_credentials_are_encrypted_and_verified_through_the_demo_bridge(self) -> None:
         token, _ = self.register("mt5-demo@example.com")
         stored = self.client.post(
