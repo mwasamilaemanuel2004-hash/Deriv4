@@ -221,6 +221,7 @@ def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_ada
     for provider_id in provider_matrix.provider_ids():
         rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
         assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
+        assert rows["funding_rates"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
 
 
 def test_deriv_websocket_is_not_misreported_as_rest():
