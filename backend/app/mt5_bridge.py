@@ -108,7 +108,7 @@ def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] 
                 "X-Bridge-Signature": signature,
             },
             body_text=body,
-            idempotent=action not in {"order", "pending-order", "cancel-order", "close-position"},
+            idempotent=action not in {"order", "pending-order", "cancel-order", "close-position", "modify-position"},
         )
     except VenueHttpError as exc:
         raise Mt5BridgeError(f"bridge {action}: {exc.submission_state.value}: {exc}") from exc
