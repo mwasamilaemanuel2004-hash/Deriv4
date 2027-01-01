@@ -149,7 +149,7 @@ def capabilities_for(spec: VenueSpec) -> ProviderAccountCapabilities:
     supported: set[Scope] = set()
     if spec.implemented:
         supported |= READ_SCOPES - {Scope.READ_TRANSACTIONS}
-        if spec.supports_orders:
+        if spec.execution_adapter:
             supported |= {Scope.TRADE, Scope.CANCEL_ORDERS, Scope.CLOSE_POSITIONS}
     return ProviderAccountCapabilities(
         venue=spec.venue,
