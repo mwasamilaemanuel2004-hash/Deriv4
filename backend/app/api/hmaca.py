@@ -130,10 +130,13 @@ def recovery_apply(body: RecoveryIn, db: DbSession, actor: SystemOperator) -> di
 
 
 @router.post("/delegate", response_model=DelegateOut)
-def delegate(body: DelegateIn, _: AgentOperator) -> DelegateOut:
+def delegate(body: DelegateIn, actor: AgentOperator) -> DelegateOut:
     plan = _plan(body.plan, body.symbol)
     try:
-        run = delegation.Supervisor(plan.supervisor).delegate(plan)
+        run = delegation.Supervisor(plan.supervisor).delegate(
+            plan,
+            actor_user_id=actor.id,
+        )
     except delegation.DelegationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return DelegateOut(**run.as_dict())  # type: ignore[arg-type]
