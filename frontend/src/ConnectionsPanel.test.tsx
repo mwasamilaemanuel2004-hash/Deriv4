@@ -27,6 +27,7 @@ const provider = (overrides: Record<string, unknown>) => ({
   connection_methods: {
     API: { status: "IMPLEMENTED", detail: "REST client" },
     WEBSOCKET: { status: "UNAVAILABLE", detail: "not declared" },
+    STREAM: { status: "UNAVAILABLE", detail: "not declared" },
     TERMINAL: { status: "UNAVAILABLE", detail: "not declared" },
     NO_API: { status: "UNAVAILABLE", detail: "not declared" },
     FIX: { status: "UNAVAILABLE", detail: "not declared" },
@@ -70,6 +71,7 @@ const catalogue = [
     connection_methods: {
       API: { status: "UNAVAILABLE", detail: "not declared" },
       WEBSOCKET: { status: "UNAVAILABLE", detail: "not declared" },
+      STREAM: { status: "UNAVAILABLE", detail: "not declared" },
       TERMINAL: { status: "IMPLEMENTED", detail: "signed MT5 bridge" },
       NO_API: { status: "IMPLEMENTED", detail: "broker-approved terminal route" },
       FIX: { status: "UNAVAILABLE", detail: "not declared" },
