@@ -79,6 +79,11 @@ def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED
     catalogue_row = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "kucoin")
     assert "connection_methods" in catalogue_row
+    kucoin_rows = {row.capability: row for row in provider_matrix.matrix("kucoin")}
+    assert kucoin_rows["sandbox_connection"].status == provider_matrix.NOT_IMPLEMENTED
+    assert kucoin_rows["live_authentication"].status == provider_matrix.NOT_IMPLEMENTED
+    assert kucoin_rows["instruments"].status == provider_matrix.NOT_IMPLEMENTED
+    assert kucoin_rows["balance"].status == provider_matrix.NOT_IMPLEMENTED
     assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.UNAVAILABLE
 
 
