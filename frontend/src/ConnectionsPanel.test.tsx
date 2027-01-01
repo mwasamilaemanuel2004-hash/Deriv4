@@ -32,6 +32,7 @@ const catalogue = [
   provider({
     venue: "okx",
     title: "OKX",
+    execution_adapter: false,
     credential_mode: "key_secret_passphrase",
     credential_fields: [
       { name: "api_key", label: "API key", secret: false, hint: "" },
