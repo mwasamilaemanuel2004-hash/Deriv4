@@ -32,17 +32,17 @@ class TestCatalogueDerivation:
         for venue in terminals:
             facts = capabilities(venue)
             assert ConnectionMethod.API not in facts.methods
-            if VENUES[venue].implemented:
-                assert facts.methods == (ConnectionMethod.TERMINAL,)
+            if venue == "mt5":
+                assert facts.methods == (ConnectionMethod.TERMINAL, ConnectionMethod.NO_API)
             else:
                 assert facts.methods == (ConnectionMethod.MANUAL,)
 
-    def test_an_unimplemented_provider_offers_only_manual_import(self) -> None:
+    def test_unimplemented_provider_methods_are_catalogued_but_not_granted(self) -> None:
         unimplemented = [v for v in VENUES if not VENUES[v].implemented]
         assert unimplemented
         for venue in unimplemented:
             facts = capabilities(venue)
-            assert facts.methods == (ConnectionMethod.MANUAL,)
+            assert facts.methods
             assert facts.supported == frozenset()
             assert facts.blocked_reason
 
@@ -54,7 +54,7 @@ class TestCatalogueDerivation:
         for venue, spec in VENUES.items():
             facts = capabilities(venue)
             has_trade = Scope.TRADE in facts.supported
-            assert has_trade is (spec.implemented and spec.supports_orders), venue
+            assert has_trade is spec.execution_adapter, venue
 
     def test_every_implemented_provider_can_read_its_account(self) -> None:
         for venue, spec in VENUES.items():
@@ -91,3 +91,17 @@ class TestGrant:
         assert {scope.group for scope in READ_SCOPES} == {"read"}
         assert {scope.group for scope in TRADING_SCOPES} == {"trading"}
         assert {scope.group for scope in FUNDING_SCOPES} == {"funding"}
+
+
+
+def test_provider_order_support_is_not_confused_with_a_shipped_adapter():
+    deriv = capabilities("deriv")
+    assert VENUES["deriv"].supports_orders is True
+    assert VENUES["deriv"].execution_adapter is False
+    assert Scope.TRADE not in deriv.supported
+    assert Scope.TRADE in capabilities("binance").supported
+
+
+def test_catalogued_rest_and_oauth_methods_are_not_hidden_as_manual_import():
+    assert ConnectionMethod.API in capabilities("kucoin").methods
+    assert capabilities("ctrader").methods == (ConnectionMethod.OAUTH2,)
