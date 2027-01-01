@@ -104,7 +104,7 @@ The last fully green run before the latest provider-matrix/readiness/MT5 lifecyc
 - secret scan passed;
 - Docker stack, API/route/execution-policy contract, worker validation job and response security-header checks passed.
 
-The later Stage 3.2 refinements include provider catalogue consolidation, method classification, account-scoped readiness, MT5 account verification, and MT5 lifecycle bridge wiring. The latest branch head currently has no associated CI check-run, so these changes are **not yet CI-verified**. Earlier intermediate runs failed before the current fixes because of a provider-matrix summary reference; those failures are not treated as green. A full run on the current head is still required.
+The later Stage 3.2 refinements include provider catalogue consolidation, method classification, account-scoped readiness, TradingAccount-to-connection mapping, MT5 account/position/order reads, MT5 lifecycle bridge wiring and risk-snapshot valuation. The earlier PR run `53105332462` failed on an older merge SHA (2,637 tests: 3 failures and 26 errors); visible failures included stale connection response field assertions, missing `account_id` arguments in risk tests, and a naive/aware datetime comparison. The current branch contains corrections for those areas, but this is not proof they pass. The latest branch head has no associated CI check-run, so the current changes are **not yet CI-verified**. A full run on the current head is still required.
 
 ## 8. Exit status
 
