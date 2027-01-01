@@ -5,7 +5,7 @@ import unittest
 import support  # noqa: F401
 from app.accounts import health
 from app.database import SessionLocal
-from app.models import BrokerConnection, User
+from app.models import BrokerConnection, LiveActivation, User
 
 
 class ConnectionScopedHealthTests(unittest.TestCase):
@@ -59,6 +59,26 @@ class ConnectionScopedHealthTests(unittest.TestCase):
             )
         self.assertEqual(selected.id, self.second_id)
         self.assertNotEqual(selected.id, self.first_id)
+
+    def test_deleting_a_connection_cascades_its_live_activation(self) -> None:
+        with SessionLocal() as db:
+            db.add(
+                LiveActivation(
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=self.second_id,
+                    active=True,
+                )
+            )
+            db.commit()
+            connection = db.get(BrokerConnection, self.second_id)
+            self.assertIsNotNone(connection)
+            db.delete(connection)
+            db.commit()
+            self.assertIsNone(
+                db.query(LiveActivation).filter_by(connection_id=self.second_id).first()
+            )
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
