@@ -5,6 +5,7 @@ that recomputes the HMAC, and a capability claim marked as fixture evidence.
 """
 
 import unittest
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import support  # noqa: F401
@@ -19,6 +20,7 @@ from app.execution.contracts import ExecutionCapability, ExecutionMode, Instrume
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.providers import build_live_adapter
 from app.main import app
+from app.models import ConnectionHealth
 
 PASSWORD = "password1234"
 KEY_A, SECRET_A = "ctx-user-a-key", "ctx-user-a-secret"
@@ -80,7 +82,21 @@ class GatewayContextTests(unittest.TestCase):
             },
         )
         self.assertEqual(stored.status_code, 201, stored.text)
-        return int(response.json()["user"]["id"]), int(stored.json().get("id") or 0)
+        user_id = int(response.json()["user"]["id"])
+        connection_id = int(stored.json().get("connection_id") or stored.json().get("id") or 0)
+        with SessionLocal() as db:
+            db.add(
+                ConnectionHealth(
+                    user_id=user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=connection_id,
+                    status="CONNECTED",
+                    checked_at=datetime.now(UTC),
+                )
+            )
+            db.commit()
+        return user_id, connection_id
 
     def add_connection(self, user_id: int, label: str, key: str, secret: str) -> int:
         with SessionLocal() as db:
@@ -218,7 +234,7 @@ class GatewayContextTests(unittest.TestCase):
             resolve_account_context(
                 db, user_id=self.user_a, venue="mt5", environment="demo", strategy_key="s"
             )
-        self.assertEqual(caught.exception.code, "execution_adapter_unavailable")
+        self.assertEqual(caught.exception.code, "environment_mismatch")
 
     # -- persistence ------------------------------------------------------
 
