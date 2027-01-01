@@ -923,6 +923,7 @@ VENUES: dict[str, VenueSpec] = {
     "deriv": VenueSpec(
         venue="deriv",
         title="Deriv",
+        required_method="Official WebSocket API",
         division=MarketDivision.DERIV,
         base_url="",
         credential_fields=(CredentialField("token", "API token", hint="Settings → API token"),),
@@ -938,6 +939,7 @@ VENUES: dict[str, VenueSpec] = {
     "binance": VenueSpec(
         venue="binance",
         title="Binance",
+        required_method="Official REST API and WebSocket streams",
         division=MarketDivision.CRYPTO,
         base_url="https://api.binance.com",
         credential_fields=(
@@ -956,6 +958,7 @@ VENUES: dict[str, VenueSpec] = {
     "okx": VenueSpec(
         venue="okx",
         title="OKX",
+        required_method="Official REST API and WebSocket API",
         supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://www.okx.com",
@@ -971,6 +974,7 @@ VENUES: dict[str, VenueSpec] = {
     "bybit": VenueSpec(
         venue="bybit",
         title="Bybit",
+        required_method="Official REST API and WebSocket API",
         supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.bybit.com",
@@ -985,6 +989,7 @@ VENUES: dict[str, VenueSpec] = {
     "coinbase": VenueSpec(
         venue="coinbase",
         title="Coinbase Advanced Trade",
+        required_method="Official Advanced Trade REST API and WebSocket",
         supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.coinbase.com",
@@ -999,6 +1004,7 @@ VENUES: dict[str, VenueSpec] = {
     "mexc": VenueSpec(
         venue="mexc",
         title="MEXC",
+        required_method="Official REST API and WebSocket API",
         supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.mexc.com",
@@ -1013,6 +1019,7 @@ VENUES: dict[str, VenueSpec] = {
     "kraken": VenueSpec(
         venue="kraken",
         title="Kraken",
+        required_method="Official REST API and WebSocket API",
         supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.kraken.com",
@@ -1030,6 +1037,7 @@ VENUES: dict[str, VenueSpec] = {
     "oanda": VenueSpec(
         venue="oanda",
         title="OANDA",
+        required_method="Official REST v20 API and streaming pricing feed",
         supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="https://api-fxtrade.oanda.com",
