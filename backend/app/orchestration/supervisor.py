@@ -10,6 +10,7 @@ any agent could be tasked by anyone and the hierarchy would be decorative.
 """
 
 from dataclasses import dataclass, field
+import re
 from uuid import uuid4
 
 from app.orchestration import agent_policy
@@ -349,6 +350,20 @@ class CoordinatedReport:
         }
 
 
+def _normalise_objective(value: str) -> str:
+    """Normalise words and punctuation before matching bounded intent terms."""
+
+    return " ".join(re.findall(r"[a-z0-9]+", value.casefold()))
+
+
+def _contains_any_term(normalised: str, terms: tuple[str, ...]) -> bool:
+    padded = f" {normalised} "
+    return any(
+        f" {_normalise_objective(term)} " in padded
+        for term in terms
+    )
+
+
 def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
     """Select relevant existing teams from an objective without granting new authority.
 
@@ -364,30 +379,32 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
     if not clean_symbol:
         raise DelegationError("an objective needs an instrument symbol")
 
-    text = clean_objective.casefold()
+    text = _normalise_objective(clean_objective)
     market_terms = (
-        "market", "technical", "chart", "price", "trend", "support", "resistance",
-        "volatility", "liquidity", "forex", "crypto", "deriv", "stock", "gold",
-        "instrument", "symbol",
+        "market", "soko", "technical", "chart", "price", "bei", "trend", "support",
+        "resistance", "volatility", "liquidity", "forex", "crypto", "deriv", "stock",
+        "hisa", "dhahabu", "gold", "instrument", "symbol",
     )
     quant_terms = (
         "quant", "statistical", "probability", "model", "backtest", "regime",
         "optimisation", "optimization", "indicator", "portfolio", "correlation",
-        "strategy", "forecast", "research",
+        "strategy", "forecast", "research", "takwimu", "uwezekano", "mfano",
+        "mkakati", "utafiti",
     )
     risk_terms = (
-        "risk", "capital", "exposure", "drawdown", "margin", "loss", "leverage",
-        "stop", "safety", "trade", "execution", "order", "position",
+        "risk", "hatari", "capital", "mtaji", "exposure", "drawdown", "margin",
+        "loss", "hasara", "leverage", "stop", "safety", "usalama", "trade",
+        "biashara", "execution", "order", "position",
     )
     backtest_terms = (
-        "backtest", "walk-forward", "out-of-sample", "out of sample",
-        "deflated sharpe", "pbo", "validation evidence",
+        "backtest", "walk forward", "out of sample", "deflated sharpe", "pbo",
+        "validation evidence", "uthibitishaji wa backtest",
     )
 
-    market_requested = any(term in text for term in market_terms)
-    quant_requested = any(term in text for term in quant_terms)
-    risk_requested = any(term in text for term in risk_terms)
-    backtest_requested = any(term in text for term in backtest_terms)
+    market_requested = _contains_any_term(text, market_terms)
+    quant_requested = _contains_any_term(text, quant_terms)
+    risk_requested = _contains_any_term(text, risk_terms)
+    backtest_requested = _contains_any_term(text, backtest_terms)
 
     selected: list[str] = []
     if market_requested:
