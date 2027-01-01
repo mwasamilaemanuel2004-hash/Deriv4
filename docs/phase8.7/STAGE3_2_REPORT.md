@@ -14,13 +14,16 @@ The provider catalogue now contains the 35 named providers from the project dire
 | Requirement | Implementation / evidence |
 | --- | --- |
 | Select an exact broker connection | Live order requests accept `connection_id`; `resolve_account_context` resolves the owner's connection and builds its account-scoped adapter. |
-| Keep trading account and broker connection IDs distinct | Risk approval stores both IDs. Revalidation uses the TradingAccount ID for portfolio state and the BrokerConnection ID for connection/reconciliation binding. |
+| Map each TradingAccount to one exact BrokerConnection | Migration `0032_trading_accounts_connection_scope.py` removes the one-account-per-user constraint and adds a unique owner/connection pair. Legacy rows remain unbound rather than being guessed. Successful verification creates/updates the mapped TradingAccount and returns `trading_account_id`. |
+| Keep trading account and broker connection IDs distinct | Risk approval stores both IDs. Revalidation uses the TradingAccount ID for portfolio state and the BrokerConnection ID for connection/reconciliation binding; both must match the same owner and connection. |
 | Bind approval to exact connection | Approval hash and revalidation reject a different connection, even when user/provider are the same. |
 | Prevent ambiguous provider selection | Readiness and health require explicit selection when multiple same-provider/environment connections exist. |
 | Scope health per connection | Migration `0031_connection_scoped_live_state.py` adds `connection_id` to `ConnectionHealth` and updates the uniqueness rule. |
 | Scope live activation per connection | The same migration binds `LiveActivation` to `BrokerConnection.id`; deleting the connection cascades its activation. |
 | Handle old rows safely | Legacy rows are backfilled only when exactly one matching connection exists. Ambiguous health becomes UNKNOWN; ambiguous or orphaned active activation is disabled. |
 | Avoid false adapter readiness | Readiness checks the account-scoped adapter availability, not only the process-global gateway registry. A regression test covers this distinction. |
+
+Account-state synchronization also selects `TradingAccount.connection_id` exactly; it never selects the first account for a user. When balances contain mixed assets without a trusted quote conversion, the read result is returned but no fabricated equity/gross-exposure snapshot is written. The risk engine remains `DATA_REQUIRED` until the provider supplies a complete, comparable state.
 
 ## 3. Provider and connection methods
 
