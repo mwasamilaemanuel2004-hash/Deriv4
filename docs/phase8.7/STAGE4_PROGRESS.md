@@ -39,3 +39,58 @@ These are local fixture tests. They prove wiring and fail-closed behaviour only;
 ## Safety boundary
 
 No provider is declared connected because it appears in the catalogue. No real order has been placed by these changes. No live capability is promoted. `main` remains untouched, PR #16 remains draft, and no merge is authorised.
+
+## SA Grade implementation log — 2027-01-01
+
+The Stage 4 bar is raised from "feature implemented" to production-grade correctness,
+security, resilience and evidence. No provider is promoted from fixture evidence.
+
+### First defect found and corrected
+
+The account-scoped worker wrapper called `ExecutionGateway.reconcile` without
+`user_id` or `connection_id`, although the gateway deliberately refuses an
+unscoped provider reconciliation. It also created a second reconciliation row
+around a gateway path that already persists the canonical run.
+
+- **FIXED / COMMITTED:** pass the exact owner and connection scope into the gateway.
+- **FIXED / COMMITTED:** use the gateway's persisted run as the single canonical
+  successful record; create one failed record only when the provider call fails or
+  the gateway fails to persist its result.
+- **TESTS ADDED / COMMITTED:** assert one canonical row, owner/connection context,
+  and one failed row plus incident on provider failure.
+- **CI:** UNVERIFIED on the current head. The workflow is active, but no Actions run
+  or status check is currently attached to the new commits. Do not infer a pass.
+
+Commits:
+- `b6538b68b76a2dc9ec9126a1e11be90222b07e9e` — account-scoped single-record reconciliation.
+- `b1a9829d20183ba95ef445a09f18cbceecd18b62` — regression assertions.
+
+### SA Grade acceptance gates for the remaining Stage 4 work
+
+| Gate | Required evidence | State |
+|---|---|---|
+| Account isolation | Exact owner + account + connection + environment on submit, status, cancel, fills and reconciliation; cross-owner negative tests | PARTIAL — reconciliation fix committed; full lifecycle audit remains |
+| Order lifecycle | Submit, unknown outcome, status, partial/full fill, cancel/fill race, idempotent retry and reconciliation contract tests per adapter | DATA_REQUIRED / PARTIAL |
+| Sandbox isolation | Demo/testnet credentials and endpoint selection; no live credential/endpoint leakage; provider-side test evidence | FIXTURES ONLY; provider evidence DATA_REQUIRED |
+| Failure safety | Timeout, rate-limit, auth loss, malformed response, duplicate request and partial outage tests; fail closed without invented zero state | PARTIAL |
+| Security | Credential redaction, least-privilege scopes, replay protection, request signing, SSRF/endpoint controls, audit completeness | IMPLEMENTED IN PART; independent review and tests required |
+| Reliability | Bounded retries only for safe reads, no blind retry of money-moving requests, reconciliation recovery and idempotency under concurrency | PARTIAL |
+| Observability | Structured lifecycle events, traceable correlation IDs, latency/error metrics and actionable incident state | PARTIAL |
+| Quality pipeline | Exact-head compile, Ruff, mypy, Bandit, dependency audit, full backend suite, frontend checks, secret scan and Docker/API contract | CI_UNVERIFIED |
+| External verification | Authenticated provider sandbox submit/status/cancel/fill evidence; MT5 Windows worker + broker demo where applicable | DATA_REQUIRED |
+
+A gate may be marked VERIFIED only when its evidence is reproducible on the exact
+commit and the evidence source is recorded. A local fake adapter can prove routing
+and refusal behaviour; it cannot prove a real provider accepts or fills an order.
+
+### Next implementation order
+
+1. Complete the account-scoped lifecycle audit and adversarial tests.
+2. Harden adapter lifecycle semantics, especially uncertain submission outcomes,
+   cancel/fill races, provider error classification and idempotent recovery.
+3. Add deterministic fault-injection and concurrency tests without real funds.
+4. Run and inspect the complete CI pipeline on the exact head; fix all failures.
+5. Capture provider sandbox evidence only after the owner supplies sandbox credentials.
+6. Close Stage 4 only after all code gates pass; retain external gates as DATA_REQUIRED
+   where credentials or provider-hosted infrastructure are unavailable.
+
