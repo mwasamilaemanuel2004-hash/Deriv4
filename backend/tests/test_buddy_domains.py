@@ -37,6 +37,19 @@ class BuddyDomainRoutingTests(unittest.TestCase):
         self.assertFalse(route.requires_approval)
         self.assertEqual(route.capability.value, "buddy_assist")
 
+    def test_domain_catalog_reports_real_substrate_without_claiming_actions(self) -> None:
+        from app.super_agent.catalog import domain_skill_catalog
+
+        skills = {item["domain"]: item for item in domain_skill_catalog()}
+        self.assertEqual(skills["trading"]["status"], "implemented")
+        self.assertTrue(skills["trading"]["route_enabled"])
+        self.assertEqual(skills["research"]["status"], "partial")
+        self.assertFalse(skills["research"]["route_enabled"])
+        self.assertEqual(skills["betting"]["status"], "not_implemented")
+        self.assertFalse(skills["betting"]["route_enabled"])
+        self.assertIn("jurisdiction", skills["betting"]["detail"])
+        self.assertTrue(skills["ecommerce"]["requires_approval"])
+
 
 if __name__ == "__main__":
     unittest.main()
