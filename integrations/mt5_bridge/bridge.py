@@ -140,6 +140,7 @@ def quote(symbol: str) -> dict:
         "ask": tick.ask,
         "contract_size": info.trade_contract_size,
         "digits": info.digits,
+        "trade_tick_size": str(info.trade_tick_size),
     }
 
 
@@ -173,6 +174,8 @@ def symbols() -> dict:
         "visible": bool(row.visible),
         "trade_mode": int(row.trade_mode),
         "digits": int(row.digits),
+        "point": str(row.point),
+        "trade_tick_size": str(row.trade_tick_size),
         "contract_size": str(row.trade_contract_size),
         "volume_min": str(row.volume_min),
         "volume_max": str(row.volume_max),
