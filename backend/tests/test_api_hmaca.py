@@ -136,6 +136,10 @@ class HmacaApiTests(unittest.TestCase):
         self.assertEqual(len(body["tasks"]), 3)
         self.assertFalse(body["executed"])
         self.assertFalse(body["execution_permitted"])
+        self.assertTrue(body["correlation_id"])
+        self.assertTrue(
+            all(task["task_key"].startswith(body["correlation_id"][:12] + "-") for task in body["tasks"])
+        )
         with SessionLocal() as db:
             self.assertEqual(db.query(AgentTaskRun).count(), 3)
 
