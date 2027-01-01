@@ -83,12 +83,12 @@ jobs:
 
       - name: Compile Stage 8-10 modules
         working-directory: backend
-        run: python -m compileall -q app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_api_intelligence_evidence.py tests/test_buddy_domains.py
+        run: python -m compileall -q app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_api_intelligence_evidence.py tests/test_buddy_domains.py tests/test_api_super_agent.py
 
       - name: Lint Stage 8-10 modules and tests
         working-directory: backend
         run: |
-          ruff check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py
+          ruff check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py tests/test_api_super_agent.py
           ruff format --check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py
 
       - name: Dataset provenance gate tests
@@ -102,6 +102,10 @@ jobs:
       - name: Buddy domain catalogue and routing tests
         working-directory: backend
         run: python -m unittest discover -s tests -p 'test_buddy_domains.py' -v
+
+      - name: Structured skill catalogue API tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -p 'test_api_super_agent.py' -v
 
 
   backend:
