@@ -762,7 +762,7 @@ class ProviderReadTests(ConnectionCase):
 
     def test_positions_cannot_be_read_through_another_users_connection(self) -> None:
         connection_id = self.connect_mt5()
-        with SessionLocal() as db:
+        with SessionLocal() as db:  # noqa: SIM117 - preserve explicit context lifetime
             with self.assertRaises(connections.ConnectionError) as caught:
                 connections.read_positions(
                     db,
@@ -792,7 +792,7 @@ class ProviderReadTests(ConnectionCase):
     def test_positions_are_not_claimed_for_a_provider_without_a_reader(self) -> None:
         view = self.connect()
         self.verify(now=datetime.now(UTC))
-        with SessionLocal() as db:
+        with SessionLocal() as db:  # noqa: SIM117 - preserve explicit context lifetime
             with self.assertRaises(connections.ConnectionError) as caught:
                 connections.read_positions(
                     db,
