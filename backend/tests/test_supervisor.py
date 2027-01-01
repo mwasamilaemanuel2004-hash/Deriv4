@@ -171,10 +171,15 @@ class DelegationTests(unittest.TestCase):
         self.assertTrue(
             all(
                 task.task_key.startswith(f"{report.correlation_id[:12]}-")
+                and task.correlation_id == report.correlation_id
                 for item in report.reports
                 for task in item.reports
             )
         )
+        with SessionLocal() as db:
+            stored = db.query(AgentTaskRun).all()
+            self.assertEqual(len(stored), 3)
+            self.assertTrue(all(row.correlation_id == report.correlation_id for row in stored))
 
     def test_three_plans_can_run_through_three_chains(self) -> None:
         reports = [
