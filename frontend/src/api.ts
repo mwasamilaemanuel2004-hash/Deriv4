@@ -173,6 +173,29 @@ export const getSystemHealth = () => api<SystemHealth>("/system/health");
 export const getIntegrations = () => api<IntegrationDescriptor[]>("/system/integrations");
 export const getArchitecture = () => api<ArchitectureReport>("/system/architecture");
 
+export interface NewsSourceStatus {
+  key: string;
+  display_name: string;
+  tier: string;
+  state: "connected" | "unavailable" | "credentials_missing" | string;
+  kind: string;
+  docs_url: string;
+  credentials: string[];
+  notes: string;
+  connected: boolean;
+  last_attempt_at?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  freshness?: "fresh" | "stale" | "unverified" | string;
+}
+
+export interface NewsSourcesResponse {
+  sources: NewsSourceStatus[];
+  summary: { total: number; connected: number; note: string };
+}
+
+export const getNewsSources = () => api<NewsSourcesResponse>("/news/sources");
+
 export interface MotherBrainTrace {
   correlation_id: string;
   actor_user_id: number;
