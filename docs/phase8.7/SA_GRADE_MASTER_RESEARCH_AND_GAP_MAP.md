@@ -338,3 +338,14 @@ Commits for this increment:
 The last available PR workflow run (`53114124403`) checked an older synthetic merge commit based on code SHA `5a9b016`, not the current branch tip. Frontend quality/tests and secret scan passed. Backend lint failed on an undefined `CATALOGUED_ONLY` reference in `app/accounts/provider_matrix.py`; type-check, security scan, dependency audit, backend tests and Docker contract were skipped. The current branch version of that file no longer contains the undefined reference (it reports `catalogued_only: 0`), but this is **not** proof that the latest branch passes CI. GitHub Actions has not supplied a run for the latest connector-created commits, and no local execution has been claimed.
 
 **Current state:** `IMPLEMENTED / TESTS_ADDED / CI_UNVERIFIED`. PR #16 remains draft and unmerged. `main` remains untouched.
+
+
+## 13. Frontend integration increment
+
+- `c330dd9` — the existing Agent Runtime panel now includes a Mother Brain coordinated-review workflow using the authenticated HMACA objective endpoint.
+- The panel displays the selected supervisor chains, each agent's proposal-only status, refusal reasons, and the shared correlation ID.
+- The user can request the durable owner-scoped trace and inspect persisted agent outcomes.
+- `b659cc6` — added a component test covering coordinated objective submission and trace retrieval.
+- `c8df1a3` — formatting cleanup for the coordinated-review UI.
+
+This integrates the new backend workflow into the existing frontend instead of creating a separate dashboard or duplicate agent registry. The UI has tests added, but they have not been executed on the latest branch head.
