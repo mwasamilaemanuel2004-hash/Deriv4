@@ -129,7 +129,7 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
         methods.append(ConnectionMethod.OAUTH2)
     if "sdk" in required:
         methods.append(ConnectionMethod.SDK)
-    if "mt5" in required:
+    if "mt5" in required or "metatrader 5" in required or "metatrader5" in required:
         methods.extend((ConnectionMethod.TERMINAL, ConnectionMethod.NO_API))
     elif "terminal" in required:
         methods.append(ConnectionMethod.TERMINAL)
