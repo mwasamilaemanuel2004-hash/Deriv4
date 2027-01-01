@@ -262,6 +262,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
     metadata = dict(row.metadata_json or {})
     spec = venues.VENUES.get(row.provider)
     stored = metadata.get("balances")
+    raw_account_details = metadata.get("account_details")
     balances = tuple(
         {str(key): str(value) for key, value in balance.items()}
         for balance in (stored if isinstance(stored, list) else [])
@@ -280,11 +281,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         account_id=_optional_str(metadata.get("account_id")),
         trading_account_id=_optional_int(metadata.get("trading_account_id")),
         currency=_optional_str(metadata.get("currency")),
-        account_details=(
-            dict(metadata["account_details"])
-            if isinstance(metadata.get("account_details"), dict)
-            else {}
-        ),
+        account_details=dict(raw_account_details) if isinstance(raw_account_details, dict) else {},
         balances=balances,
         can_trade=bool(metadata.get("can_trade", False)),
         can_withdraw=bool(metadata.get("can_withdraw", False)),
