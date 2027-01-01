@@ -13,7 +13,7 @@ from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.orm import Session
 
-from app.accounts import instruments
+from app.accounts import instruments, venues
 from app.enums import MarketDivision, OrderState, OrderType
 from app.execution.adapters.live import LiveVenueAdapter, ack_for
 from app.execution.contracts import (
@@ -175,7 +175,7 @@ def live_adapter_available(venue: str) -> bool:
     This is deliberately separate from process-global gateway registration: live API
     requests build an adapter from the selected owner's connection at request time.
     """
-    return venue == "binance"
+    return venues.spec_for(venue).execution_adapter
 
 
 def build_live_adapter(
