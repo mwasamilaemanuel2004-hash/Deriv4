@@ -462,6 +462,9 @@ class ExecutionGateway:
         )
         try:
             status = adapter.cancel(order.provider_order_id)
+            status.validate()
+            if status.provider_order_id != order.provider_order_id:
+                raise ExecutionContractError("cancel response belongs to a different provider order")
         except Exception as exc:  # noqa: BLE001 - cancel outcome may be ambiguous after network I/O
             # The cancel request may have reached the venue. Keep CANCEL_PENDING and
             # require a status refresh/reconciliation; never infer CANCELLED or retry blindly.
@@ -540,6 +543,9 @@ class ExecutionGateway:
 
         try:
             status = adapter.status(order.provider_order_id)
+            status.validate()
+            if status.provider_order_id != order.provider_order_id:
+                raise ExecutionContractError("status response belongs to a different provider order")
         except Exception as exc:  # noqa: BLE001 - failed reads cannot establish provider state
             # A failed read is not evidence that an order disappeared or failed.
             order.last_error = f"status_unavailable: {exc}"[:256]
@@ -749,7 +755,16 @@ class ExecutionGateway:
             account_id is not None
             and ExecutionCapability.VERIFIED_POSITION_ACCESS in adapter.capability_names()
         ):
-            discrepancies.extend(self._position_discrepancies(session, adapter, account_id))
+            try:
+                discrepancies.extend(self._position_discrepancies(session, adapter, account_id))
+            except Exception as exc:  # noqa: BLE001 - a failed position read is not an empty portfolio
+                discrepancies.append(
+                    Discrepancy(
+                        "provider_position_read_failed",
+                        f"provider position state unavailable: {exc}",
+                        "critical",
+                    )
+                )
 
         report = ReconciliationReport(
             provider=provider,
