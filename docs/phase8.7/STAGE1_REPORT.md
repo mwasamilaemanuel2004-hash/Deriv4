@@ -215,3 +215,11 @@ The existing `ConnectionsPanel` now accepts a connection label when storing cred
 selected provider/environment, and lets the owner select the exact stored account before verification or disconnect.
 The health-probe action passes that account's `connection_id`, so the UI no longer silently targets the first same-provider
 account. Frontend regression coverage checks that the selected secondary account is used for both verification and health.
+
+
+### Stage 3.2 follow-up — modern connection-method inventory
+
+The authoritative method enum and provider matrix now distinguish REST/API, OAuth2, official SDK, WebSocket, FIX,
+terminal, browser, MCP, manual and provider-approved no-API paths. Each method is still labelled `NOT_IMPLEMENTED`
+unless a real provider-specific connector exists. cTrader is explicitly classified as OAuth2-required; it is not
+mislabelled as a no-API terminal integration.
