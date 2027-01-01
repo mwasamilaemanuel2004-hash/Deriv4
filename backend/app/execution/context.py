@@ -13,12 +13,13 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
-from app.accounts import health as connection_health, scopes, venues
+from app.accounts import health as connection_health
+from app.accounts import scopes, venues
 from app.execution.contracts import ExecutionAdapter, ExecutionMode, VenueHealth
 from app.execution.credentials import CredentialUnavailable, trading_credential
 from app.execution.gateway import GatewayError
-from app.models import BrokerConnection
 from app.execution.providers import build_live_adapter
+from app.models import BrokerConnection
 
 #: Which execution mode each connection environment may serve. A demo credential must never place a live order.
 _ENVIRONMENT_MODES: dict[str, frozenset[ExecutionMode]] = {
