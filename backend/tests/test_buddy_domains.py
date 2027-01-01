@@ -37,6 +37,22 @@ class BuddyDomainRoutingTests(unittest.TestCase):
         self.assertFalse(route.requires_approval)
         self.assertEqual(route.capability.value, "buddy_assist")
 
+    def test_buddy_route_returns_the_canonical_structured_skill_contract(self) -> None:
+        route = route_request("Analyse the forex market regime")
+        payload = route.as_dict()
+        contract = payload["skill_contract"]
+        self.assertIsInstance(contract, dict)
+        self.assertEqual(contract["domain"], "trading")
+        self.assertEqual(contract["execution_mode"], "review_only")
+        self.assertTrue(contract["audit_required"])
+        self.assertEqual(contract["failure_policy"], "fail_closed")
+
+        unavailable = route_request("Build a dropshipping online store").as_dict()
+        ecommerce = unavailable["skill_contract"]
+        self.assertEqual(ecommerce["execution_mode"], "approval_gated_not_connected")
+        self.assertFalse(ecommerce["route_enabled"])
+        self.assertTrue(ecommerce["requires_approval"])
+
     def test_domain_catalog_reports_real_substrate_without_claiming_actions(self) -> None:
         from app.super_agent.catalog import domain_skill_catalog
 
