@@ -450,6 +450,10 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
                 volume_max=100.0,
                 volume_step=0.01,
                 trade_tick_size=0.01,
+                trade_contract_size=100000,
+                currency_profit="USD",
+                point=0.00001,
+                digits=5,
                 filling_mode=2,
                 trade_exemode=2,
             )
