@@ -18,6 +18,11 @@ interface CredentialField {
   hint: string;
 }
 
+interface ConnectionMethodInfo {
+  status: "IMPLEMENTED" | "NOT_IMPLEMENTED" | "UNAVAILABLE" | string;
+  detail: string;
+}
+
 interface Provider {
   venue: string;
   title: string;
@@ -37,6 +42,7 @@ interface Provider {
   blocker: string;
   documentation: string;
   notes: string;
+  connection_methods: Record<string, ConnectionMethodInfo>;
 }
 
 interface LiveReadiness {
@@ -430,6 +436,17 @@ export function ConnectionsPanel() {
                   : `${active.required_method}. ${active.blocker}`}
               </p>
               {active.implemented && active.blocker && <p className="muted">{active.blocker}</p>}
+              <div className="connection-method-evidence">
+                <strong>Connection methods</strong>
+                <ul>
+                  {Object.entries(active.connection_methods ?? {}).map(([method, evidence]) => (
+                    <li key={method}>
+                      <span>{method}</span>
+                      <span>{evidence.status}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
               {active.implemented && (
                 <p className="muted">
                   {active.execution_adapter
