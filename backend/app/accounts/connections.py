@@ -90,7 +90,6 @@ class ConnectionView:
     supports_orders: bool = False
     implemented: bool = True
     blocker: str = ""
-    account_details: dict[str, object] = field(default_factory=dict)
 
     @property
     def verified(self) -> bool:
@@ -123,7 +122,6 @@ class ConnectionView:
             "supports_orders": self.supports_orders,
             "implemented": self.implemented,
             "blocker": self.blocker,
-            "account_details": dict(self.account_details),
         }
 
 
@@ -292,11 +290,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         supports_orders=bool(spec.supports_orders) if spec else False,
         implemented=bool(spec.implemented) if spec else False,
         blocker=spec.blocker if spec else "",
-        account_details=(
-            dict(metadata.get("account_details"))
-            if isinstance(metadata.get("account_details"), dict)
-            else {}
-        ),
+
     )
 
 
