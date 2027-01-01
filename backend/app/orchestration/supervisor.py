@@ -138,7 +138,12 @@ class Supervisor:
         self.agent_id = agent_id
         self._runtime = runtime or AgentRuntime()
 
-    def delegate(self, plan: TeamPlan) -> SupervisorReport:
+    def delegate(
+        self,
+        plan: TeamPlan,
+        *,
+        actor_user_id: int | None = None,
+    ) -> SupervisorReport:
         if plan.supervisor != self.agent_id:
             raise DelegationError(
                 f"this supervisor is {self.agent_id} and cannot run a plan for {plan.supervisor}"
@@ -159,6 +164,8 @@ class Supervisor:
                             if plan.correlation_id is not None
                             else uuid4().hex
                         ),
+                        actor_user_id=actor_user_id,
+                        correlation_id=plan.correlation_id,
                     )
                 )
             )
@@ -415,11 +422,19 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
     )
 
 
-def delegate_objective(objective: str, symbol: str) -> CoordinatedReport:
-    """Run the selected independent chains through their existing policy-enforced runtimes."""
+def delegate_objective(
+    objective: str,
+    symbol: str,
+    *,
+    actor_user_id: int | None = None,
+) -> CoordinatedReport:
+    """Run selected chains with one durable parent trace and the requesting actor."""
 
     plan = decompose_objective(objective, symbol)
-    reports = tuple(Supervisor(item.supervisor).delegate(item) for item in plan.plans)
+    reports = tuple(
+        Supervisor(item.supervisor).delegate(item, actor_user_id=actor_user_id)
+        for item in plan.plans
+    )
     return CoordinatedReport(
         objective=plan.objective,
         symbol=plan.symbol,
