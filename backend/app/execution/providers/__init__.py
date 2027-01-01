@@ -291,7 +291,7 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             return None
         try:
             digits = int(row.get("digits", 0))
-            tick = Decimal(1).scaleb(-digits)
+            tick = Decimal(str(row.get("trade_tick_size") or Decimal(1).scaleb(-digits)))
             step = Decimal(str(row.get("volume_step", "0")))
             minimum = Decimal(str(row.get("volume_min", "0")))
             maximum = Decimal(str(row.get("volume_max", "0")))
