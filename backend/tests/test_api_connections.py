@@ -182,6 +182,43 @@ class ConnectionApiTests(unittest.TestCase):
         self.assertTrue(body["is_virtual"])
         self.assertNotIn("mt5-private-password", verified.text)
 
+    def test_binance_open_orders_are_read_from_the_selected_connection(self) -> None:
+        token, _ = self.register("binance-open-orders@example.com")
+        stored = self.client.post(
+            "/api/connections",
+            headers=self.headers(token),
+            json={
+                "venue": "binance",
+                "environment": "live",
+                "label": "open-orders",
+                "permission": "READ_ONLY",
+                "credentials": {"api_key": "binance-key-1234", "api_secret": "binance-secret"},
+            },
+        )
+        self.assertEqual(stored.status_code, 201, stored.text)
+        connection_id = int(stored.json()["connection_id"])
+        account_payload = {
+            "accountType": "SPOT",
+            "canTrade": True,
+            "canWithdraw": False,
+            "balances": [{"asset": "USDT", "free": "1000", "locked": "0"}],
+        }
+        pending = [{"symbol": "BTCUSDT", "orderId": 987, "status": "NEW", "origQty": "0.01"}]
+        with patch("app.accounts.venues._request", side_effect=[(200, account_payload), (200, pending)]):
+            verified = self.client.post(
+                "/api/connections/binance/live/verify",
+                headers=self.headers(token),
+                params={"label": "open-orders"},
+            )
+            self.assertEqual(verified.status_code, 200, verified.text)
+            response = self.client.get(
+                "/api/connections/binance/live/pending-orders",
+                headers=self.headers(token),
+                params={"connection_id": connection_id},
+            )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["pending_orders"][0]["orderId"], 987)
+
     def test_mt5_positions_and_pending_orders_are_read_from_the_selected_connection(self) -> None:
         token, _ = self.register("mt5-reads@example.com")
         stored = self.client.post(
