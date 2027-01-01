@@ -219,3 +219,13 @@ def test_provider_matrix_has_no_secondary_catalogue():
     assert summary["providers"] == len(VENUES)
     assert summary["from_venue_registry"] == len(VENUES)
     assert summary["catalogued_only"] == 0
+
+
+
+def test_fake_server_test_status_requires_a_provider_specific_fixture():
+    binance = {row.capability: row for row in provider_matrix.matrix("binance")}
+    assert binance["fake_server_tests"].status == provider_matrix.TESTED
+    assert binance["fake_server_tests"].evidence == "tests/test_stage3_1_risk_enforcement.py"
+    for provider_id in ("mt5", "deriv", "kucoin", "xm", "fxcm"):
+        rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
+        assert rows["fake_server_tests"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
