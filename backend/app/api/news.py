@@ -77,6 +77,11 @@ def _item(body: AnalyzeIn) -> RawItem:
 @router.get("/sources")
 def list_sources(_: Reader) -> dict[str, object]:
     sources = news_sources.describe()
+    sec_configured = bool(settings.sec_user_agent.strip() and settings.sec_company_cik.strip())
+    for source in sources:
+        if source["key"] == "company_disclosures" and sec_configured:
+            source["state"] = "unavailable"
+            source["notes"] = "SEC EDGAR is configured for operator-triggered collection; no successful deployment fetch has been verified."
     return {
         "sources": sources,
         "summary": {
