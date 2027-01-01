@@ -33,8 +33,8 @@ The single catalogue exposes the provider's documented connection route separate
 | OAuth 2.0 | cTrader is identified as OAuth2-required; its authorization/token lifecycle remains NOT_IMPLEMENTED. |
 | Official SDK | Reported only where the provider catalogue documents it; no generic SDK claim is made. |
 | FIX | Listed only where a provider's route documents FIX; adapter implementation remains NOT_IMPLEMENTED. |
-| Terminal / desktop bridge | MT5 signed account-verification bridge is IMPLEMENTED at code level; the host is UNAVAILABLE here and the routable execution adapter remains NOT_IMPLEMENTED. Other broker terminal routes remain NOT_IMPLEMENTED pending provider-approved isolated workers. |
-| Provider-approved NO_API | MT5's documented terminal route is IMPLEMENTED for account verification only; this is not a bypass or an order-execution claim. Other providers without a documented provider-approved no-API route are UNAVAILABLE. |
+| Terminal / desktop bridge | MT5 account bridge and account-scoped adapter code are IMPLEMENTED; the host is UNAVAILABLE here and the adapter has no verified capability claims, so it is NOT_ROUTABLE. Other broker terminal routes remain NOT_IMPLEMENTED pending provider-approved isolated workers. |
+| Provider-approved NO_API | MT5's documented terminal route and account verification are IMPLEMENTED, but its order adapter remains unverified and NOT_ROUTABLE. This is not a bypass. Other providers without a documented provider-approved no-API route are UNAVAILABLE. |
 | Browser | No provider-specific browser connector is implemented. |
 | MCP | No provider MCP client/dispatch integration is implemented; a URL or generic MCP label is not treated as a working connection. |
 
@@ -73,7 +73,7 @@ Until these acceptance gates pass, MT5 account verification and the account-scop
 The catalogue covers the named crypto exchanges, forex/CFD brokers, terminal providers, stock broker route and DSE route. Catalogue membership is not connectivity.
 
 - Existing account clients cover the providers explicitly marked implemented in `VENUES`.
-- Binance is the only currently wired account-scoped execution adapter.
+- Binance and MT5 have account-scoped execution adapter code; neither currently has verified order-submission evidence and neither is live-routable.
 - Deriv authorization uses its existing WebSocket client; an execution adapter still requires its own complete provider lifecycle.
 - cTrader OAuth2, FIX, MCP, browser automation, and additional provider-specific adapters remain NOT_IMPLEMENTED unless the matrix says otherwise.
 - IBKR requires a TWS/IB Gateway host and API-enabled account.
