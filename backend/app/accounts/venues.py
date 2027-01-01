@@ -1126,7 +1126,6 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         category="forex",
         required_method="Broker-approved MT5 terminal bridge or provider-documented API where offered",
-        documentation="https://www.exness.com/metatrader-5/",
         blocker=(
             "Exness publishes a Trading API with request signing and gateway/access-point "
             "resolution that is not implemented here, and no credentials have been "
