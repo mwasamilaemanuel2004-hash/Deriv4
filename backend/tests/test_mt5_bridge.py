@@ -278,10 +278,6 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertFalse(view.can_trade)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class Mt5TerminalBridgeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -523,3 +519,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertEqual(result["orders"][0]["ticket"], "789")
         self.assertEqual(result["deals"][0]["ticket"], "790")
+
+
+if __name__ == "__main__":
+    unittest.main()
