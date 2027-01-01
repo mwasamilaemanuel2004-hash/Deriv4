@@ -176,6 +176,54 @@ class NewsApiTests(unittest.TestCase):
         self.assertEqual(sec["last_error"], "SEC_NETWORK_ERROR")
         self.assertEqual(sec["freshness"], "unverified")
 
+    def test_correction_link_requires_existing_original_and_supersedes_it(self) -> None:
+        token = self.admin_token()
+        original = self.client.post(
+            "/api/news/events",
+            json={
+                "source": "test.wire",
+                "headline": "Federal Reserve announces emergency rate cut",
+                "tier": "official",
+                "confirmation": "official",
+                "divisions": ["forex"],
+                "event_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+            },
+            headers=auth(token),
+        )
+        self.assertEqual(original.status_code, 200, original.text)
+        original_id = original.json()["record"]["event_id"]
+
+        missing = self.client.post(
+            "/api/news/events",
+            json={
+                "source": "test.wire",
+                "headline": "Correction to missing source event",
+                "correction_of": "does-not-exist",
+            },
+            headers=auth(token),
+        )
+        self.assertEqual(missing.status_code, 404)
+
+        correction = self.client.post(
+            "/api/news/events",
+            json={
+                "source": "test.wire",
+                "headline": "Federal Reserve corrects its previous rate announcement",
+                "tier": "official",
+                "confirmation": "reported",
+                "divisions": ["forex"],
+                "correction_of": original_id,
+            },
+            headers=auth(token),
+        )
+        self.assertEqual(correction.status_code, 200, correction.text)
+        self.assertEqual(correction.json()["record"]["correction_of"], original_id)
+        assessment = self.client.get("/api/news/assessment?division=forex", headers=auth(token))
+        self.assertEqual(assessment.status_code, 200, assessment.text)
+        self.assertFalse(assessment.json()["hold"])
+        assessed_ids = {event["event_id"] for event in assessment.json()["events"]}
+        self.assertNotIn(original_id, assessed_ids)
+
     def test_ingest_and_read_back(self) -> None:
         token = self.admin_token()
         created = self.client.post(
