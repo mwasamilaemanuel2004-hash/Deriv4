@@ -233,6 +233,15 @@ def _optional_bool(value: object) -> bool | None:
     return None if value is None else bool(value)
 
 
+def _optional_int(value: object) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _derive(row: BrokerConnection, now: datetime) -> str:
     status = row.status
     if (
