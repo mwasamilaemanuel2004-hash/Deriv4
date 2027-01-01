@@ -254,7 +254,12 @@ async def history(date_from: int, date_to: int, credentials: Mapping[str, str], 
 
 
 async def place_market_order(
-    symbol: str, side: str, size: Decimal | str, credentials: Mapping[str, str], mode: str = "demo"
+    symbol: str,
+    side: str,
+    size: Decimal | str,
+    credentials: Mapping[str, str],
+    mode: str = "demo",
+    client_order_id: str = "",
 ) -> dict:
     """Submit a market order. The volume crosses the wire as a decimal string, never a float."""
     side = side.upper()
@@ -265,7 +270,12 @@ async def place_market_order(
         _post,
         mode,
         "order",
-        {"symbol": symbol.upper(), "side": side, "volume": str(lots)},
+        {
+            "symbol": symbol.upper(),
+            "side": side,
+            "volume": str(lots),
+            "client_order_id": client_order_id,
+        },
         credentials,
     )
     return {
@@ -288,6 +298,7 @@ async def place_pending_order(
     price: Decimal | str,
     credentials: Mapping[str, str],
     mode: str = "demo",
+    client_order_id: str = "",
 ) -> dict:
     """Place a supported pending order through the account-bound terminal bridge."""
     side, order_kind = side.upper(), order_kind.upper()
@@ -300,7 +311,14 @@ async def place_pending_order(
         _post,
         mode,
         "pending-order",
-        {"symbol": symbol.upper(), "side": side, "order_kind": order_kind, "volume": str(lots), "price": str(limit_price)},
+        {
+            "symbol": symbol.upper(),
+            "side": side,
+            "order_kind": order_kind,
+            "volume": str(lots),
+            "price": str(limit_price),
+            "client_order_id": client_order_id,
+        },
         credentials,
     )
     return {
