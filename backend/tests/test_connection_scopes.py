@@ -62,6 +62,12 @@ class TestCatalogueDerivation:
                 assert Scope.READ_ACCOUNT in capabilities(venue).supported, venue
 
 
+    def test_position_close_scope_requires_explicit_provider_support(self) -> None:
+        for venue, spec in VENUES.items():
+            supported = Scope.CLOSE_POSITIONS in capabilities(venue).supported
+            assert supported is spec.supports_position_close, venue
+
+
 class TestGrant:
     def test_trading_does_not_imply_withdrawal(self) -> None:
         supported = frozenset({Scope.READ_ACCOUNT, Scope.TRADE})
