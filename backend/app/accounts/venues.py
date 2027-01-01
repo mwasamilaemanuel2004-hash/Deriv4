@@ -880,7 +880,7 @@ class Mt5Client:
             raise VenueUnavailable("MT5 quote reads require a synchronous worker, not a running event loop")
         mode = "demo" if self.environment == "demo" else "live"
         try:
-            return asyncio.run(quote(credentials, mode, symbol))
+            return asyncio.run(quote(symbol, credentials, mode))
         except Mt5BridgeError as exc:
             raise VenueUnavailable(str(exc)) from exc
 
