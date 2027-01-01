@@ -166,7 +166,7 @@ class ConnectionScopedHealthTests(unittest.TestCase):
             permission="FULL_TRADING",
             values={"api_key": "fixture", "api_secret": "fixture"},
         )
-        with SessionLocal() as db, patch(
+        with SessionLocal() as db, patch(  # noqa: SIM117 - preserve explicit context lifetime
             "app.execution.context.trading_credential", return_value=credential
         ), patch("app.execution.context.build_live_adapter"):
             with self.assertRaisesRegex(GatewayError, "fresh successful provider health probe"):
