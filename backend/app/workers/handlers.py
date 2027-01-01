@@ -35,6 +35,7 @@ from app.intelligence.drift import evaluate_drift, observe_drift
 from app.markets.readiness import readiness_summary
 from app.models import (
     AutomationJob,
+    DatasetVersion,
     QuantumBenchmark,
     ResearchTask,
     StrategyChampion,
@@ -47,6 +48,7 @@ from app.quantum.providers import quantum_registry
 from app.research import strategies as strategies_module
 from app.research.datafeed import DataUnavailable, SeriesRequest, source_for
 from app.research.scheduler import LabJob, run_lab_cycle
+from app.research.series import PriceSeries
 from app.security.audit import record_audit
 from app.validation import capability_suite, risk_scenarios, security_checks
 from app.validation.replay import MAX_REPLAY_BARS, ReplayConfig, ReplaySession, verify_no_lookahead
@@ -67,7 +69,9 @@ def _int(value: object, default: int) -> int:
 MAX_EVALUATION_BARS = 1500
 
 
-def _dataset_evidence_error(row: object, series: object, *, division: str, symbol: str) -> str | None:
+def _dataset_evidence_error(
+    row: DatasetVersion, series: PriceSeries, *, division: str, symbol: str
+) -> str | None:
     """Reject evaluations whose persisted market-data lineage is incomplete.
 
     Historical datasets may be old by design; freshness is reported separately
@@ -84,6 +88,9 @@ def _dataset_evidence_error(row: object, series: object, *, division: str, symbo
         int(digest, 16)
     except ValueError:
         return "dataset content hash is not hexadecimal"
+    expected_hash = datasets.content_hash(series, datasets.version_candles(row))
+    if digest != expected_hash:
+        return "dataset content hash does not match the stored observations"
     lineage = getattr(row, "lineage", None) or {}
     source = str(lineage.get("source", ""))
     if not source or source != str(getattr(series, "source", "")):
