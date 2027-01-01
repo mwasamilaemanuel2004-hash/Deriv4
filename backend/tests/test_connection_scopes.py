@@ -102,6 +102,15 @@ def test_provider_order_support_is_not_confused_with_a_shipped_adapter():
     assert Scope.TRADE in capabilities("binance").supported
 
 
+def test_position_close_scope_requires_a_provider_specific_capability():
+    mt5 = capabilities("mt5")
+    assert VENUES["mt5"].execution_adapter is True
+    assert VENUES["mt5"].supports_position_close is False
+    assert Scope.TRADE in mt5.supported
+    assert Scope.CANCEL_ORDERS in mt5.supported
+    assert Scope.CLOSE_POSITIONS not in mt5.supported
+
+
 def test_catalogued_rest_and_oauth_methods_are_not_hidden_as_manual_import():
     assert ConnectionMethod.API in capabilities("kucoin").methods
     assert capabilities("ctrader").methods == (ConnectionMethod.OAUTH2,)
