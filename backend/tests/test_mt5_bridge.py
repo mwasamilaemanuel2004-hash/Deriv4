@@ -160,11 +160,20 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         ACCOUNT_TRADE_MODE_REAL = 2
         ORDER_TYPE_BUY = 0
         ORDER_TYPE_SELL = 1
+        ORDER_TYPE_BUY_LIMIT = 2
+        ORDER_TYPE_SELL_LIMIT = 3
+        ORDER_TYPE_BUY_STOP = 4
+        ORDER_TYPE_SELL_STOP = 5
+        POSITION_TYPE_BUY = 0
         TRADE_ACTION_DEAL = 1
+        TRADE_ACTION_PENDING = 5
+        TRADE_ACTION_REMOVE = 8
         ORDER_TIME_GTC = 0
         ORDER_FILLING_IOC = 1
+        ORDER_FILLING_RETURN = 2
         TRADE_RETCODE_DONE = 10009
         TRADE_RETCODE_DONE_PARTIAL = 10010
+        TRADE_RETCODE_PLACED = 10008
 
         def __init__(self):
             self.shutdown_calls = 0
@@ -204,6 +213,32 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             self.checked.append(request)
             return SimpleNamespace(retcode=0)
 
+        def orders_get(self, **kwargs):
+            from types import SimpleNamespace
+
+            return [SimpleNamespace(ticket=kwargs.get("ticket", 789))]
+
+        def positions_get(self, **kwargs):
+            from types import SimpleNamespace
+
+            return [SimpleNamespace(ticket=kwargs.get("ticket", 456), symbol="EURUSD", type=0, volume=0.02)]
+
+        def history_orders_get(self, start, end):
+            from types import SimpleNamespace
+
+            return [SimpleNamespace(
+                ticket=789, symbol="EURUSD", type=0, state=1,
+                volume_initial=0.02, volume_current=0.0, price_open=1.2, time_done_msc=1000
+            )]
+
+        def history_deals_get(self, start, end):
+            from types import SimpleNamespace
+
+            return [SimpleNamespace(
+                ticket=790, order=789, position_id=456, symbol="EURUSD", type=0,
+                volume=0.02, price=1.2, commission=-0.1, swap=0.0, profit=1.0, time_msc=1000
+            )]
+
         def order_send(self, request):
             from types import SimpleNamespace
 
@@ -212,7 +247,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
                 retcode=self.TRADE_RETCODE_DONE,
                 order=789,
                 deal=790,
-                price=request["price"],
+                price=request.get("price", 1.2),
                 comment="done",
             )
 
@@ -255,3 +290,24 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         result = self.bridge.dispatch("account", {})
         self.assertFalse(result["ok"])
         self.assertIn("per-account credentials", result["error"])
+
+
+    def test_pending_order_is_prechecked_and_uses_exact_broker_ticket(self):
+        result = self.bridge.pending_order("EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["ticket"], "789")
+        self.assertEqual(self.bridge.mt5.sent[-1]["action"], self.bridge.mt5.TRADE_ACTION_PENDING)
+
+    def test_cancel_and_close_target_only_the_requested_ticket(self):
+        cancelled = self.bridge.cancel_order("789")
+        closed = self.bridge.close_position("456")
+        self.assertTrue(cancelled["ok"])
+        self.assertEqual(cancelled["ticket"], "789")
+        self.assertTrue(closed["ok"])
+        self.assertEqual(closed["position_ticket"], "456")
+
+    def test_history_returns_provider_order_and_deal_records(self):
+        result = self.bridge.history(1, 100)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["orders"][0]["ticket"], "789")
+        self.assertEqual(result["deals"][0]["ticket"], "790")
