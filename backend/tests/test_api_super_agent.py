@@ -97,6 +97,31 @@ class SuperAgentApiTests(unittest.TestCase):
         self.assertTrue(all(not mode["entitled"] for mode in body["modes"]))
         self.assertEqual(body["financial_permissions"], ["trade.live", "trade.write"])
 
+    def test_catalog_exposes_structured_skill_contracts_without_granting_execution(self) -> None:
+        token = self.register("structured-skills@example.com")
+        response = self.client.get("/api/super-agent/catalog", headers=auth(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        skills = {item["domain"]: item for item in response.json()["skills"]}
+
+        trading = skills["trading"]
+        self.assertEqual(trading["execution_mode"], "review_only")
+        self.assertTrue(trading["audit_required"])
+        self.assertEqual(trading["failure_policy"], "fail_closed")
+        self.assertIn("risk.guardian", trading["dependencies"])
+        self.assertNotIn("trade.write", trading["permissions"])
+        self.assertNotIn("trade.live", trading["permissions"])
+
+        ecommerce = skills["ecommerce"]
+        self.assertTrue(ecommerce["requires_approval"])
+        self.assertIn("publishing", ecommerce["approval_policy"])
+        self.assertFalse(ecommerce["route_enabled"])
+
+        betting = skills["betting"]
+        self.assertEqual(betting["state"], "blocked")
+        self.assertEqual(betting["execution_mode"], "blocked")
+        self.assertFalse(betting["route_enabled"])
+        self.assertEqual(betting["failure_policy"], "fail_closed")
+
     def test_level_two_activates_the_market_mode_but_not_super_agent(self) -> None:
         admin = self.register("admin-sa@example.com", "admin")
         member = self.register("level2-sa@example.com")
