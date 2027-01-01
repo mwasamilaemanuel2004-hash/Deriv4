@@ -378,6 +378,44 @@ def close_position(ticket: str) -> dict:
     return {"ok": True, "position_ticket": str(ticket), "order_ticket": str(result.order), "deal_ticket": str(result.deal)}
 
 
+def modify_position(ticket: str, stop_loss: str, take_profit: str) -> dict:
+    """Modify protective SL/TP on one exact open position after broker price-step validation."""
+    terminal = _require_terminal()
+    if not str(ticket).isdigit():
+        return {"ok": False, "error": "position ticket must be a positive integer"}
+    rows = terminal.positions_get(ticket=int(ticket))
+    if not rows:
+        return {"ok": False, "error": "position not found"}
+    position = rows[0]
+    info = terminal.symbol_info(str(position.symbol))
+    if info is None:
+        return {"ok": False, "error": "symbol metadata unavailable"}
+    try:
+        sl = Decimal(str(stop_loss))
+        tp = Decimal(str(take_profit))
+        tick = Decimal(str(info.trade_tick_size))
+    except (InvalidOperation, TypeError, ValueError):
+        return {"ok": False, "error": "SL/TP and symbol tick size must be valid decimals"}
+    if not sl.is_finite() or not tp.is_finite() or sl < 0 or tp < 0 or tick <= 0:
+        return {"ok": False, "error": "SL/TP must be finite and non-negative"}
+    if (sl and sl % tick != 0) or (tp and tp % tick != 0):
+        return {"ok": False, "error": f"SL/TP must align to broker tick size {tick}"}
+    request = {
+        "action": terminal.TRADE_ACTION_SLTP,
+        "position": int(ticket),
+        "symbol": str(position.symbol),
+        "sl": float(sl),
+        "tp": float(tp),
+    }
+    check = terminal.order_check(request)
+    if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
+        return {"ok": False, "error": f"SL/TP order_check refused: {getattr(check, 'retcode', None)}"}
+    result = terminal.order_send(request)
+    if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+        return {"ok": False, "error": f"SL/TP modification failed: {getattr(result, 'retcode', None)}"}
+    return {"ok": True, "ticket": str(ticket), "sl": str(sl), "tp": str(tp), "retcode": int(result.retcode)}
+
+
 def history(date_from: int, date_to: int) -> dict:
     """Return historical orders and deals for reconciliation within a bounded time window."""
     terminal = _require_terminal()
@@ -427,6 +465,7 @@ HANDLERS: dict[str, Callable[..., dict]] = {
     "pending-order": pending_order,
     "cancel-order": cancel_order,
     "close-position": close_position,
+    "modify-position": modify_position,
     "history": history,
 }
 
@@ -461,6 +500,12 @@ def dispatch(action: str, payload: dict) -> dict:
                 )
             elif action in {"cancel-order", "close-position"}:
                 result = handler(str(payload.get("ticket", "")))
+            elif action == "modify-position":
+                result = handler(
+                    str(payload.get("ticket", "")),
+                    str(payload.get("stop_loss", "0")),
+                    str(payload.get("take_profit", "0")),
+                )
             elif action == "history":
                 result = handler(int(payload.get("date_from", 0)), int(payload.get("date_to", 0)))
             else:
