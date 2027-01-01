@@ -44,6 +44,7 @@ class TaskIn(BaseModel):
 
 class RunOut(BaseModel):
     task_key: str
+    correlation_id: str | None
     agent_id: str
     objective: str
     status: str
@@ -58,6 +59,7 @@ class RunOut(BaseModel):
     def of(cls, record: AgentTaskRun) -> RunOut:
         return cls(
             task_key=record.task_key,
+            correlation_id=record.correlation_id,
             agent_id=record.agent_id,
             objective=record.objective,
             status=record.status,
@@ -101,12 +103,27 @@ def list_tasks(
     if status is not None and status not in {member.value for member in agent_runtime.TaskStatus}:
         raise HTTPException(status_code=422, detail=f"unknown status: {status}")
     wanted = None if status is None else agent_runtime.TaskStatus(status)
-    return [RunOut.of(record) for record in agent_runtime.recent_runs(db, limit=limit, status=wanted)]
+    return [
+        RunOut.of(record)
+        for record in agent_runtime.recent_runs(
+            db,
+            user_id=user.id,
+            limit=limit,
+            status=wanted,
+        )
+    ]
 
 
 @router.get("/tasks/{task_key}", response_model=RunOut)
 def get_task(task_key: str, user: Reader, db: Db) -> RunOut:
-    record = db.query(AgentTaskRun).filter(AgentTaskRun.task_key == task_key).one_or_none()
+    record = (
+        db.query(AgentTaskRun)
+        .filter(
+            AgentTaskRun.task_key == task_key,
+            AgentTaskRun.user_id == user.id,
+        )
+        .one_or_none()
+    )
     if record is None:
         raise HTTPException(status_code=404, detail=f"unknown task: {task_key}")
     return RunOut.of(record)
