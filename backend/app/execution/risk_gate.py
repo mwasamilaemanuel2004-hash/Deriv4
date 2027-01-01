@@ -162,7 +162,7 @@ class RiskApproval:
             user_id=user_id,
             connection_id=connection_id,
             venue=intent.provider or "",
-            environment=intent.mode.value,
+            environment=str(self.detail.get("environment") or intent.mode.value),
             strategy_key=intent.strategy_key,
             symbol=intent.symbol,
             side=intent.side.value,
@@ -448,6 +448,7 @@ def _record(
     detail: dict[str, object],
     now: datetime,
 ) -> RiskApproval:
+    detail = {"environment": environment, **detail}
     digest = binding_hash(
         user_id=user_id,
         connection_id=connection_id,
