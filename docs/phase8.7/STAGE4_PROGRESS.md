@@ -13,6 +13,8 @@ This report records the Stage 4 hardening added after the Stage 3.2 account-scop
 - Binance account adapters choose `testnet.binance.vision` for `demo` / `sandbox` connections and `api.binance.com` only for live connections.
 - Risk approval binding records the actual broker environment (for example `demo`), rather than confusing it with the execution mode string `sandbox`.
 - Gateway reconciliation now passes the requesting user, exact connection, and account-scoped adapter. This prevents real-provider reconciliation from falling into the unscoped process-level path.
+- Reconciliation persists the user, exact connection, broker environment, and sweep timestamps; it rejects a connection that does not belong to the requesting user/provider.
+- Strict gateways require a bound, single-order risk approval for sandbox as well as live execution.
 - Sandbox mode retains the emergency-stop, risk approval, expiring authorization, positive-size, champion-strategy and fresh-provider-quote gates.
 
 ## Regression coverage added
