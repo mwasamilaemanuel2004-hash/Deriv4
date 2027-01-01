@@ -1,6 +1,6 @@
 # Stage 8 — Learning and evaluation integration
 
-**State:** `IMPLEMENTED / TESTS_ADDED / CI_PENDING`  
+**State:** `IMPLEMENTED / TARGETED_TESTS_PASSED / FULL_BACKEND_CI_PENDING`  
 **Inspection date:** 2027-01-01
 
 ## Existing implementation retained
@@ -22,7 +22,7 @@
 
 ## Remaining acceptance gates
 
-1. Execute the new dataset evidence tests and existing worker/champion/drift tests on the exact branch head.
+1. The exact-head focused CI passed 7 dataset provenance tests, 1 evaluation evidence API test and 4 Buddy domain tests; run the full worker/champion/drift suite in the full backend job.
 2. Link the training artifact hash/version to the persisted strategy evaluation and promotion trace where a supported artifact is actually produced; do not fabricate a trained-model artifact for strategy-only evaluations.
 3. Confirm lineage and freshness metadata remain visible through evaluation, promotion, rollback and drift API reads.
 4. Add end-to-end worker evidence and pass exact-head backend CI.
