@@ -217,7 +217,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
                 "currency": "USD", "trade_allowed": True, "trade_expert": True,
             }
 
-        with patch("app.mt5_bridge.account", side_effect=fake_account):
+        with patch("app.mt5_bridge.account", side_effect=fake_account):  # noqa: SIM117 - preserve explicit context lifetime
             with self.assertRaisesRegex(VenueUnavailable, "does not match the selected connection"):
                 Mt5Client(environment="demo").fetch_account(
                     {"login": "123456", "password": "secret", "server": "Broker-Demo"}
