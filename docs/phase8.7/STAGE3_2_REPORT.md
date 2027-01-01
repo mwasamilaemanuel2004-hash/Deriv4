@@ -1,0 +1,100 @@
+# Stage 3.2 — account-scoped execution and universal connection-method inventory
+
+**Branch:** `phase-8.7` · **PR:** #16 (draft; not merged)  
+**Scope:** harden live account isolation and inventory provider connection methods without creating another provider registry.
+
+## 1. Baseline and implementation boundary
+
+Stage 3.2 extends the existing Phase 4 account store, the single `VENUES` catalogue, the existing execution gateway, and the existing risk authority. It does not create a second credentials store, provider registry, scheduler, execution gateway, or risk engine.
+
+The provider catalogue now contains the 35 named providers from the project directives and earlier inventory. All provider identities and method requirements are represented in `backend/app/accounts/venues.py`; `provider_matrix.py` derives its output from that catalogue.
+
+## 2. Account isolation
+
+| Requirement | Implementation / evidence |
+| --- | --- |
+| Select an exact broker connection | Live order requests accept `connection_id`; `resolve_account_context` resolves the owner's connection and builds its account-scoped adapter. |
+| Keep trading account and broker connection IDs distinct | Risk approval stores both IDs. Revalidation uses the TradingAccount ID for portfolio state and the BrokerConnection ID for connection/reconciliation binding. |
+| Bind approval to exact connection | Approval hash and revalidation reject a different connection, even when user/provider are the same. |
+| Prevent ambiguous provider selection | Readiness and health require explicit selection when multiple same-provider/environment connections exist. |
+| Scope health per connection | Migration `0031_connection_scoped_live_state.py` adds `connection_id` to `ConnectionHealth` and updates the uniqueness rule. |
+| Scope live activation per connection | The same migration binds `LiveActivation` to `BrokerConnection.id`; deleting the connection cascades its activation. |
+| Handle old rows safely | Legacy rows are backfilled only when exactly one matching connection exists. Ambiguous health becomes UNKNOWN; ambiguous or orphaned active activation is disabled. |
+| Avoid false adapter readiness | Readiness checks the account-scoped adapter availability, not only the process-global gateway registry. A regression test covers this distinction. |
+
+## 3. Provider and connection methods
+
+The single catalogue exposes the provider's documented connection route separately from whether MWASA has implemented it.
+
+| Method | Current status |
+| --- | --- |
+| REST/API | Implemented only for providers with an actual account client; other providers remain unavailable or not implemented. |
+| WebSocket | Deriv's existing authorization route is classified as WebSocket, not REST. |
+| OAuth 2.0 | cTrader is identified as OAuth2-required; its authorization/token lifecycle remains NOT_IMPLEMENTED. |
+| Official SDK | Reported only where the provider catalogue documents it; no generic SDK claim is made. |
+| FIX | Listed only where a provider's route documents FIX; adapter implementation remains NOT_IMPLEMENTED. |
+| Terminal / desktop bridge | MT5 and brokers whose catalogue documents a terminal route are marked NOT_IMPLEMENTED until an isolated adapter/host is deployed. |
+| Provider-approved NO_API | Exposed only for documented terminal/bridge routes. Providers without a documented provider-approved no-API route are UNAVAILABLE, not offered a bypass. |
+| Browser | No provider-specific browser connector is implemented. |
+| MCP | No provider MCP client/dispatch integration is implemented; a URL or generic MCP label is not treated as a working connection. |
+
+The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, and funding. Provider catalogue order support does not automatically become execution capability.
+
+## 4. MT5 — not MT4
+
+MT4 is explicitly OUT_OF_SCOPE. MT5 is catalogued with its actual credential shape: numeric broker login, trading password, and exact broker server.
+
+The API-side MT5 bridge client validates these fields per selected connection, sends them in the signed request, requires HTTPS for remote bridge hosts, and provides typed account, quote, symbol, position, order and market-order response parsing.
+
+**MT5 is not production-ready or live-routable yet.** The reference Windows bridge still needs its per-connection request handling and isolated worker lifecycle completed and tested against an installed terminal. The deployment also needs:
+- a hardened Windows x64 host with the broker's official MT5 terminal and the official MetaTrader5 Python package;
+- one isolated worker/session per broker account, with authenticated encrypted app-to-host transport;
+- account identity checks against login/server/environment;
+- symbol and contract constraints, trading sessions, margin and permission reads;
+- pending/market order lifecycle, order lookup/cancel/close/modify where supported;
+- deals/fills, fees/swap, positions, reconciliation and durable ticket mapping;
+- heartbeat, timeout, reconnect and re-authentication/reconciliation before resuming execution;
+- broker demo evidence before any live capability promotion.
+
+Until these acceptance gates pass, MT5 remains NOT_IMPLEMENTED / UNAVAILABLE / DATA_REQUIRED as appropriate. No terminal connectivity or balance is fabricated.
+
+## 5. Live safety and risk governance
+
+- Live execution remains opt-in at deployment level; default configuration is disabled.
+- The gateway requires a server-issued, short-lived, one-order risk approval.
+- Risk approval is bound to owner, TradingAccount, BrokerConnection, provider, environment, strategy, symbol, side, quantity and notional.
+- The approval is revalidated against fresh account state, instrument rules and reconciliation state before submission, and atomically consumed once.
+- Explicit per-connection live activation is required after readiness; it is audited and can be paused.
+- Withdrawal is prohibited. Funding/deposit/transfer capabilities are not claimed as implemented.
+- Binance is the only provider with a provider-specific live execution adapter currently wired. Its adapter intentionally claims no VERIFIED submission capability until provider sandbox evidence is supplied and accepted. Other provider catalogue entries do not become live adapters merely because their provider APIs exist.
+
+## 6. Current provider coverage
+
+The catalogue covers the named crypto exchanges, forex/CFD brokers, terminal providers, stock broker route and DSE route. Catalogue membership is not connectivity.
+
+- Existing account clients cover the providers explicitly marked implemented in `VENUES`.
+- Binance is the only currently wired account-scoped execution adapter.
+- Deriv authorization uses its existing WebSocket client; an execution adapter still requires its own complete provider lifecycle.
+- cTrader OAuth2, FIX, MCP, browser automation, and additional provider-specific adapters remain NOT_IMPLEMENTED unless the matrix says otherwise.
+- IBKR requires a TWS/IB Gateway host and API-enabled account.
+- DSE access requires licensed market data and a licensed broker-integrated trading interface; no direct public retail API is assumed.
+
+## 7. Validation
+
+The last fully green run before the latest provider-matrix/readiness refinements was [CI run #53109594218](https://github.com/mwasamilaemanuel2004-hash/Deriv4/actions/runs/53109594218):
+- backend: 2,644 tests passed, zero failures/errors;
+- frontend lint, type-check/build, bundle secret scan and tests passed;
+- secret scan passed;
+- Docker stack, API/route/execution-policy contract, worker validation job and response security-header checks passed.
+
+Subsequent Stage 3.2 refinements (provider catalogue consolidation, method classification, account-scoped readiness, and MT5 bridge client changes) have triggered additional CI runs. This report does **not** mark those later commits green until the latest run on the current branch head completes successfully.
+
+## 8. Exit status
+
+**Code integration:** IMPLEMENTED / TESTED where covered by fixtures and CI.  
+**Provider authentication and live order evidence:** DATA_REQUIRED / UNVERIFIED until owner-supplied sandbox credentials and provider responses exist.  
+**MT5 production bridge:** NOT_IMPLEMENTED / UNAVAILABLE until Windows host deployment and full lifecycle acceptance.  
+**MCP, cTrader OAuth2, FIX and other provider adapters:** NOT_IMPLEMENTED until provider-specific implementations and tests exist.  
+**Live trading:** NOT_ACTIVE by default; no real provider is marked VERIFIED by catalogue presence or historical test results.
+
+The remaining acceptance dependencies are external or require additional provider-specific adapters; they cannot be honestly closed by documentation or mocked tests. PR #16 remains draft and no merge to `main` is authorised.
