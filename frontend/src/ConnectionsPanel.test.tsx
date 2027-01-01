@@ -188,6 +188,45 @@ describe("ConnectionsPanel", () => {
     });
   });
 
+  it("activates and pauses live trading only for the selected connection", async () => {
+    const account = { ...connected, connection_id: 11, label: "primary" };
+    api.mockImplementation(async (path: string, init?: { body?: string }) => {
+      if (path === "/connections/catalogue") return catalogue;
+      if (path === "/connections") return [account];
+      if (path.includes("/live-readiness")) {
+        return { state: "LIVE_READY", blocking_gates: [], activation: { active: false } };
+      }
+      if (path.includes("/live-activation")) {
+        const body = JSON.parse(init?.body ?? "{}");
+        return {
+          state: body.active ? "LIVE_ACTIVE" : "LIVE_READY",
+          blocking_gates: [],
+          activation: { active: body.active },
+        };
+      }
+      return account;
+    });
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
+    const confirmation = await screen.findByLabelText("Type LIVE:binance:demo to activate this account");
+    fireEvent.change(confirmation, { target: { value: "LIVE:binance:demo" } });
+    fireEvent.click(screen.getByRole("button", { name: /Activate live trading for this account/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/live-activation?connection_id=11"),
+      ).toBe(true);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: /Pause live trading for this account/ }));
+    await waitFor(() => {
+      const pauseCall = api.mock.calls.find(
+        ([path, init]) =>
+          path === "/connections/binance/demo/live-activation?connection_id=11" &&
+          JSON.parse(init?.body ?? "{}").active === false,
+      );
+      expect(pauseCall).toBeTruthy();
+    });
+  });
+
   it("states that withdrawal is never granted", async () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
