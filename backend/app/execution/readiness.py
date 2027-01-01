@@ -140,6 +140,32 @@ def evaluate(
                 else "no provider-specific account-scoped execution adapter is implemented"
             ),
         },
+        "terminal_bridge_configured": {
+            "passed": (
+                venue != "mt5"
+                or bool(
+                    settings.mt5_bridge_secret
+                    and (
+                        settings.mt5_demo_bridge_url
+                        if environment == "demo"
+                        else settings.mt5_live_bridge_url
+                    )
+                )
+            ),
+            "detail": (
+                "MT5 bridge URL and shared HMAC secret are configured for this environment"
+                if venue != "mt5"
+                or bool(
+                    settings.mt5_bridge_secret
+                    and (
+                        settings.mt5_demo_bridge_url
+                        if environment == "demo"
+                        else settings.mt5_live_bridge_url
+                    )
+                )
+                else "configure the environment-specific MT5 bridge URL and MT5_BRIDGE_SECRET"
+            ),
+        },
         "credentials_stored": {
             "passed": row is not None and bool(row.encrypted_credentials),
             "detail": "encrypted credential present"
