@@ -607,6 +607,32 @@ class ProviderReadTests(ConnectionCase):
             db.commit()
             return view.connection_id
 
+    def test_mt5_quote_is_read_from_the_selected_verified_connection(self) -> None:
+        connection_id = self.connect_mt5()
+        fake = type(
+            "FakeMt5Reader",
+            (),
+            {
+                "fetch_quote": lambda _self, _credentials, symbol: {
+                    "symbol": symbol,
+                    "bid": Decimal("1.1000"),
+                    "ask": Decimal("1.1002"),
+                }
+            },
+        )()
+        with patch("app.accounts.venues.client_for", return_value=fake) as factory, SessionLocal() as db:
+            result = connections.read_quote(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                connection_id=connection_id,
+                symbol="EURUSD",
+            )
+        factory.assert_called_once_with("mt5", environment="demo")
+        self.assertEqual(result["quote"]["symbol"], "EURUSD")
+        self.assertEqual(result["quote"]["bid"], "1.1000")
+
     def test_mt5_positions_are_read_from_the_selected_verified_connection(self) -> None:
         connection_id = self.connect_mt5()
         fake = type(
