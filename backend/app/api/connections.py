@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.accounts import connections, venues
+from app.accounts import connections, provider_matrix, venues
 from app.database import get_db
 from app.models import BrokerConnection, User
 from app.security.rbac import require_permission
