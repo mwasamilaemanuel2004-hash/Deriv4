@@ -186,11 +186,14 @@ async def place_pending_order(
     price: Decimal | str,
     credentials: Mapping[str, str],
     mode: str = "demo",
+    client_order_id: str = "",
 ) -> dict:
     """Submit a broker-supported pending order; mutating requests are never transport-retried."""
     side, order_kind = side.upper(), order_kind.upper()
     if side not in {"BUY", "SELL"}:
         raise Mt5BridgeError("side must be BUY or SELL.")
+    if not client_order_id or len(client_order_id) > 128:
+        raise Mt5BridgeError("a bounded client_order_id is required for MT5 idempotency.")
     lots, limit_price = volume(size), money(price, "price")
     if limit_price <= 0:
         raise Mt5DataError("price must be positive")
@@ -204,6 +207,7 @@ async def place_pending_order(
             "order_kind": order_kind,
             "volume": str(lots),
             "price": str(limit_price),
+            "client_order_id": client_order_id,
         },
         credentials,
     )
