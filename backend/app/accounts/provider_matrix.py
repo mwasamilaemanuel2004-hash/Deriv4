@@ -120,29 +120,50 @@ def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
 
 
 def connection_methods(spec) -> dict[str, dict[str, object]]:
-    """Which connection methods exist for this provider, honestly labelled.
-
-    Only REST is implemented, and only where the venue is implemented. The terminal, browser, desktop, local connector
-    and MCP methods are enumerated because the platform must distinguish "not built" from "impossible": a provider whose
-    API is absent may still have an official terminal, so the row says NOT_IMPLEMENTED, not UNAVAILABLE.
-    """
+    """Return provider-specific methods; never infer a method from a generic catalogue flag."""
     methods: dict[str, dict[str, object]] = {}
+    terminal_text = spec.required_method.lower()
+    terminal_supported = (
+        spec.group == "terminal"
+        or "mt5 bridge" in terminal_text
+        or "terminal bridge" in terminal_text
+        or "tws or ib gateway" in terminal_text
+    )
+    oauth_supported = "oauth2" in terminal_text or "oauth 2" in terminal_text
+    sdk_supported = "sdk" in terminal_text
     for method in scopes.ConnectionMethod:
         if method is scopes.ConnectionMethod.API:
-            implemented = bool(spec.implemented)
+            rest_supported = bool(spec.implemented and spec.venue != "deriv")
             methods[method.value] = {
-                "status": IMPLEMENTED if implemented else NOT_IMPLEMENTED,
-                "detail": "REST with key or signed requests"
-                if implemented
-                else (spec.blocker or "no connector"),
+                "status": IMPLEMENTED if rest_supported else (NOT_IMPLEMENTED if spec.implemented else UNAVAILABLE),
+                "detail": (
+                    "REST account client is implemented"
+                    if rest_supported
+                    else "Deriv account authorization uses its WebSocket protocol, not REST"
+                    if spec.venue == "deriv"
+                    else (spec.blocker or "no REST client is implemented")
+                ),
+            }
+        elif method is scopes.ConnectionMethod.WEBSOCKET:
+            websocket_supported = spec.venue == "deriv" and spec.implemented
+            methods[method.value] = {
+                "status": IMPLEMENTED if websocket_supported else UNAVAILABLE,
+                "detail": (
+                    "Deriv authorization uses the existing WebSocket client"
+                    if websocket_supported
+                    else "no provider-specific WebSocket account connector is implemented"
+                ),
             }
         elif method is scopes.ConnectionMethod.TERMINAL:
             methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": "no MT5 terminal bridge is implemented; MT5 needs a Windows host with the official terminal and Python package",
+                "status": NOT_IMPLEMENTED if terminal_supported else UNAVAILABLE,
+                "detail": (
+                    "provider documents a terminal/gateway route; its isolated production adapter is not implemented"
+                    if terminal_supported
+                    else "no provider-specific terminal route is documented in this catalogue"
+                ),
             }
         elif method is scopes.ConnectionMethod.OAUTH2:
-            oauth_supported = "OAuth2" in spec.required_method or "OAuth 2" in spec.required_method
             methods[method.value] = {
                 "status": NOT_IMPLEMENTED if oauth_supported else UNAVAILABLE,
                 "detail": (
@@ -152,7 +173,6 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
                 ),
             }
         elif method is scopes.ConnectionMethod.SDK:
-            sdk_supported = "SDK" in spec.required_method
             methods[method.value] = {
                 "status": NOT_IMPLEMENTED if sdk_supported else UNAVAILABLE,
                 "detail": (
@@ -162,11 +182,10 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
                 ),
             }
         elif method is scopes.ConnectionMethod.NO_API:
-            terminal_supported = spec.group == "terminal" or "MT5" in spec.required_method
             methods[method.value] = {
                 "status": NOT_IMPLEMENTED if terminal_supported else UNAVAILABLE,
                 "detail": (
-                    "broker-approved MT5 terminal bridge only; requires a dedicated Windows host and owner credentials"
+                    "provider documents a terminal route; use only a broker-approved isolated terminal bridge"
                     if terminal_supported
                     else "no provider-approved no-API connection path is documented in this catalogue"
                 ),
@@ -178,11 +197,10 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
             }
         else:
             methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": f"no {method.value.lower()} connector is implemented",
+                "status": UNAVAILABLE,
+                "detail": f"no provider-specific {method.value.lower()} connection route is documented",
             }
     return methods
-
 
 def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
     """Catalogued-only providers have no verified provider-specific connection implementation."""
@@ -219,6 +237,15 @@ def _venue_rows(spec) -> list[Capability]:
         if execution_adapter
         else "no provider-specific execution adapter is wired in build_live_adapter"
     )
+    # Catalogue order support is not an execution adapter. Derive execution capabilities
+    # from the exact gateway that would receive an order, not from VenueSpec.supports_orders.
+    from app.execution.contracts import ExecutionCapability
+    from app.execution.factory import describe_gateway
+
+    gateway = describe_gateway()
+    claims = set(gateway.get("capabilities", {}).get(venue, []))
+    sandbox_submit = ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION.value in claims
+    live_submit = ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in claims
     statuses: dict[str, tuple[str, str]] = {
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
@@ -233,29 +260,34 @@ def _venue_rows(spec) -> list[Capability]:
             if instruments.cached(venue)
             else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
         ),
-        "submit": (IMPLEMENTED, execution_evidence)
-        if execution_adapter
-        else (NOT_IMPLEMENTED, execution_evidence),
-        "order_lookup": (IMPLEMENTED, execution_evidence)
-        if execution_adapter
-        else (NOT_IMPLEMENTED, "no provider-specific order lookup adapter is wired"),
-        "cancel": (IMPLEMENTED, execution_evidence)
-        if execution_adapter
-        else (NOT_IMPLEMENTED, "no provider-specific cancellation adapter is wired"),
+        "submit": (
+            (VERIFIED, "gateway adapter claims verified_order_submission")
+            if live_submit
+            else (TESTED, "gateway adapter claims verified_sandbox_submission; live submission is not claimed")
+            if sandbox_submit
+            else (
+                NOT_IMPLEMENTED,
+                "catalogue order support is not proof; no provider gateway adapter currently claims verified submission",
+            )
+        ),
+        "order_lookup": (VERIFIED, "gateway adapter claims verified_order_status")
+        if ExecutionCapability.VERIFIED_ORDER_STATUS.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified order-status access"),
+        "cancel": (NOT_IMPLEMENTED, "no provider-specific cancellation capability is registered in the execution gateway"),
         "balance": (IMPLEMENTED, "VenueClient balance")
         if spec.implemented
         else (NOT_IMPLEMENTED, "no client"),
-        "executions": (IMPLEMENTED, execution_evidence)
-        if execution_adapter
-        else (NOT_IMPLEMENTED, "no provider-specific fills adapter is wired"),
-        "positions": (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
-        "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
-        if execution_adapter
-        else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
-        "fees": (IMPLEMENTED, execution_evidence)
-        if execution_adapter
-        else (NOT_IMPLEMENTED, "provider fee/fill adapter is not wired"),
-        "funding": (NOT_IMPLEMENTED, "no funding or transfer adapter is implemented; withdrawal remains prohibited"),
+        "executions": (VERIFIED, "gateway adapter claims verified_fill_capture")
+        if ExecutionCapability.VERIFIED_FILL_CAPTURE.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified fill capture"),
+        "positions": (VERIFIED, "gateway adapter claims verified_position_access")
+        if ExecutionCapability.VERIFIED_POSITION_ACCESS.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified position access"),
+        "reconciliation": (VERIFIED, "gateway adapter claims verified_reconciliation")
+        if ExecutionCapability.VERIFIED_RECONCILIATION.value in claims
+        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified reconciliation"),
+        "fees": (NOT_IMPLEMENTED, "provider fill fee/commission parsing is not integrated"),
+        "funding": (NOT_IMPLEMENTED, "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled"),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
 
