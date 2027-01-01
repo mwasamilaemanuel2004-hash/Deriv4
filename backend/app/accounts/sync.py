@@ -57,7 +57,7 @@ def sync_account_state(
     connection_id: int | None = None,
     strategy_key: str = "account-sync",
     adapter=None,
-    quote_asset: str = "USDT",
+    quote_asset: str | None = None,
     now: datetime | None = None,
 ) -> AccountState:
     """Read balances and store a provenance-stamped snapshot. A provider failure raises and writes nothing."""
@@ -79,9 +79,14 @@ def sync_account_state(
     balances = venue_adapter.account_balances()
     captured_at = now or datetime.now(UTC)
 
-    account = _trading_account(session, user_id=user_id, venue=venue, environment=environment)
+    account = _trading_account(
+        session,
+        user_id=user_id,
+        connection_id=scoped.context.connection_id,
+    )
+    selected_quote_asset = quote_asset or account.currency or "USDT"
     holdings = sum((free + locked for free, locked in balances.values()), Decimal("0"))
-    quote_free = balances.get(quote_asset, (Decimal("0"), Decimal("0")))[0]
+    quote_free = balances.get(selected_quote_asset, (Decimal("0"), Decimal("0")))[0]
     session.add(
         PortfolioSnapshot(
             account_id=account.id,
@@ -89,7 +94,7 @@ def sync_account_state(
             cash=quote_free,
             gross_exposure=holdings,
             drawdown=Decimal("0"),
-            currency=quote_asset,
+            currency=selected_quote_asset,
             taken_at=captured_at,
             provenance=f"provider:{venue}:{scoped.context.connection_id}",
         )
@@ -101,27 +106,27 @@ def sync_account_state(
         environment=environment,
         connection_id=scoped.context.connection_id,
         balances=balances,
-        quote_asset=quote_asset,
+        quote_asset=selected_quote_asset,
         captured_at=captured_at,
         source=f"provider:{venue}",
     )
 
 
-def _trading_account(session: Session, *, user_id: int, venue: str, environment: str) -> TradingAccount:
-    """The account row a snapshot belongs to. Created once per user, never borrowed from another user."""
+def _trading_account(
+    session: Session, *, user_id: int, connection_id: int
+) -> TradingAccount:
+    """Return only the TradingAccount mapped to this exact connection; never borrow a user's other account."""
     account = session.execute(
-        select(TradingAccount).where(TradingAccount.user_id == user_id)
+        select(TradingAccount).where(
+            TradingAccount.user_id == user_id,
+            TradingAccount.connection_id == connection_id,
+        )
     ).scalar_one_or_none()
     if account is None:
-        account = TradingAccount(
-            user_id=user_id,
-            account_type="SIM" if environment in {"demo", "sandbox"} else "LIVE",
-            login_id=f"{venue}:{user_id}",
-            currency="USD",
-            encrypted_token="",
+        raise CredentialUnavailable(
+            "trading_account_unmapped",
+            "verify the selected broker connection before synchronising its account state",
         )
-        session.add(account)
-        session.commit()
     return account
 
 
