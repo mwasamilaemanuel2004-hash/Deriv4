@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
 import support  # noqa: F401  (must be imported before app modules)
 
@@ -14,6 +15,7 @@ from sqlalchemy import select
 from app.database import SessionLocal
 from app.main import app
 from app.models import MarketEvent, User
+from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
 from app.security import assign_role
 
 
@@ -102,6 +104,41 @@ class NewsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 403)
         collect = self.client.post("/api/news/collect/sec", headers=auth(token))
         self.assertEqual(collect.status_code, 403)
+
+    def test_sec_collection_requires_operator_configuration(self) -> None:
+        token = self.admin_token()
+        with patch("app.api.news.settings.sec_user_agent", ""), patch(
+            "app.api.news.settings.sec_company_cik", ""
+        ):
+            response = self.client.post("/api/news/collect/sec", headers=auth(token))
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["detail"], "SEC_EDGAR_NOT_CONFIGURED")
+
+    def test_sec_collection_uses_existing_pipeline_and_store(self) -> None:
+        token = self.admin_token()
+        item = RawItem(
+            source="sec_edgar",
+            headline="SEC filing 8-K (0000123456-26-000001) submitted",
+            body="Official SEC filing.",
+            url="https://www.sec.gov/Archives/edgar/data/123456/000012345626000001/form8-k.htm",
+            published_at=datetime(2026, 12, 30, tzinfo=UTC),
+            tier=SourceTier.OFFICIAL,
+            confirmation=ConfirmationStatus.OFFICIAL,
+            symbols=("ACME",),
+            divisions=("stocks",),
+        )
+        with patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"), patch(
+            "app.api.news.settings.sec_company_cik", "123456"
+        ), patch("app.api.news.fetch_company_submissions", return_value=[item]) as fetch:
+            response = self.client.post("/api/news/collect/sec", headers=auth(token))
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["items_received"], 1)
+        self.assertEqual(response.json()["events_created"], 1)
+        fetch.assert_called_once()
+        with SessionLocal() as db:
+            rows = db.execute(select(MarketEvent)).scalars().all()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0].source, "sec_edgar")
 
     def test_ingest_and_read_back(self) -> None:
         token = self.admin_token()
