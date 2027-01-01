@@ -66,7 +66,7 @@ Until these acceptance gates pass, MT5 account verification is IMPLEMENTED at co
 - The approval is revalidated against fresh account state, instrument rules and reconciliation state before submission, and atomically consumed once.
 - Explicit per-connection live activation is required after readiness; it is audited and can be paused.
 - Withdrawal is prohibited. Funding/deposit/transfer capabilities are not claimed as implemented.
-- Binance is the only provider with a provider-specific live execution adapter currently wired. Its adapter intentionally claims no VERIFIED submission capability until provider sandbox evidence is supplied and accepted. Other provider catalogue entries do not become live adapters merely because their provider APIs exist.
+- Binance and MT5 now have provider-specific account-scoped adapter code. Binance intentionally claims no VERIFIED submission capability until provider sandbox evidence is supplied and accepted. MT5 wires submit/status/cancel/fill methods but keeps `claims=()` and disconnected health, so the router refuses submission before the terminal bridge is called. Other provider catalogue entries do not become live adapters merely because their provider APIs exist.
 
 ## 6. Current provider coverage
 
@@ -93,7 +93,7 @@ The later Stage 3.2 refinements include provider catalogue consolidation, method
 
 **Code integration:** IMPLEMENTED / TESTED where covered by fixtures and CI.  
 **Provider authentication and live order evidence:** DATA_REQUIRED / UNVERIFIED until owner-supplied sandbox credentials and provider responses exist.  
-**MT5 production bridge:** NOT_IMPLEMENTED / UNAVAILABLE until Windows host deployment and full lifecycle acceptance.  
+**MT5 adapter code:** IMPLEMENTED / TESTED with empty capability claims; **MT5 provider execution:** UNVERIFIED / NOT_ROUTABLE until Windows host deployment, broker-demo lifecycle evidence, per-connection isolation and reconciliation acceptance.  
 **MCP, cTrader OAuth2, FIX and other provider adapters:** NOT_IMPLEMENTED until provider-specific implementations and tests exist.  
 **Live trading:** NOT_ACTIVE by default; no real provider is marked VERIFIED by catalogue presence or historical test results.
 
