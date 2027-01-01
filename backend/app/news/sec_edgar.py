@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from email.message import Message
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -44,6 +45,11 @@ def fetch_company_submissions(
     request = Request(url, headers={"User-Agent": user_agent.strip(), "Accept": "application/json"})
     try:
         with opener(request, timeout=timeout_seconds) as response:
+            headers = getattr(response, "headers", None)
+            if headers is not None:
+                content_type = str(headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
+                if content_type != "application/json":
+                    raise SecEdgarError("SEC_UNEXPECTED_CONTENT_TYPE")
             payload = response.read(MAX_RESPONSE_BYTES + 1)
     except HTTPError as exc:
         raise SecEdgarError(f"SEC_HTTP_{exc.code}") from exc
@@ -67,6 +73,7 @@ def fetch_company_submissions(
         raise SecEdgarError("SEC_INVALID_SCHEMA")
     count = min(len(recent[field]) for field in fields)
     retrieved = now or datetime.now(UTC)
+    retrieved = retrieved.replace(tzinfo=UTC) if retrieved.tzinfo is None else retrieved.astimezone(UTC)
     tickers = document.get("tickers", [])
     symbols = tuple(str(t).upper() for t in tickers[:10] if isinstance(t, str)) if isinstance(tickers, list) else ()
     items: list[RawItem] = []
@@ -77,15 +84,15 @@ def fetch_company_submissions(
         filing_date = str(recent["filingDate"][index])
         if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
             continue
-        if not primary or "/" in primary or "\\" in primary or primary in {".", ".."}:
-            continue
-        if not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", primary):
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", primary) or primary in {".", ".."}:
             continue
         if not re.fullmatch(r"[A-Za-z0-9-]{1,20}", form):
             continue
         try:
             published = datetime.strptime(filing_date, "%Y-%m-%d").replace(tzinfo=UTC)
         except ValueError:
+            continue
+        if published > retrieved + timedelta(days=1):
             continue
         accession_path = accession.replace("-", "")
         filing_url = f"https://www.sec.gov/Archives/edgar/data/{int(normalized_cik)}/{accession_path}/{primary}"
