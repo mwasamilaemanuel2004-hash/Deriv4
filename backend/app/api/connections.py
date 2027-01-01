@@ -66,11 +66,13 @@ def connection_health(
     if view is None:
         matching_ids = list(
             db.scalars(
-                select(BrokerConnection.id).where(
+                select(BrokerConnection.id)
+                .where(
                     BrokerConnection.user_id == reader.id,
                     BrokerConnection.provider == venue,
                     BrokerConnection.environment == environment,
-                ).order_by(BrokerConnection.id)
+                )
+                .order_by(BrokerConnection.id)
             )
         )
         if connection_id is not None and connection_id not in matching_ids:
