@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { KeyRound, Link2, PlugZap, ShieldAlert, Trash2 } from "lucide-react";
 import { api } from "./api";
 
@@ -575,10 +575,10 @@ export function ConnectionsPanel() {
                     </dd>
                     {Object.entries(stored.account_details ?? {}).map(([key, value]) =>
                       ACCOUNT_DETAIL_LABEL[key] && typeof value === "string" ? (
-                        <>
-                          <dt key={`${key}-label`}>{ACCOUNT_DETAIL_LABEL[key]}</dt>
-                          <dd key={`${key}-value`}>{value}</dd>
-                        </>
+                        <Fragment key={key}>
+                          <dt>{ACCOUNT_DETAIL_LABEL[key]}</dt>
+                          <dd>{value}</dd>
+                        </Fragment>
                       ) : null,
                     )}
                     <dt>Last verified</dt>
