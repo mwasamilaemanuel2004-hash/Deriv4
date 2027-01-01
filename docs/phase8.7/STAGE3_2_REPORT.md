@@ -41,7 +41,7 @@ The single catalogue exposes the provider's documented connection route separate
 | Browser | No provider-specific browser connector is implemented. |
 | MCP | No provider MCP client/dispatch integration is implemented; a URL or generic MCP label is not treated as a working connection. |
 
-The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, and funding. Provider catalogue order support does not automatically become execution capability.
+The matrix separates account reads, market data, instrument metadata, order submission, order lookup, cancellation, balances, fills, positions, reconciliation, fees, swap/funding costs and account funding transfers. Provider catalogue order support does not automatically become execution capability.
 
 MT5 positions and pending orders are also exposed through owner-scoped `GET /api/connections/{venue}/{environment}/positions` and `/pending-orders`. Both endpoints require an explicit `connection_id` and a fresh verified connection; providers without an implemented reader return `capability_not_implemented` rather than an empty or invented snapshot.
 
@@ -71,7 +71,7 @@ Until these acceptance gates pass, MT5 account verification and the account-scop
 - The approval is revalidated against fresh account state, instrument rules and reconciliation state before submission, and atomically consumed once.
 - The live account context independently requires an owned, CONNECTED broker connection, a provider verification no older than 15 minutes, and the provider-reported `can_trade=true` flag; user-granted `READ_TRADE` / `FULL_TRADING` permission alone is insufficient.
 - Explicit per-connection live activation is required after readiness; it is audited and can be paused.
-- Withdrawal is prohibited. Funding/deposit/transfer capabilities are not claimed as implemented.
+- MT5 deal `swap` is captured as a fill funding cost. Account deposits, withdrawals and transfers remain NOT_IMPLEMENTED; withdrawal execution is prohibited.
 - Binance and MT5 now have provider-specific account-scoped adapter code. Binance intentionally claims no VERIFIED submission capability until provider sandbox evidence is supplied and accepted. MT5 wires submit/status/cancel/fill methods but keeps `claims=()` and disconnected health, so the router refuses submission before the terminal bridge is called. Other provider catalogue entries do not become live adapters merely because their provider APIs exist.
 
 ## 6. Current provider coverage
