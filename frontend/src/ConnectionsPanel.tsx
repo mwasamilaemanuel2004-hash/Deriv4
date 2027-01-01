@@ -55,6 +55,7 @@ interface Connection {
   status: string;
   credential_hint: string;
   account_id: string | null;
+  trading_account_id: number | null;
   currency: string | null;
   balances: { asset: string; free: string; locked: string }[];
   account_details?: Record<string, string | number | boolean>;
