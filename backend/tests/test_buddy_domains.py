@@ -46,6 +46,7 @@ class BuddyDomainRoutingTests(unittest.TestCase):
         self.assertEqual(skills["research"]["status"], "partial")
         self.assertFalse(skills["research"]["route_enabled"])
         self.assertEqual(skills["betting"]["status"], "not_implemented")
+        self.assertEqual(skills["betting"]["state"], "blocked")
         self.assertFalse(skills["betting"]["route_enabled"])
         self.assertIn("jurisdiction", skills["betting"]["detail"])
         self.assertTrue(skills["ecommerce"]["requires_approval"])
