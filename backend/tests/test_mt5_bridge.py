@@ -181,6 +181,24 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertTrue(view.can_trade)
         self.assertTrue(view.is_virtual)
 
+    def test_mt5_client_funding_history_returns_only_account_balance_operations(self):
+        async def fake_history(start, end, credentials, mode):
+            self.assertLess(start, end)
+            self.assertEqual(mode, "demo")
+            return {
+                "deals": [
+                    {"ticket": 1, "type": 2, "profit": Decimal("500.00")},
+                    {"ticket": 2, "type": 0, "profit": Decimal("12.00")},
+                ]
+            }
+
+        credentials = {"login": "123456", "password": "secret", "server": "Broker-Demo"}
+        with patch("app.mt5_bridge.history", side_effect=fake_history):
+            rows = Mt5Client(environment="demo").fetch_funding_history(credentials)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["funding_kind"], "balance")
+        self.assertEqual(rows[0]["profit"], Decimal("500.00"))
+
     def test_mt5_client_quote_uses_symbol_credentials_environment_order(self):
         async def fake_quote(symbol, credentials, mode):
             return {"symbol": symbol, "bid": Decimal("1.1000"), "ask": Decimal("1.1002")}
