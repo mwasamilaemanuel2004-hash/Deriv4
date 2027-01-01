@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.orm import Session
 
 from app.accounts import instruments, venues
-from app.enums import MarketDivision, OrderState, OrderType, TimeInForce
+from app.enums import MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
 from app.execution.adapters.live import LiveVenueAdapter, ack_for
 from app.execution.contracts import (
     ExecutionContractError,
