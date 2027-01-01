@@ -56,6 +56,7 @@ CAPABILITIES = (
     "pending_orders",
     "reconciliation",
     "fees",
+    "funding_costs",
     "funding",
 )
 
@@ -216,9 +217,12 @@ def _venue_rows(spec) -> list[Capability]:
         "fees": (IMPLEMENTED, execution_evidence) if execution_adapter else (
             NOT_IMPLEMENTED, "provider fee/fill adapter is not wired"
         ),
+        "funding_costs": (IMPLEMENTED, "app/execution/providers/__init__.py Mt5AccountAdapter._fills maps deal swap into fill funding")
+        if venue == "mt5"
+        else (NOT_IMPLEMENTED, "provider funding-cost history is not yet parsed"),
         "funding": (
             NOT_IMPLEMENTED,
-            "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled",
+            "account deposits, withdrawals and transfers are not integrated; withdrawals remain disabled",
         ),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
