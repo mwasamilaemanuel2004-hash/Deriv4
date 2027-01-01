@@ -659,11 +659,23 @@ export interface SuperAgentEntitlement {
   expires_at: string | null;
 }
 
+export interface BuddyDomainSkill {
+  domain: string;
+  label: string;
+  status: string;
+  state: string;
+  route_enabled: boolean;
+  requires_approval: boolean;
+  permissions: string[];
+  detail: string;
+}
+
 export interface SuperAgentCatalog {
   token_level: number | null;
   entitlement: SuperAgentEntitlement | null;
   financial_permissions: string[];
   financial_note: string;
+  skills: BuddyDomainSkill[];
   modes: SuperAgentMode[];
 }
 
