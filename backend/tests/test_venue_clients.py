@@ -19,6 +19,7 @@ import json
 import threading
 import unittest
 from decimal import Decimal
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
 
@@ -30,6 +31,33 @@ MEXC_SECRET = "mexc-secret-value"
 MEXC_KEY = "mexc-api-key-1234"
 KRAKEN_SECRET_B64 = base64.b64encode(b"kraken-private-secret").decode()
 KRAKEN_KEY = "kraken-api-key-abcd"
+
+
+class BinanceOpenOrderReadTests(unittest.TestCase):
+    def test_open_orders_are_signed_and_not_treated_as_empty_on_transport_failure(self) -> None:
+        rows = [{"symbol": "BTCUSDT", "status": "NEW", "origQty": "0.01"}]
+        with (
+            patch("app.accounts.venues.time.time", return_value=1.0),
+            patch("app.accounts.venues._request", return_value=(200, rows)) as request,
+        ):
+            result = venues.BinanceClient(base_url="https://api.binance.test").fetch_orders(
+                {"api_key": "binance-key", "api_secret": "binance-secret"}
+            )
+        self.assertEqual(result[0]["symbol"], "BTCUSDT")
+        args, kwargs = request.call_args
+        self.assertEqual(args[0], "https://api.binance.test")
+        self.assertIn("/api/v3/openOrders?", args[1])
+        self.assertEqual(kwargs["headers"]["X-MBX-APIKEY"], "binance-key")
+        query = dict(parse_qsl(urlsplit(args[1]).query))
+        signature = query.pop("signature")
+        canonical = "&".join(f"{key}={value}" for key, value in sorted(query.items()))
+        expected = hmac.new(b"binance-secret", canonical.encode(), hashlib.sha256).hexdigest()
+        self.assertEqual(signature, expected)
+
+    def test_open_orders_transport_failure_is_not_an_empty_list(self) -> None:
+        with patch("app.accounts.venues._request", side_effect=OSError("offline")):
+            with self.assertRaises(venues.VenueUnavailable):
+                venues.BinanceClient().fetch_orders({"api_key": "key", "api_secret": "secret"})
 
 
 class _MexcHandler(BaseHTTPRequestHandler):
