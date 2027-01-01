@@ -44,6 +44,7 @@ class NewsApiTests(unittest.TestCase):
             self.assertEqual(self.client.get(path).status_code, 401, path)
         self.assertEqual(self.client.post("/api/news/analyze", json={}).status_code, 401)
         self.assertEqual(self.client.post("/api/news/events", json={}).status_code, 401)
+        self.assertEqual(self.client.post("/api/news/collect/sec").status_code, 401)
 
     def test_sources_never_claim_a_connection(self) -> None:
         token = self.register()
@@ -99,6 +100,8 @@ class NewsApiTests(unittest.TestCase):
             headers=auth(token),
         )
         self.assertEqual(response.status_code, 403)
+        collect = self.client.post("/api/news/collect/sec", headers=auth(token))
+        self.assertEqual(collect.status_code, 403)
 
     def test_ingest_and_read_back(self) -> None:
         token = self.admin_token()
@@ -181,6 +184,7 @@ class NewsApiTests(unittest.TestCase):
         for path in (
             "/api/news/sources",
             "/api/news/categories",
+            "/api/news/collect/sec",
             "/api/news/analyze",
             "/api/news/events",
             "/api/news/assessment",
