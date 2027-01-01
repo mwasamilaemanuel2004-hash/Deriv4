@@ -102,10 +102,10 @@ class Mt5BridgeContractTests(unittest.TestCase):
             return {"ok": True}
 
         with patch("app.mt5_bridge.request_json", side_effect=fake_request):
-            for action in ("order", "pending-order", "cancel-order", "close-position"):
+            for action in ("order", "pending-order", "cancel-order", "close-position", "modify-position"):
                 _post("demo", action, {}, credentials)
 
-        self.assertEqual(seen, [(action, False) for action in ("order", "pending-order", "cancel-order", "close-position")])
+        self.assertEqual(seen, [(action, False) for action in ("order", "pending-order", "cancel-order", "close-position", "modify-position")])
 
     def test_pending_cancel_close_and_history_client_calls_are_account_scoped(self):
         import asyncio
