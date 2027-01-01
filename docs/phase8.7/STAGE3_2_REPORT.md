@@ -32,8 +32,9 @@ The single catalogue exposes the provider's documented connection route separate
 | Method | Current status |
 | --- | --- |
 | REST/API | Implemented only for providers with an actual account client; other providers remain unavailable or not implemented. |
-| WebSocket | Deriv's existing authorization route is classified as WebSocket, not REST. |
-| OAuth 2.0 | cTrader is identified as OAuth2-required; its authorization/token lifecycle remains NOT_IMPLEMENTED. |
+| WebSocket | Deriv's existing authorization route is classified as WebSocket, not REST; crypto-exchange WebSocket routes are catalogued but their stream clients remain NOT_IMPLEMENTED. |
+| STREAM | OANDA's persistent pricing stream is distinguished from WebSocket and remains NOT_IMPLEMENTED. | 
+| OAuth 2.0 | cTrader and cTrader-based brokers are identified as OAuth2-required; their authorization/token lifecycle remains NOT_IMPLEMENTED. |
 | Official SDK | Reported only where the provider catalogue documents it; no generic SDK claim is made. |
 | FIX | Listed only where a provider's route documents FIX; adapter implementation remains NOT_IMPLEMENTED. |
 | Terminal / desktop bridge | MT5 account bridge and account-scoped adapter code are IMPLEMENTED; the host is UNAVAILABLE here and the adapter has no verified capability claims, so it is NOT_ROUTABLE. Other broker terminal routes remain NOT_IMPLEMENTED pending provider-approved isolated workers. |
