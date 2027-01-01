@@ -64,7 +64,6 @@ def _int(value: object, default: int) -> int:
         return default
 
 
-
 MAX_EVALUATION_BARS = 1500
 
 
@@ -540,7 +539,11 @@ class ChampionHandler:
         series = datasets.version_series(row)
         evidence_error = _dataset_evidence_error(row, series, division=division, symbol=symbol)
         if evidence_error:
-            detail = {"reason": evidence_error, "dataset_version": row.version, "dataset_hash": row.content_hash}
+            detail = {
+                "reason": evidence_error,
+                "dataset_version": row.version,
+                "dataset_hash": row.content_hash,
+            }
             _complete_task(session, job.name, ResearchTaskStatus.BLOCKED.value, detail)
             return HandlerResult(status="skipped", detail=detail)
         if len(series) > MAX_EVALUATION_BARS:
@@ -601,9 +604,7 @@ class DriftHandler:
         if row is None:
             return HandlerResult(status="skipped", detail={"reason": "no dataset version"})
         series = datasets.version_series(row)
-        evidence_error = _dataset_evidence_error(
-            row, series, division=division, symbol=symbol
-        )
+        evidence_error = _dataset_evidence_error(row, series, division=division, symbol=symbol)
         if evidence_error:
             return HandlerResult(
                 status="skipped",
