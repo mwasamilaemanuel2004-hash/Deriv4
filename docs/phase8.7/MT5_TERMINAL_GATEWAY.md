@@ -49,3 +49,20 @@ A Windows-host unit test with mocked MT5 calls can test parsing and refusal logi
 - [ ] Owner explicitly enables live activation for that exact connection after all hard-risk gates pass.
 
 Until those gates have provider evidence, MT5 must remain non-routable for live execution. A terminal bridge is not permission to bypass broker terms, MFA, account permissions or provider controls.
+
+
+## Existing bridge code reviewed
+
+The repository already contains a reference bridge prototype:
+
+- `backend/app/mt5_bridge.py` signs requests and exposes account, quote and market-order client calls.
+- `integrations/mt5_bridge/bridge.py` runs beside an installed MT5 terminal and implements signed `/account`, `/quote` and `/order` handlers.
+
+This is useful groundwork, but it is **not yet a production multi-account adapter**:
+
+- The reference bridge reads one login/password/server from process environment variables; it does not yet bind a request to an independently owned `BrokerConnection.id`.
+- It does not implement positions, pending-order lifecycle, cancellation, historical deals/fills, or reconciliation.
+- It is not wired into `app/accounts/venues.py` or `app/execution/providers/__init__.py`.
+- The API-side bridge URL/secret settings are environment-scoped, not per-connection. Reusing one worker across multiple owners would therefore violate account isolation.
+
+The prototype must be upgraded to isolated per-connection workers and the complete lifecycle above before the catalogue can advertise MT5 as connectable or routable. Do not set `implemented=True` or `supports_orders=True` based only on the prototype.
