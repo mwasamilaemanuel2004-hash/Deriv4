@@ -272,29 +272,6 @@ def _venue_rows(spec) -> list[Capability]:
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
 
 
-def _catalogued_rows(provider_id: str, blocker: str) -> list[Capability]:
-    rows: list[Capability] = []
-    for capability in CAPABILITIES:
-        if capability == "provider_listed":
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, "not in VENUES; catalogued here only"))
-        elif capability == "adapter_code":
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
-        elif capability in ("sandbox_connection", "live_authentication"):
-            rows.append(_row(provider_id, capability, DATA_REQUIRED, "no adapter, so nothing to probe"))
-        elif capability == "funding":
-            rows.append(
-                _row(
-                    provider_id,
-                    capability,
-                    NOT_IMPLEMENTED,
-                    "no provider funding or transfer adapter is implemented; withdrawal remains prohibited",
-                )
-            )
-        else:
-            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
-    return rows
-
-
 def matrix(provider_id: str) -> list[Capability]:
     spec = VENUES.get(provider_id)
     if spec is None:
