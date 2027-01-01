@@ -44,9 +44,9 @@ The matrix separates account reads, market data, instrument metadata, order subm
 
 MT4 is explicitly OUT_OF_SCOPE. MT5 is catalogued with its actual credential shape: numeric broker login, trading password, and exact broker server.
 
-The API-side MT5 bridge client validates these fields per selected connection, sends them in the signed request, requires HTTPS for remote bridge hosts, and provides typed account, quote, symbol, position, order and market-order response parsing.
+The API-side MT5 bridge client validates these fields per selected connection, sends them in the signed request, requires HTTPS for remote bridge hosts, and provides typed account, quote, symbol, position, order and market-order response parsing. The reference Windows bridge now verifies the request signature, initializes and checks the requested login/server, serializes access to the MT5 terminal singleton, and exposes account, quote, symbol, position, pending-order-read and market-order handlers. The existing connection service wires MT5 account verification as read-only.
 
-**MT5 is not production-ready or live-routable yet.** The reference Windows bridge still needs its per-connection request handling and isolated worker lifecycle completed and tested against an installed terminal. The deployment also needs:
+**MT5 is not production-ready or live-routable yet.** The bridge has not been deployed against a real Windows host and broker demo account. Its process-global terminal still needs an accepted per-connection worker/session isolation boundary. Market-order code is not wired into the execution gateway or risk approval lifecycle, and pending-order modification/cancellation and fill reconciliation remain unimplemented. The deployment also needs:
 - a hardened Windows x64 host with the broker's official MT5 terminal and the official MetaTrader5 Python package;
 - one isolated worker/session per broker account, with authenticated encrypted app-to-host transport;
 - account identity checks against login/server/environment;
