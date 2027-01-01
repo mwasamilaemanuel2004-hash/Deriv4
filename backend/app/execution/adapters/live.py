@@ -69,6 +69,10 @@ class LiveVenueAdapter(ExecutionAdapter):
     def health(self) -> VenueHealth:
         return self._health
 
+    def update_health(self, health: VenueHealth) -> None:
+        """Attach the latest health observation for this exact account-scoped adapter."""
+        self._health = health
+
     def submit(self, draft: OrderDraft) -> SubmissionAck:
         if self._submitter is None:
             raise ExecutionContractError(
