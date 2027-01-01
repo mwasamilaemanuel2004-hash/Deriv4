@@ -59,28 +59,8 @@ CAPABILITIES = (
     "funding",
 )
 
-#: Providers a directive names that neither line ships an adapter for. Kept here so the answer to "can we trade
-#: KuCoin?" is a row, not a guess.
-CATALOGUED_ONLY: tuple[tuple[str, str, str], ...] = (
-    ("kucoin", "KuCoin", "exchange"),
-    ("gate", "Gate.io", "exchange"),
-    ("bitget", "Bitget", "exchange"),
-    ("htx", "HTX", "exchange"),
-    ("crypto_com", "Crypto.com", "exchange"),
-    ("bingx", "BingX", "exchange"),
-    ("deribit", "Deribit", "exchange"),
-    ("bitfinex", "Bitfinex", "exchange"),
-    ("whitebit", "WhiteBIT", "exchange"),
-    ("phemex", "Phemex", "exchange"),
-    ("fxcm", "FXCM", "broker"),
-    ("xm", "XM", "broker"),
-    ("fp_markets", "FP Markets", "broker"),
-    ("tickmill", "Tickmill", "broker"),
-    ("admirals", "Admirals", "broker"),
-    ("hfm", "HFM", "broker"),
-    ("avatrade", "AvaTrade", "broker"),
-    ("roboforex", "RoboForex", "broker"),
-)
+#: Provider identity and connection requirements come only from app/accounts/venues.py VENUES.
+
 
 TESTS_DIR = Path(__file__).resolve().parents[2] / "tests"
 
@@ -316,17 +296,14 @@ def _catalogued_rows(provider_id: str, blocker: str) -> list[Capability]:
 
 
 def matrix(provider_id: str) -> list[Capability]:
-    for spec in VENUES.values():
-        if spec.venue == provider_id:
-            return _venue_rows(spec)
-    for row_id, _title, _category in CATALOGUED_ONLY:
-        if row_id == provider_id:
-            return _catalogued_rows(row_id, f"catalogued only: {row_id} has no adapter in this repository")
-    raise KeyError(provider_id)
+    spec = VENUES.get(provider_id)
+    if spec is None:
+        raise KeyError(provider_id)
+    return _venue_rows(spec)
 
 
 def provider_ids() -> list[str]:
-    return [spec.venue for spec in VENUES.values()] + [row_id for row_id, _t, _c in CATALOGUED_ONLY]
+    return [spec.venue for spec in VENUES.values()]
 
 
 def all_matrices() -> list[dict[str, object]]:
@@ -341,18 +318,6 @@ def all_matrices() -> list[dict[str, object]]:
                 "supports_orders": spec.supports_orders,
                 "connection_methods": connection_methods(spec),
                 "capabilities": [row.as_dict() for row in _venue_rows(spec)],
-            }
-        )
-    for provider_id, title, category in CATALOGUED_ONLY:
-        rows.append(
-            {
-                "provider_id": provider_id,
-                "title": title,
-                "category": category,
-                "implemented": False,
-                "supports_orders": False,
-                "connection_methods": _catalogued_connection_methods(),
-                "capabilities": [row.as_dict() for row in _catalogued_rows(provider_id, "no adapter")],
             }
         )
     return rows
