@@ -159,7 +159,11 @@ export function ConnectionsPanel() {
       `/connections/${active.venue}/${environment}/live-readiness?connection_id=${stored.connection_id}`,
     )
       .then((result) => {
-        if (current) setLiveReadiness(result);
+        if (current) {
+          setLiveReadiness(
+            result && typeof result.state === "string" && result.activation ? result : null,
+          );
+        }
       })
       .catch(() => {
         if (current) setLiveReadiness(null);
@@ -563,14 +567,14 @@ export function ConnectionsPanel() {
                         ? `${liveReadiness.state} · connection #${stored.connection_id}`
                         : "Readiness has not been resolved for this connection yet."}
                     </p>
-                    {liveReadiness?.blocking_gates.length ? (
+                    {liveReadiness?.blocking_gates?.length ? (
                       <ul className="muted">
                         {liveReadiness.blocking_gates.map((gate) => (
                           <li key={gate}>{gate}</li>
                         ))}
                       </ul>
                     ) : null}
-                    {liveReadiness?.activation.active ? (
+                    {liveReadiness?.activation?.active ? (
                       <button className="button danger" disabled={busy} onClick={pauseLive}>
                         Pause live trading for this account
                       </button>
