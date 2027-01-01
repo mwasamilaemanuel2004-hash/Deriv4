@@ -16,6 +16,7 @@ from app.accounts import health as connection_health, scopes, venues
 from app.execution.contracts import ExecutionAdapter, ExecutionMode, VenueHealth
 from app.execution.credentials import CredentialUnavailable, trading_credential
 from app.execution.gateway import GatewayError
+from app.models import BrokerConnection
 from app.execution.providers import build_live_adapter
 
 #: Which execution mode each connection environment may serve. A demo credential must never place a live order.
@@ -114,6 +115,16 @@ def resolve_account_context(
         )
     except CredentialUnavailable as exc:
         raise GatewayError(exc.code, str(exc)) from exc
+
+    connection = session.get(BrokerConnection, credential.connection_id)
+    if connection is None or connection.user_id != user_id:
+        raise GatewayError("connection_missing", "the selected owned broker connection no longer exists")
+    provider_can_trade = (connection.metadata_json or {}).get("can_trade") is True
+    if not provider_can_trade:
+        raise GatewayError(
+            "provider_trading_disabled",
+            "the selected provider account has not reported trading permission; verify the connection first",
+        )
 
     context = AccountContext(
         user_id=user_id,
