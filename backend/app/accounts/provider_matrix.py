@@ -53,6 +53,7 @@ CAPABILITIES = (
     "balance",
     "executions",
     "positions",
+    "pending_orders",
     "reconciliation",
     "fees",
     "funding",
@@ -198,6 +199,9 @@ def _venue_rows(spec) -> list[Capability]:
                 "positions": (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_positions + owner-scoped GET /api/connections/{venue}/{environment}/positions")
         if venue == "mt5"
         else (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
+        "pending_orders": (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_orders + owner-scoped GET /api/connections/{venue}/{environment}/pending-orders")
+        if venue == "mt5"
+        else (NOT_IMPLEMENTED, "provider pending-order snapshots are not synchronised by a venue adapter"),
         "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
         if execution_adapter
         else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
