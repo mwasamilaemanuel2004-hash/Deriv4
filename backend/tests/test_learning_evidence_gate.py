@@ -25,9 +25,7 @@ class DatasetEvidenceGateTests(unittest.TestCase):
         )
 
     def test_accepts_verified_dataset_with_matching_lineage(self) -> None:
-        self.assertIsNone(
-            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD")
-        )
+        self.assertIsNone(_dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD"))
 
     def test_rejects_non_verified_dataset(self) -> None:
         self.row.status = "partial"
