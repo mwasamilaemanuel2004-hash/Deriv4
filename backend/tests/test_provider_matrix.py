@@ -162,6 +162,22 @@ def test_mt4_is_explicitly_out_of_scope():
     assert "OUT_OF_SCOPE" in mt4.required_method
 
 
+def test_broker_connection_methods_are_provider_specific_and_not_guessed():
+    fxcm = provider_matrix.connection_methods(VENUES["fxcm"])
+    assert fxcm["API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert fxcm["SDK"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert fxcm["FIX"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert fxcm["NO_API"]["status"] == provider_matrix.UNAVAILABLE
+
+    for venue in ("xm", "fp_markets", "tickmill", "hfm", "roboforex"):
+        methods = provider_matrix.connection_methods(VENUES[venue])
+        assert methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED, venue
+
+    for venue in ("admirals", "avatrade"):
+        methods = provider_matrix.connection_methods(VENUES[venue])
+        assert methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE, venue
+
+
 def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
     binance_methods = provider_matrix.connection_methods(VENUES["binance"])
