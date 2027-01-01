@@ -207,3 +207,11 @@ and frontend checks complete.
   `docs/phase8.7/MT5_TERMINAL_GATEWAY.md`.
 - `.env.example` keeps `LIVE_TRADING_ENABLED=false` and `MOTHER_BRAIN_LIVE_ROUTING=false`. Live trading remains
   an explicit deployment opt-in; enabling the code path does not bypass account, provider, hard-risk or activation gates.
+
+
+### Stage 3.2 follow-up — connection-centre UI
+
+The existing `ConnectionsPanel` now accepts a connection label when storing credentials, lists multiple saved accounts for the
+selected provider/environment, and lets the owner select the exact stored account before verification or disconnect.
+The health-probe action passes that account's `connection_id`, so the UI no longer silently targets the first same-provider
+account. Frontend regression coverage checks that the selected secondary account is used for both verification and health.
