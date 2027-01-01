@@ -355,6 +355,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         TRADE_ACTION_DEAL = 1
         TRADE_ACTION_PENDING = 5
         TRADE_ACTION_REMOVE = 8
+        TRADE_ACTION_SLTP = 6
         ORDER_TIME_GTC = 0
         ORDER_FILLING_IOC = 1
         ORDER_FILLING_RETURN = 2
@@ -367,7 +368,12 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             self.initialized = []
             self.checked = []
             self.sent = []
-            self.current_orders = []
+            from types import SimpleNamespace
+
+            self.current_orders = [SimpleNamespace(ticket=789)]
+            self.current_positions = [
+                SimpleNamespace(ticket=456, symbol="EURUSD", type=0, volume=0.02)
+            ]
             self.mode = self.ACCOUNT_TRADE_MODE_DEMO
 
         def shutdown(self):
@@ -380,7 +386,13 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         def account_info(self):
             from types import SimpleNamespace
 
-            return SimpleNamespace(login=12345, server="Broker-Demo", trade_mode=self.mode)
+            return SimpleNamespace(
+                login=12345,
+                server="Broker-Demo",
+                trade_mode=self.mode,
+                trade_allowed=True,
+                trade_expert=True,
+            )
 
         def last_error(self):
             return (0, "ok")
@@ -401,15 +413,11 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             self.checked.append(request)
             return SimpleNamespace(retcode=0)
 
-        def orders_get(self, **kwargs):
-            from types import SimpleNamespace
+        def orders_get(self):
+            return self.current_orders
 
-            return [SimpleNamespace(ticket=kwargs["ticket"])] if "ticket" in kwargs else self.current_orders
-
-        def positions_get(self, **kwargs):
-            from types import SimpleNamespace
-
-            return [SimpleNamespace(ticket=kwargs.get("ticket", 456), symbol="EURUSD", type=0, volume=0.02)]
+        def positions_get(self):
+            return self.current_positions
 
         def history_orders_get(self, start, end):
             from types import SimpleNamespace
