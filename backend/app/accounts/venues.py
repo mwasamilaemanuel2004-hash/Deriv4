@@ -1047,7 +1047,7 @@ VENUES: dict[str, VenueSpec] = {
             "cTrader uses an OAuth2 application flow with its own authorisation server. "
             "That flow is not implemented here."
         ),
-    ),,
+    ),
     # Additional broker and exchange catalogue entries. They are deliberately non-connectable
     # until a provider-specific adapter, account scopes and sandbox evidence are implemented.
     **{
