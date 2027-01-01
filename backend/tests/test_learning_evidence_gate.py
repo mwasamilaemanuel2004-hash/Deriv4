@@ -1,0 +1,65 @@
+"""Dataset evidence gate tests for learning and drift workers."""
+
+from __future__ import annotations
+
+import unittest
+from types import SimpleNamespace
+
+from app.research.series import PriceSeries
+from app.workers.handlers import _dataset_evidence_error
+
+
+class DatasetEvidenceGateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.row = SimpleNamespace(
+            status="verified",
+            content_hash="a" * 64,
+            lineage={"source": "fixture.provider"},
+        )
+        self.series = PriceSeries(
+            symbol="BTCUSD",
+            division="crypto",
+            source="fixture.provider",
+            prices=(100.0, 101.0, 102.0),
+            timestamps=(1.0, 2.0, 3.0),
+        )
+
+    def test_accepts_verified_dataset_with_matching_lineage(self) -> None:
+        self.assertIsNone(
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD")
+        )
+
+    def test_rejects_non_verified_dataset(self) -> None:
+        self.row.status = "partial"
+        self.assertIn(
+            "expected verified",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
+        )
+
+    def test_rejects_missing_or_malformed_hash(self) -> None:
+        self.row.content_hash = "not-a-hash"
+        self.assertIn(
+            "hash",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
+        )
+
+    def test_rejects_missing_or_mismatched_source_lineage(self) -> None:
+        self.row.lineage = {"source": "other.provider"}
+        self.assertIn(
+            "lineage",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
+        )
+
+    def test_rejects_cross_symbol_or_division_series(self) -> None:
+        self.assertIn(
+            "symbol",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="ETHUSD") or "",
+        )
+        self.assertIn(
+            "division",
+            _dataset_evidence_error(self.row, self.series, division="forex", symbol="BTCUSD") or "",
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
