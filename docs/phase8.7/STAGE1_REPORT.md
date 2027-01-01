@@ -228,3 +228,6 @@ mislabelled as a no-API terminal integration.
 The Connections Centre also loads readiness for the selected connection and exposes a typed-confirmation activation
 action only when the server reports `LIVE_READY`; an active connection can be paused independently. Switching the
 selected account clears the typed confirmation, and both actions send that account's exact `connection_id`.
+
+- Deleting a broker connection now cascades its live activation record, so an orphaned active switch cannot remain after
+  its account is removed; health history is retained but unbound via `SET NULL`.
