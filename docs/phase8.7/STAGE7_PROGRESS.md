@@ -28,7 +28,7 @@ Therefore:
 
 ## 3. Implementation delivered in this increment
 
-- `backend/app/news/ecb_rss.py`: fixed official ECB RSS endpoint, bounded XML response, fixed-host redirect/article URL validation, date checks, official provenance, no automatic retries.
+- `backend/app/news/ecb_rss.py`: fixed official ECB RSS endpoint, bounded XML response, fixed-host redirect/article URL validation, bounded XML, defusedxml DTD/entity protection, date checks, official provenance, no automatic retries.
 - `backend/app/api/news.py`: operator-only `POST /api/news/collect/ecb`; collection outcomes are recorded in the existing `AuditEvent`, and `/sources` derives the ECB source state from a successful fetch within 24 hours.
 - `backend/app/news/sources.py`: ECB source registered as unavailable until deployment evidence exists.
 - `backend/tests/test_ecb_rss_adapter.py` and `test_api_news.py`: parser, unsafe link/future item, rate-limit, persistence, source health and failure audit tests.
