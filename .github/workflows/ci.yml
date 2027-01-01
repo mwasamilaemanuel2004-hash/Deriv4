@@ -143,6 +143,10 @@ jobs:
         working-directory: frontend
         run: npm run check:bundle
 
+      - name: Verify PWA manifest and offline cache boundary
+        working-directory: frontend
+        run: npm run check:pwa
+
       - name: Tests
         working-directory: frontend
         run: npm test
