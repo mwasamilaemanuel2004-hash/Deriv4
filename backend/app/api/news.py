@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.enums import MarketDivision
 from app.models import User
@@ -25,6 +26,7 @@ from app.news.contracts import (
     RawItem,
     SourceTier,
 )
+from app.news.sec_edgar import SecEdgarError, fetch_company_submissions
 from app.news.pipeline import (
     HOLD_MATERIALITY,
     MONITOR_WINDOW,
@@ -85,6 +87,45 @@ def list_sources(_: Reader) -> dict[str, object]:
                 "analysed when supplied, but nothing is fetched automatically."
             ),
         },
+    }
+
+
+@router.post("/collect/sec")
+def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], _: Operator) -> dict[str, object]:
+    """Collect recent filings for the one operator-configured SEC CIK.
+
+    This is an explicit, admin/operator-triggered read-only collection. It does
+    not accept URLs or CIKs from the request and never grants execution authority.
+    """
+    if not settings.sec_user_agent.strip() or not settings.sec_company_cik.strip():
+        raise HTTPException(status_code=503, detail="SEC_EDGAR_NOT_CONFIGURED")
+    try:
+        items = fetch_company_submissions(
+            cik=settings.sec_company_cik,
+            user_agent=settings.sec_user_agent,
+            timeout_seconds=settings.sec_timeout_seconds,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail="SEC_EDGAR_CONFIGURATION_INVALID") from exc
+    except SecEdgarError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    created = 0
+    duplicates = 0
+    now = datetime.now(UTC)
+    for item in items:
+        result = EventPipeline().ingest(item, now=now)
+        _, was_created = store.record_event(db, result.record)
+        created += int(was_created)
+        duplicates += int(not was_created)
+    db.commit()
+    return {
+        "source": "sec_edgar",
+        "fetch_status": "success",
+        "items_received": len(items),
+        "events_created": created,
+        "duplicates": duplicates,
+        "note": "Official filings are evidence, not trading instructions.",
     }
 
 
