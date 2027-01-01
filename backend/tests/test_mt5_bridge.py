@@ -275,6 +275,31 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual(status.filled_quantity, money("0", "filled"))
         self.assertEqual(status.remaining_quantity, money("0.10", "remaining"))
 
+    def test_mt5_adapter_exposes_cash_and_margin_summary_without_fabricating_equity(self):
+        async def fake_account(credentials, mode):
+            self.assertEqual(credentials["login"], "123456")
+            self.assertEqual(mode, "demo")
+            return {
+                "login": "123456",
+                "server": "Broker-Demo",
+                "balance": "1000",
+                "equity": "1025",
+                "margin": "25",
+                "free_margin": "1000",
+                "currency": "USD",
+            }
+
+        adapter = Mt5AccountAdapter(
+            {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+            environment="demo",
+        )
+        with patch("app.execution.providers.mt5_account", side_effect=fake_account):
+            balances = adapter.account_balances()
+            summary = adapter.account_summary()
+        self.assertEqual(balances["USD"], (money("1000", "balance"), money("0", "locked")))
+        self.assertEqual(summary["equity"], "1025")
+        self.assertEqual(summary["margin"], "25")
+
     def test_mt5_adapter_close_and_modify_use_the_selected_account(self):
         async def fake_close(ticket, credentials, mode):
             self.assertEqual(ticket, "7788")
