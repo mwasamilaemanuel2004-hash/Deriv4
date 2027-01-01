@@ -92,3 +92,6 @@ This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mot
 - This trace records the advisory decision and its provenance label. It does not yet contain trusted provider snapshots, selected account/connection, the Risk Gate's persisted decision ID, or a gateway outcome.
 
 **Current Stage 5 state:** `PARTIAL / IMPLEMENTED + TESTS_ADDED / CI_UNVERIFIED`. The remaining critical blocker is still trusted account-scoped context plus exact RiskApproval-to-MotherBrain-to-gateway integration. No live authority is enabled.
+
+
+- `85952b8` strengthens the trace regression by asserting the correlation ID is persisted in the existing `RiskAssessment.inputs` record as well as the actor-attributed audit event. Test is added; execution remains UNVERIFIED pending exact-head CI.
