@@ -51,6 +51,7 @@ from app.execution import lifecycle, modes
 from app.execution.contracts import (
     Discrepancy,
     ExecutionAdapter,
+    ExecutionContractError,
     ExecutionCapability,
     InstrumentRules,
     NoEligibleVenue,
@@ -454,7 +455,26 @@ class ExecutionGateway:
         self._move(
             session, order, OrderState.CANCEL_PENDING, actor=actor, reason="cancel requested", now=moment
         )
-        status = adapter.cancel(order.provider_order_id)
+        try:
+            status = adapter.cancel(order.provider_order_id)
+        except (VenueError, ExecutionContractError) as exc:
+            # The cancel request may have reached the venue. Keep CANCEL_PENDING and
+            # require a status refresh/reconciliation; never infer CANCELLED or retry blindly.
+            order.last_error = f"cancel_outcome_unknown: {exc}"[:256]
+            session.commit()
+            self._audit(
+                session,
+                user_id=user_id,
+                action="execution.cancel",
+                order=order,
+                outcome=AuditOutcome.FAILURE,
+                detail={"error_class": str(getattr(exc, "kind", getattr(exc, "error_class", "unknown")))},
+            )
+            return GatewayOutcome(
+                order=order,
+                state=OrderState.CANCEL_PENDING,
+                reasons=(str(exc), "refresh provider status before retrying cancellation"),
+            )
         fills = self._capture(session, order, adapter)
         if status.state is OrderState.CANCELLED:
             self._move(session, order, OrderState.CANCELLED, actor=actor, reason=status.reason, now=moment)
@@ -513,7 +533,17 @@ class ExecutionGateway:
         if adapter is None or order.provider_order_id is None:
             raise GatewayError("venue_unknown", "no account-scoped venue adapter for this order")
 
-        status = adapter.status(order.provider_order_id)
+        try:
+            status = adapter.status(order.provider_order_id)
+        except (VenueError, ExecutionContractError) as exc:
+            # A failed read is not evidence that an order disappeared or failed.
+            order.last_error = f"status_unavailable: {exc}"[:256]
+            session.commit()
+            return GatewayOutcome(
+                order=order,
+                state=state,
+                reasons=(str(exc), "provider state remains unverified"),
+            )
         fills = self._capture(session, order, adapter)
         session.flush()
         filled = sum(
@@ -641,9 +671,13 @@ class ExecutionGateway:
                 raise GatewayError("venue_unknown", f"no account-scoped adapter for {provider}")
             try:
                 venue_fills = order_adapter.fills(order.provider_order_id, symbol=order.symbol)
-            except VenueError as exc:
+            except (VenueError, ExecutionContractError) as exc:
                 discrepancies.append(
-                    Discrepancy("unknown_order", f"{order.provider_order_id}: {exc}", "critical")
+                    Discrepancy(
+                        "provider_read_failed",
+                        f"{order.provider_order_id}: provider fill state unavailable: {exc}",
+                        "critical",
+                    )
                 )
                 continue
             fills_checked += len(venue_fills)
@@ -914,38 +948,33 @@ class ExecutionGateway:
         try:
             ack = adapter.submit(draft)
         except VenueError as exc:
+            error_class = exc.error_class.value
             state = (
                 OrderState.UNKNOWN
                 if exc.error_class in (VenueErrorClass.TRANSIENT, VenueErrorClass.UNKNOWN)
                 else OrderState.FAILED
             )
-            order.last_error = str(exc)[:256]
-            self._move(
-                session,
-                order,
-                state,
-                actor=actor,
-                reason=f"venue error ({exc.error_class.value}): {exc}",
-                now=now,
+            return self._record_submission_failure(
+                session, order, state, str(exc), error_class, decision, routing, actor, now
             )
-            session.commit()
-            self._audit(
-                session,
-                user_id=order.user_id,
-                action="execution.submit",
-                order=order,
-                outcome=AuditOutcome.FAILURE,
-                detail={"error_class": exc.error_class.value},
-            )
-            return GatewayOutcome(
-                order=order,
-                state=state,
-                risk=decision,
-                routing=routing,
-                reasons=(str(exc),),
+        except ExecutionContractError as exc:
+            # Binance and other adapters may expose provider-specific rejection kinds.
+            # An unclassified transport/venue error is ambiguous: never retry it as a new order.
+            error_class = str(getattr(exc, "kind", "contract"))
+            state = OrderState.UNKNOWN if error_class == "venue_error" else OrderState.FAILED
+            return self._record_submission_failure(
+                session, order, state, str(exc), error_class, decision, routing, actor, now
             )
 
-        ack.validate()
+        try:
+            ack.validate()
+        except ExecutionContractError as exc:
+            # A malformed acknowledgement follows a network side effect; the venue may
+            # have accepted the order even though its response violates our contract.
+            return self._record_submission_failure(
+                session, order, OrderState.UNKNOWN, str(exc), "invalid_acknowledgement",
+                decision, routing, actor, now
+            )
         order.provider_order_id = ack.provider_order_id
         order.submitted_at = now
         self._move(session, order, OrderState.SUBMITTED, actor=actor, reason="submission accepted", now=now)
@@ -1001,12 +1030,50 @@ class ExecutionGateway:
             reconciliation=report,
         )
 
+    def _record_submission_failure(
+        self,
+        session: Session,
+        order: Order,
+        state: OrderState,
+        message: str,
+        error_class: str,
+        decision: RiskDecision,
+        routing: RoutingDecision,
+        actor: str,
+        now: datetime,
+    ) -> GatewayOutcome:
+        order.last_error = message[:256]
+        self._move(
+            session,
+            order,
+            state,
+            actor=actor,
+            reason=f"submission outcome {state.value} ({error_class}): {message}",
+            now=now,
+        )
+        session.commit()
+        self._audit(
+            session,
+            user_id=order.user_id,
+            action="execution.submit",
+            order=order,
+            outcome=AuditOutcome.FAILURE,
+            detail={"error_class": error_class, "state": state.value},
+        )
+        return GatewayOutcome(
+            order=order,
+            state=state,
+            risk=decision,
+            routing=routing,
+            reasons=(message, "reconcile before any resubmission" if state is OrderState.UNKNOWN else ""),
+        )
+
     def _capture(self, session: Session, order: Order, adapter: ExecutionAdapter) -> tuple[VenueFill, ...]:
         assert order.provider_order_id is not None
         try:
             venue_fills = adapter.fills(order.provider_order_id)
-        except VenueError as exc:
-            order.last_error = str(exc)[:256]
+        except (VenueError, ExecutionContractError) as exc:
+            order.last_error = f"fill_capture_unavailable: {exc}"[:256]
             return ()
         stored = {
             row.provider_execution_id
