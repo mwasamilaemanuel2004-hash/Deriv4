@@ -1,6 +1,7 @@
 """Health records must resolve one exact, owner-scoped broker connection."""
 
 import unittest
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -8,6 +9,7 @@ import support  # noqa: F401
 from app.accounts import health
 from app.config import settings
 from app.execution import readiness
+from app.execution.context import resolve_account_context
 from app.execution.contracts import ExecutionCapability
 from app.database import SessionLocal
 from app.models import BrokerConnection, LiveActivation, User
@@ -111,6 +113,50 @@ class ConnectionScopedHealthTests(unittest.TestCase):
             )
         finally:
             settings.__dict__["live_trading_enabled"] = old_live
+
+    def test_context_carries_fresh_health_for_the_selected_connection(self) -> None:
+        class SelectedAdapter:
+            def __init__(self):
+                self.observed = VenueHealth(connected=False, reason="not probed")
+
+            def update_health(self, health: VenueHealth) -> None:
+                self.observed = health
+
+            def health(self) -> VenueHealth:
+                return self.observed
+
+        adapter = SelectedAdapter()
+        with SessionLocal() as db:
+            db.add(
+                ConnectionHealth(
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=self.second_id,
+                    status=health.CONNECTED,
+                    checked_at=datetime.now(UTC),
+                )
+            )
+            db.commit()
+            credential = SimpleNamespace(
+                connection_id=self.second_id,
+                label="secondary",
+                permission="FULL_TRADING",
+                values={"api_key": "fixture", "api_secret": "fixture"},
+            )
+            with patch("app.execution.context.trading_credential", return_value=credential), patch(
+                "app.execution.context.build_live_adapter", return_value=adapter
+            ):
+                scoped = resolve_account_context(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="test",
+                    connection_id=self.second_id,
+                )
+        self.assertEqual(scoped.context.connection_id, self.second_id)
+        self.assertTrue(scoped.adapter.health().connected)
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
