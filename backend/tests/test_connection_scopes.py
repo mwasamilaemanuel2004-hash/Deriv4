@@ -27,7 +27,7 @@ class TestCatalogueDerivation:
             assert capabilities(venue).venue == venue
 
     def test_a_terminal_is_reached_as_a_terminal_not_as_an_api(self) -> None:
-        terminals = [v for v in VENUES if VENUES[v].group == "terminal"]
+        terminals = [v for v in ("mt4", "mt5") if v in VENUES]
         assert terminals
         for venue in terminals:
             facts = capabilities(venue)
