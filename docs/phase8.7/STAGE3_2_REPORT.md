@@ -56,7 +56,7 @@ The API-side MT5 bridge client validates these fields per selected connection, s
 - heartbeat, timeout, reconnect and re-authentication/reconciliation before resuming execution;
 - broker demo evidence before any live capability promotion.
 
-Until these acceptance gates pass, MT5 remains NOT_IMPLEMENTED / UNAVAILABLE / DATA_REQUIRED as appropriate. No terminal connectivity or balance is fabricated.
+Until these acceptance gates pass, MT5 account verification is IMPLEMENTED at code level but the host remains UNAVAILABLE in this deployment; MT5 order execution remains NOT_IMPLEMENTED and broker authentication remains DATA_REQUIRED. No terminal connectivity or balance is fabricated.
 
 ## 5. Live safety and risk governance
 
