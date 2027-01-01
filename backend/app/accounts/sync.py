@@ -128,26 +128,68 @@ def sync_account_state(
         for asset, (free, locked) in balances.items()
         if asset != selected_quote_asset and free + locked > 0
     }
-    # Do not sum BTC, ETH, USD and other units into one exposure number. A risk snapshot is
-    # written only when the connector has a single quote-currency cash balance and no
-    # unpriced holdings; otherwise balances are returned but live risk remains DATA_REQUIRED.
+    # Never sum unlike assets or assume margin is cash. A risk snapshot is written only
+    # when equity, cash and gross exposure are all expressed in the account's quote currency.
     division = venues.spec_for(venue).division
-    snapshot_complete = not non_quote_assets and division is MarketDivision.CRYPTO
-    if snapshot_complete:
-        snapshot_reason = "cash_only_quote_asset"
-    elif division is not MarketDivision.CRYPTO:
-        snapshot_reason = "derivative_or_margin_account_requires_position_and_margin_model"
+    snapshot_complete = False
+    snapshot_reason = "provider_risk_snapshot_not_implemented"
+    snapshot_equity = Decimal("0")
+    snapshot_cash = Decimal("0")
+    snapshot_exposure = Decimal("0")
+    snapshot_currency = selected_quote_asset
+    if division is MarketDivision.CRYPTO:
+        if not non_quote_assets and quote_free > 0:
+            snapshot_complete = True
+            snapshot_reason = "cash_only_quote_asset"
+            snapshot_equity = quote_free
+            snapshot_cash = quote_free
+        else:
+            snapshot_reason = "non_quote_assets_require_pricing" if non_quote_assets else "quote_balance_missing"
+    elif venue == "mt5":
+        try:
+            account_currency = str(details.get("currency") or account.currency)
+            equity = Decimal(str(details.get("equity")))
+            cash = Decimal(str(details.get("balance")))
+            if not equity.is_finite() or not cash.is_finite() or equity <= 0 or cash < 0:
+                raise ValueError("invalid account equity or balance")
+            if positions is None or positions_status != "ACTIVE":
+                raise ValueError("MT5 positions are unavailable")
+            exposure = Decimal("0")
+            for position in positions:
+                profit_currency = str(position.get("currency_profit") or "")
+                volume = Decimal(str(position.get("volume")))
+                contract_size = Decimal(str(position.get("contract_size")))
+                price_current = Decimal(str(position.get("price_current")))
+                if (
+                    profit_currency != account_currency
+                    or not volume.is_finite()
+                    or not contract_size.is_finite()
+                    or not price_current.is_finite()
+                    or volume < 0
+                    or contract_size <= 0
+                    or price_current <= 0
+                ):
+                    raise ValueError("position notional cannot be valued in account currency")
+                exposure += abs(volume) * contract_size * price_current
+            snapshot_complete = True
+            snapshot_reason = "mt5_equity_and_positions_in_account_currency"
+            snapshot_equity = equity
+            snapshot_cash = cash
+            snapshot_exposure = exposure
+            snapshot_currency = account_currency
+        except (InvalidOperation, TypeError, ValueError):
+            snapshot_reason = "mt5_equity_or_position_currency_data_incomplete"
     else:
-        snapshot_reason = "non_quote_assets_require_pricing"
+        snapshot_reason = "derivative_or_margin_account_requires_provider_risk_model"
     if snapshot_complete:
         session.add(
             PortfolioSnapshot(
                 account_id=account.id,
-                equity=quote_free,
-                cash=quote_free,
-                gross_exposure=Decimal("0"),
+                equity=snapshot_equity,
+                cash=snapshot_cash,
+                gross_exposure=snapshot_exposure,
                 drawdown=Decimal("0"),
-                currency=selected_quote_asset,
+                currency=snapshot_currency,
                 taken_at=captured_at,
                 provenance=f"provider:{venue}:{scoped.context.connection_id}",
             )
