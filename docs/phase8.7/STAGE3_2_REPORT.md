@@ -17,6 +17,8 @@ The connection catalogue API returns provider-specific method evidence for API/R
 | Forex / CFD brokers (13) | OANDA, Exness, Weltrade, IC Markets, Pepperstone, FXCM, XM, FP Markets, Tickmill, Admirals, HFM, AvaTrade, RoboForex |
 | Platforms / other routes (6) | Deriv, MetaTrader 5, cTrader, MT4 (OUT_OF_SCOPE), IBKR, DSE |
 
+MT4 remains documented as `OUT_OF_SCOPE` for audit only and is filtered from the selectable Connections API/UI; MetaTrader 5 is the only MetaTrader terminal offered.
+
 
 
 ## 2. Account isolation
