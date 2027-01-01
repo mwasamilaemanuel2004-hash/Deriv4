@@ -1,6 +1,6 @@
 # Stage 9 — Platform builds and installability
 
-**State:** `IMPLEMENTED / TESTS_ADDED / CI_PENDING / PARTIAL`  
+**State:** `PWA_CONTRACT_TESTED / FRONTEND_BUILD_AND_TESTS_PASSED / NATIVE_BUILDS_DATA_REQUIRED / PARTIAL`  
 **Inspection date:** 2027-01-01
 
 ## Existing frontend delivery surface
@@ -17,7 +17,7 @@
 
 ## Remaining acceptance gates
 
-- Run the PWA contract check on CI and run a browser installability audit against a built deployment.
+- The exact-head frontend CI passed lint, typecheck/build, bundle-secret scan, the PWA contract check and frontend tests. A browser installability audit against a deployed HTTPS origin is still required.
 - Verify platform-specific icon requirements; add raster 180/192/512 assets if required by target browser/store packaging.
 - Produce reproducible signed Android, iOS, Windows and macOS artifacts using the approved signing infrastructure.
 - Install and test on physical devices. Source code and a successful web build are not proof of APK/IPA/desktop installation.
