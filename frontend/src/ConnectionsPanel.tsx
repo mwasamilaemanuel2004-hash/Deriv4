@@ -149,9 +149,9 @@ export function ConnectionsPanel() {
     null;
 
   useEffect(() => {
+    setLiveConfirm("");
     if (!active || !stored) {
       setLiveReadiness(null);
-      setLiveConfirm("");
       return;
     }
     let current = true;
