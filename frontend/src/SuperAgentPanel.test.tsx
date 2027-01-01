@@ -15,6 +15,10 @@ const catalog = {
   financial_permissions: ["trade.live", "trade.write"],
   financial_note:
     "Super Agent never grants trade.write or trade.live. Execution authorization is a separate domain enforced by the execution gateway.",
+  skills: [
+    { domain: "trading", label: "Trading intelligence", status: "implemented", state: "available", route_enabled: true, requires_approval: false, permissions: [], detail: "Orders remain behind Hard Risk." },
+    { domain: "betting", label: "Betting", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: false, permissions: [], detail: "Blocked pending jurisdiction/legal review." },
+  ],
   modes: [
     {
       mode: "standard",
@@ -152,6 +156,20 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
+
+  it("shows available and blocked Buddy domain skills honestly", async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => catalog });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => objectives });
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => inventory });
+
+    render(<SuperAgentPanel />);
+
+    expect(await screen.findByText("Buddy domain skills")).toBeInTheDocument();
+    expect(screen.getByText("Trading intelligence")).toBeInTheDocument();
+    expect(screen.getByText("Betting")).toBeInTheDocument();
+    expect(screen.getByText("explicit approval required")).toBeInTheDocument();
+  });
+
 });
 
 function respond(body: unknown, status = 200) {
