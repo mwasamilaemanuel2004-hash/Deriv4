@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts import connections as connection_service
 from app.accounts import venues
-from app.models import ConnectionHealth
+from app.models import BrokerConnection, ConnectionHealth
 from app.security.audit import record_audit
 
 CONFIGURED = "CONFIGURED"
@@ -81,12 +81,47 @@ def classify(exc: BaseException) -> tuple[str, str]:
     return UNKNOWN, "the probe failed for an unclassified reason"
 
 
-def _row(session: Session, user_id: int, venue: str, environment: str) -> ConnectionHealth | None:
+class ConnectionSelectionRequired(ValueError):
+    """The caller must identify one of several same-provider accounts."""
+
+
+def _selected_connection(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int | None,
+    label: str | None = None,
+) -> BrokerConnection:
+    query = select(BrokerConnection).where(
+        BrokerConnection.user_id == user_id,
+        BrokerConnection.provider == venue,
+        BrokerConnection.environment == environment,
+    )
+    if connection_id is not None:
+        query = query.where(BrokerConnection.id == connection_id)
+    elif label is not None:
+        query = query.where(BrokerConnection.label == label)
+    rows = list(session.scalars(query.order_by(BrokerConnection.id)))
+    if len(rows) != 1:
+        raise ConnectionSelectionRequired(
+            "select one owned connection by connection_id; provider-only selection is ambiguous"
+            if rows
+            else "no matching owned broker connection exists"
+        )
+    return rows[0]
+
+
+def _row(
+    session: Session, user_id: int, venue: str, environment: str, connection_id: int
+) -> ConnectionHealth | None:
     return session.execute(
         select(ConnectionHealth).where(
             ConnectionHealth.user_id == user_id,
             ConnectionHealth.venue == venue,
             ConnectionHealth.environment == environment,
+            ConnectionHealth.connection_id == connection_id,
         )
     ).scalar_one_or_none()
 
@@ -97,12 +132,23 @@ def probe(
     user_id: int,
     venue: str,
     environment: str = "live",
-    label: str = "",
+    label: str | None = None,
+    connection_id: int | None = None,
     base_url: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """Probe one connection and persist the outcome. A failure here never propagates to other connections."""
     moment = now or datetime.now(UTC)
+    selected = _selected_connection(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id,
+        label=label,
+    )
+    connection_id = selected.id
+    selected_label = selected.label
     started = time.perf_counter()
     status: str
     reason = ""
@@ -112,7 +158,7 @@ def probe(
             user_id=user_id,
             venue=venue,
             environment=environment,
-            label=label,
+            label=selected_label,
             base_url=base_url,
             now=moment,
         )
@@ -125,9 +171,11 @@ def probe(
         status, reason = classify(exc)
     latency_ms = round((time.perf_counter() - started) * 1000, 2)
 
-    row = _row(session, user_id, venue, environment)
+    row = _row(session, user_id, venue, environment, connection_id)
     if row is None:
-        row = ConnectionHealth(user_id=user_id, venue=venue, environment=environment)
+        row = ConnectionHealth(
+            user_id=user_id, venue=venue, environment=environment, connection_id=connection_id
+        )
         session.add(row)
     row.status = status
     row.latency_ms = latency_ms
@@ -158,6 +206,7 @@ def view_of(row: ConnectionHealth, *, now: datetime | None = None) -> dict[str, 
     return {
         "venue": row.venue,
         "environment": row.environment,
+        "connection_id": row.connection_id,
         "status": row.status,
         "latency_ms": row.latency_ms,
         "checked_at": checked.isoformat() if checked else None,
@@ -169,9 +218,24 @@ def view_of(row: ConnectionHealth, *, now: datetime | None = None) -> dict[str, 
 
 
 def current(
-    session: Session, *, user_id: int, venue: str, environment: str = "live"
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    connection_id: int | None = None,
 ) -> dict[str, Any] | None:
-    row = _row(session, user_id, venue, environment)
+    try:
+        selected = _selected_connection(
+            session,
+            user_id=user_id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+        )
+    except ConnectionSelectionRequired:
+        return None
+    row = _row(session, user_id, venue, environment, selected.id)
     if row is None:
         return None
     return view_of(row)
