@@ -149,3 +149,12 @@ def test_account_context_persists_the_provider_specific_connection_method():
     assert context("deriv").method == "WEBSOCKET"
     assert context("mt5").method == "TERMINAL"
     assert context("ctrader").method == "OAUTH2"
+
+
+
+def test_crypto_exchange_methods_distinguish_rest_from_unimplemented_websocket_streams():
+    for venue in ("binance", "okx", "bybit", "coinbase", "mexc", "kraken"):
+        methods = set(capabilities(venue).methods)
+        assert methods == {ConnectionMethod.API, ConnectionMethod.WEBSOCKET}, venue
+    oanda_methods = set(capabilities("oanda").methods)
+    assert oanda_methods == {ConnectionMethod.API, ConnectionMethod.STREAM}
