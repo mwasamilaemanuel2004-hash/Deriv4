@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import AuditEvent, TradingAccount, User
+from app.models import AuditEvent, RiskAssessment, TradingAccount, User
 from app.security import assign_role, encrypt_token
 
 PASSWORD = "password1234"
@@ -281,6 +281,10 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         correlation_id = response.json()["correlation_id"]
         self.assertEqual(len(correlation_id), 32)
+        with SessionLocal() as db:
+            risk_record = db.query(RiskAssessment).order_by(RiskAssessment.id.desc()).first()
+            self.assertIsNotNone(risk_record)
+            self.assertEqual(risk_record.inputs["correlation_id"], correlation_id)
 
         trace = self.client.get(
             f"/api/system/mother-brain/traces/{correlation_id}",
