@@ -33,7 +33,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.old_secret = settings.mt5_bridge_secret
         settings.__dict__["mt5_demo_bridge_url"] = "https://mt5.example.test"
         settings.__dict__["mt5_live_bridge_url"] = "https://mt5-live.example.test"
-        settings.__dict__["mt5_bridge_secret"] = "bridge-test-secret"
+        settings.__dict__["mt5_bridge_secret"] = "bridge-test-secret-0123456789-abcdefgh"
 
     def tearDown(self) -> None:
         settings.__dict__["mt5_demo_bridge_url"] = self.old_demo
@@ -71,7 +71,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertTrue(timestamp.isdigit())
         self.assertGreaterEqual(len(nonce), 16)
         expected = hmac.new(
-            b"bridge-test-secret", f"{timestamp}.{nonce}.".encode() + captured["body"].encode(), hashlib.sha256
+            b"bridge-test-secret-0123456789-abcdefgh", f"{timestamp}.{nonce}.".encode() + captured["body"].encode(), hashlib.sha256
         ).hexdigest()
         self.assertEqual(result["login"], 123)
         self.assertEqual(body["credentials"], credentials)
@@ -446,7 +446,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
     def test_signed_bridge_request_rejects_replay_and_stale_timestamp(self):
         from time import time
 
-        self.bridge.SECRET = "bridge-test-secret"
+        self.bridge.SECRET = "bridge-test-secret-0123456789-abcdefgh"
         raw = b'{"action":"account"}'
         timestamp = str(int(time()))
         nonce = "unique-nonce-value-123456789"
@@ -464,7 +464,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         import threading
         from time import time
 
-        self.bridge.SECRET = "bridge-test-secret"
+        self.bridge.SECRET = "bridge-test-secret-0123456789-abcdefgh"
         raw = b'{"action":"order"}'
         timestamp = str(int(time()))
         nonce = "durable-nonce-value-123456789"
