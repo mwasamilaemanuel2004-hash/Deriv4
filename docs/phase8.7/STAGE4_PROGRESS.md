@@ -141,3 +141,10 @@ A temporary same-tree CI verification PR #17 was opened and closed after GitHub 
 
 ### Stage 5 handoff update
 The next stage has begun only at the single-risk-decision seam: Mother Brain can reuse an already-authorised RiskDecision and tests cover trade, veto and operator emergency paths. It is not connected to order submission. Trusted data/strategy resolution and the gateway integration remain Stage 5 blockers.
+
+
+### Non-finite provider data hardening
+- `d6dd1ce` — execution contracts now reject NaN and infinite values in provider fills, status quantities, positions and balances.
+- `da284f0` — position reconciliation validates each provider position and records malformed entries as critical `invalid_provider_position` discrepancies.
+- `164a3a8` — regression tests cover non-finite fill, status and position values.
+- These are test additions only; latest-head execution remains UNVERIFIED until CI is run against the exact branch tip.
