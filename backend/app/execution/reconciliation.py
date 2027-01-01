@@ -1,8 +1,8 @@
 """One reconciliation path, on top of the gateway's existing comparison.
 
-`ExecutionGateway.reconcile` already compares local fills with the venue's execution reports. This module adds what a
-scheduler needs around it: an account-scoped run record, typed incidents for critical discrepancies, and the rule that a
-failed provider call is a failure - never a zero balance and never a clean reconciliation.
+`ExecutionGateway.reconcile` owns the durable reconciliation record. This
+account-scoped worker wrapper enriches that same record with incidents; it
+must not create a parallel run or drop the owner's connection scope.
 """
 
 from __future__ import annotations
@@ -51,35 +51,79 @@ def reconcile_account(
     now: datetime | None = None,
     account_id: int | None = None,
 ) -> ReconciliationOutcome:
-    """Reconcile one account's orders and fills against the venue.
+    """Reconcile one account's orders and fills against its exact provider connection.
 
-    `scoped` is a :class:`app.execution.context.ScopedAccount`, so the venue call carries that account's credential and
-    nothing else.
+    The gateway is the sole owner of successful run persistence. This wrapper
+    supplies the user and connection scope, then attaches incident handling to
+    the run created by that call. Provider exceptions create one failed run.
     """
     moment = now or datetime.now(UTC)
     context = scoped.context
     engine = gateway or ExecutionGateway(adapters=(scoped.adapter,))
-    run = ExecutionReconciliation(
-        account_id=account_id,
-        provider=context.venue,
-        status="running",
-        user_id=context.user_id,
-        environment=context.environment,
-        connection_id=context.connection_id,
-        started_at=moment,
-        discrepancies=[],
-    )
-    session.add(run)
-    session.commit()
 
     try:
         report = engine.reconcile(
-            session, provider=context.venue, account_id=account_id, now=moment, adapter=scoped.adapter
+            session,
+            provider=context.venue,
+            account_id=account_id,
+            connection_id=context.connection_id,
+            user_id=context.user_id,
+            now=moment,
+            adapter=scoped.adapter,
         )
-    except Exception as exc:  # noqa: BLE001 - any failure is a failed run, never an empty match
+    except Exception as exc:  # noqa: BLE001 - provider failures must never look like a clean sweep
         error_class = str(getattr(exc, "kind", "") or type(exc).__name__)
         session.rollback()
+        run = ExecutionReconciliation(
+            account_id=account_id,
+            provider=context.venue,
+            status="running",
+            user_id=context.user_id,
+            environment=context.environment,
+            connection_id=context.connection_id,
+            started_at=moment,
+            discrepancies=[],
+        )
+        session.add(run)
+        session.commit()
         return _fail(session, run, moment, error_class, str(exc))
+
+    # The gateway has already committed the canonical record. Match the exact
+    # timestamp and owner scope so concurrent sweeps cannot be cross-linked.
+    run = session.scalar(
+        select(ExecutionReconciliation)
+        .where(
+            ExecutionReconciliation.provider == context.venue,
+            ExecutionReconciliation.user_id == context.user_id,
+            ExecutionReconciliation.connection_id == context.connection_id,
+            ExecutionReconciliation.environment == context.environment,
+            ExecutionReconciliation.started_at == moment,
+        )
+        .order_by(ExecutionReconciliation.id.desc())
+        .limit(1)
+    )
+    if run is None:
+        # A successful provider comparison without its durable audit row is not
+        # a success. Record a failed run instead of returning an untraceable OK.
+        failed = ExecutionReconciliation(
+            account_id=account_id,
+            provider=context.venue,
+            status="running",
+            user_id=context.user_id,
+            environment=context.environment,
+            connection_id=context.connection_id,
+            started_at=moment,
+            discrepancies=[],
+        )
+        session.add(failed)
+        session.commit()
+        return _fail(
+            session,
+            failed,
+            moment,
+            "reconciliation_record_missing",
+            "gateway returned a report without persisting its reconciliation record",
+        )
 
     typed = _as_dicts(report.discrepancies)
     open_incidents = 0
