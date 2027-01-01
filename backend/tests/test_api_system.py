@@ -271,6 +271,45 @@ class SystemApiTests(unittest.TestCase):
         self.assertFalse(stages["execution"])
         self.assertIn("gateway", body["reason"].lower())
 
+    def test_mother_brain_uses_persisted_news_as_a_non_authorising_hold(self) -> None:
+        from datetime import UTC, datetime, timedelta
+
+        from app.news import store as news_store
+        from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
+        from app.news.pipeline import EventPipeline
+
+        token = str(self.register("brain-news@example.com")["access_token"])
+        now = datetime.now(UTC)
+        event = RawItem(
+            source="test.official",
+            headline="Federal Reserve announces emergency interest rate cut",
+            published_at=now,
+            event_at=now + timedelta(minutes=5),
+            retrieved_at=now,
+            tier=SourceTier.OFFICIAL,
+            confirmation=ConfirmationStatus.OFFICIAL,
+            divisions=("forex",),
+            symbols=("EURUSD",),
+        )
+        record = EventPipeline().ingest(event, now=now).record
+        with SessionLocal() as db:
+            news_store.record_event(db, record)
+            db.commit()
+
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(token),
+            json=self.evaluation_payload(symbol="EURUSD", division="forex"),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        stages = {stage["stage"]: stage for stage in body["stages"]}
+        self.assertIn("news", stages)
+        self.assertFalse(stages["news"]["passed"])
+        self.assertEqual(body["command"], "WAIT")
+        self.assertFalse(body["execution_permitted"])
+        self.assertIn("Event intelligence holds", body["reason"])
+
     def test_mother_brain_decision_trace_is_durable_and_owner_scoped(self) -> None:
         owner_token = str(self.register("brain-trace-owner@example.com")["access_token"])
         response = self.client.post(
