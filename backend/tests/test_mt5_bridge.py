@@ -443,6 +443,8 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
                 ticket=654,
                 magic=magic,
                 comment=comment,
+                symbol="EURUSD",
+                type=self.bridge.mt5.ORDER_TYPE_BUY,
                 price_open=1.2,
                 volume_initial=0.02,
             )
