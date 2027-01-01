@@ -76,6 +76,7 @@ class ConnectionView:
     account_id: str | None = None
     trading_account_id: int | None = None
     currency: str | None = None
+    account_details: dict[str, object] = field(default_factory=dict)
     balances: tuple[dict[str, str], ...] = ()
     can_trade: bool = False
     can_withdraw: bool = False
@@ -108,6 +109,7 @@ class ConnectionView:
             "account_id": self.account_id,
             "trading_account_id": self.trading_account_id,
             "currency": self.currency,
+            "account_details": dict(self.account_details),
             "balances": list(self.balances),
             "can_trade": self.can_trade,
             "can_withdraw": self.can_withdraw,
@@ -276,6 +278,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         account_id=_optional_str(metadata.get("account_id")),
         trading_account_id=_optional_int(metadata.get("trading_account_id")),
         currency=_optional_str(metadata.get("currency")),
+        account_details=dict(metadata.get("account_details") or {}),
         balances=balances,
         can_trade=bool(metadata.get("can_trade", False)),
         can_withdraw=bool(metadata.get("can_withdraw", False)),
