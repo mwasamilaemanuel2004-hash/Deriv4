@@ -547,6 +547,82 @@ class SecondVenueTests(ConnectionCase):
         self.assertEqual(assets, {"BTC", "USDT", "USD"})
 
 
+class ProviderReadTests(ConnectionCase):
+    def connect_mt5(self) -> int:
+        with SessionLocal() as db:
+            view = connections.connect(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                credentials={"login": "123456", "password": "terminal-secret", "server": "Broker-Demo"},
+                now=NOW,
+            )
+            row = db.get(BrokerConnection, view.connection_id)
+            assert row is not None
+            row.status = connections.STATUS_CONNECTED
+            row.last_verified_at = NOW
+            db.commit()
+            return view.connection_id
+
+    def test_mt5_positions_are_read_from_the_selected_verified_connection(self) -> None:
+        connection_id = self.connect_mt5()
+        fake = type(
+            "FakeMt5Reader",
+            (),
+            {
+                "fetch_positions": lambda _self, _credentials: (
+                    {"ticket": 456, "symbol": "EURUSD", "volume": Decimal("0.20")},
+                )
+            },
+        )()
+        with patch("app.accounts.venues.client_for", return_value=fake) as factory, SessionLocal() as db:
+            result = connections.read_positions(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                connection_id=connection_id,
+            )
+        factory.assert_called_once_with("mt5", environment="demo")
+        self.assertEqual(result["connection_id"], connection_id)
+        self.assertEqual(result["positions"][0]["volume"], "0.20")
+
+    def test_mt5_pending_orders_are_read_without_mutating_them(self) -> None:
+        connection_id = self.connect_mt5()
+        fake = type(
+            "FakeMt5Reader",
+            (),
+            {
+                "fetch_orders": lambda _self, _credentials: (
+                    {"ticket": 789, "symbol": "EURUSD", "volume_current": Decimal("0.10")},
+                )
+            },
+        )()
+        with patch("app.accounts.venues.client_for", return_value=fake), SessionLocal() as db:
+            result = connections.read_pending_orders(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                connection_id=connection_id,
+            )
+        self.assertEqual(result["pending_orders"][0]["volume_current"], "0.10")
+
+    def test_positions_are_not_claimed_for_a_provider_without_a_reader(self) -> None:
+        view = self.connect()
+        self.verify()
+        with SessionLocal() as db:
+            with self.assertRaises(connections.ConnectionError) as caught:
+                connections.read_positions(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=view.connection_id,
+                )
+        self.assertEqual(caught.exception.code, "capability_not_implemented")
+
 class CatalogueTests(unittest.TestCase):
     def test_every_connectable_venue_declares_its_credentials(self) -> None:
         # A catalogue-only venue has no credential form on purpose: there is no adapter
