@@ -27,7 +27,7 @@ Every domain entry now carries a typed, versioned contract in the existing catal
 - dependencies and interfaces: declared dependencies, input contract and output contract;
 - governance: permission scopes, data scope, mandatory audit flag and fail-closed policy.
 
-The API exposes the contract through the existing `GET /api/super-agent/catalog` endpoint. The existing Super Agent panel renders execution mode, dependencies, data scope, approval policy, audit and failure policy. No second registry, runtime, database table or financial permission was added.
+The API exposes the contract through the existing `GET /api/super-agent/catalog` endpoint and includes it in the Buddy route response. The existing Super Agent panel renders execution mode, dependencies, data scope, approval policy, audit and failure policy. No second registry, runtime, database table or financial permission was added.
 
 Trading is explicitly `review_only`; its contract does not grant `trade.write` or `trade.live`. Research and automation remain partial substrate and are not route-enabled. E-commerce is approval-gated but not connected. Betting is blocked. Coding, documents, education, media and gaming are not connected.
 
