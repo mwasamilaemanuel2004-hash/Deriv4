@@ -632,7 +632,12 @@ def _read_provider_rows(
         values = reader({str(key): str(value) for key, value in credentials.items()}, *reader_args)
     except venues.VenueError as exc:
         raise ConnectionError("provider_unavailable", exc.message) from exc
-    items = [values] if isinstance(values, dict) else values
+    if isinstance(values, dict):
+        items = [values]
+    elif isinstance(values, (list, tuple)):
+        items = values
+    else:
+        raise ConnectionError("provider_response_invalid", "provider returned an invalid account snapshot")
     rows = [
         {
             str(key): str(value) if isinstance(value, Decimal) else value
