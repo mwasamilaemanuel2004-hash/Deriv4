@@ -626,6 +626,22 @@ class RiskProfileApiTests(unittest.TestCase):
         self.client = TestClient(app)
         self.user_id, self.token = register(self.client, f"s31api-{self._testMethodName}@example.com")
         self.account_id = seed_account(self.user_id)
+        with SessionLocal() as db:
+            connection = BrokerConnection(
+                user_id=self.user_id,
+                provider="binance",
+                environment="live",
+                label="risk-profile-fixture",
+                status="connected",
+                encrypted_credentials="fixture-only",
+            )
+            db.add(connection)
+            db.flush()
+            account = db.get(TradingAccount, self.account_id)
+            assert account is not None
+            account.connection_id = connection.id
+            self.connection_id = connection.id
+            db.commit()
         seed_rules()
         self.auth = {"Authorization": f"Bearer {self.token}"}
 
@@ -778,7 +794,7 @@ class RiskProfileApiTests(unittest.TestCase):
                 db,
                 user_id=self.user_id,
                 account_id=self.account_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 venue="binance",
                 environment="live",
                 strategy_key="breakout",
