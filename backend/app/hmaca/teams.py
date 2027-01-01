@@ -38,8 +38,8 @@ TEAMS: tuple[Team, ...] = (
             "permitted=false whenever the veto is active."
         ),
         known_weaknesses=(
-            "market_supervisor can delegate, but it runs one fixed plan: there is no goal "
-            "decomposition driven by the objective.",
+            "Objective-driven routing now selects existing market, quant, risk and backtesting "
+            "chains, but it is deterministic and does not yet build a model-planned dynamic DAG.",
             "Intents are produced by deterministic reference strategies only; no learned model "
             "proposes anything.",
         ),
@@ -169,7 +169,15 @@ TEAMS: tuple[Team, ...] = (
         supervisor=None,
         purpose="Run agent tasks under per-agent policy, budget and audit.",
         modules=("app/orchestration/agent_policy.py", "app/orchestration/agent_runtime.py"),
-        agents=("buddy", "market_expert", "quant_expert", "risk_analyst", "execution_supervisor"),
+        agents=(
+            "buddy",
+            "market_expert",
+            "quant_expert",
+            "risk_analyst",
+            "execution_supervisor",
+            "backtesting_supervisor",
+            "backtest_analyst",
+        ),
         dependencies=("risk.guardian",),
         input_contracts=("a task, an agent id and the tool grant its policy carries",),
         output_contracts=("a policy verdict with a refusal code, and an audited task result",),
@@ -181,7 +189,9 @@ TEAMS: tuple[Team, ...] = (
             "and a tool outside the grant is refused with a code."
         ),
         known_weaknesses=(
-            "Supervisors run fixed plans; nothing turns a free-form goal into a task tree.",
+            "Objective-driven routing now selects existing supervisor chains and persists a "
+            "shared trace, but it remains deterministic; model-backed planning and dynamic DAG "
+            "replanning are not implemented.",
             "There are no L1 executives above the L2 supervisors, so Mother Brain reaches the "
             "supervisors directly.",
             "No LLM is involved: an agent's reasoning is the deterministic code behind its tool.",
