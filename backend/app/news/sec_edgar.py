@@ -4,6 +4,7 @@ Only the fixed data.sec.gov host is contacted. The CIK and descriptive User-Agen
 are operator configuration, never caller-controlled. Responses are bounded and
 validated before becoming existing RawItem records.
 """
+
 from __future__ import annotations
 
 import json
@@ -74,7 +75,9 @@ def fetch_company_submissions(
     retrieved = now or datetime.now(UTC)
     retrieved = retrieved.replace(tzinfo=UTC) if retrieved.tzinfo is None else retrieved.astimezone(UTC)
     tickers = document.get("tickers", [])
-    symbols = tuple(str(t).upper() for t in tickers[:10] if isinstance(t, str)) if isinstance(tickers, list) else ()
+    symbols = (
+        tuple(str(t).upper() for t in tickers[:10] if isinstance(t, str)) if isinstance(tickers, list) else ()
+    )
     items: list[RawItem] = []
     for index in range(min(count, MAX_FILINGS)):
         accession = str(recent["accessionNumber"][index])
@@ -94,7 +97,9 @@ def fetch_company_submissions(
         if published > retrieved + timedelta(days=1):
             continue
         accession_path = accession.replace("-", "")
-        filing_url = f"https://www.sec.gov/Archives/edgar/data/{int(normalized_cik)}/{accession_path}/{primary}"
+        filing_url = (
+            f"https://www.sec.gov/Archives/edgar/data/{int(normalized_cik)}/{accession_path}/{primary}"
+        )
         items.append(
             RawItem(
                 source="sec_edgar",
