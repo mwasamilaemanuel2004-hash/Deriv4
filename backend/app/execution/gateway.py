@@ -209,6 +209,10 @@ class ExecutionGateway:
         )
 
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
+        if context is not None:
+            order.connection_id = getattr(context, "connection_id", None)
+            order.connection_label = getattr(context, "connection_label", None)
+            order.connection_method = getattr(context, "method", None)
         session.add(order)
         try:
             session.commit()
