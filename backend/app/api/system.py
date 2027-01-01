@@ -821,10 +821,7 @@ def mother_brain_trace(
         .limit(200)
     )
     event = next(
-        (
-            item for item in candidates
-            if item.detail.get("correlation_id") == correlation_id.lower()
-        ),
+        (item for item in candidates if item.detail.get("correlation_id") == correlation_id.lower()),
         None,
     )
     if event is None:
