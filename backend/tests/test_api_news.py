@@ -350,7 +350,6 @@ class NewsApiTests(unittest.TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertIn("hold", ok.json())
 
-
     def test_ecb_collection_records_events_and_recent_source_health(self) -> None:
         token = self.admin_token("ecb-news-admin@example.com")
         item = RawItem(
