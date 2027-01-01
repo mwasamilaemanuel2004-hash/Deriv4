@@ -64,6 +64,10 @@ def fetch_press_releases(
     )
     try:
         with opener(request, timeout=timeout_seconds) as response:
+            final_url = getattr(response, "geturl", lambda: FEED_URL)()
+            final_host = urlsplit(final_url).hostname
+            if final_host not in {"www.ecb.europa.eu", "ecb.europa.eu"}:
+                raise EcbFeedError("ECB_UNSAFE_REDIRECT")
             headers = getattr(response, "headers", None)
             if headers is not None:
                 content_type = str(headers.get("Content-Type", "")).split(";", 1)[0].strip().lower()
@@ -96,10 +100,17 @@ def fetch_press_releases(
         if not headline or not link:
             continue
         parsed_url = urlsplit(link)
-        if parsed_url.scheme != "https" or parsed_url.hostname not in {
-            "www.ecb.europa.eu",
-            "ecb.europa.eu",
-        } or parsed_url.username or parsed_url.password:
+        try:
+            safe_port = parsed_url.port in {None, 443}
+        except ValueError:
+            safe_port = False
+        if (
+            parsed_url.scheme != "https"
+            or parsed_url.hostname not in {"www.ecb.europa.eu", "ecb.europa.eu"}
+            or parsed_url.username
+            or parsed_url.password
+            or not safe_port
+        ):
             continue
         published = _published(_text(node, "pubDate", 128))
         if published is not None and published > retrieved + timedelta(days=1):
