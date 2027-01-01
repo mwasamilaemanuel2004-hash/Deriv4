@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.super_agent.catalog import AgentMode, Capability
+from app.super_agent.catalog import AgentMode, Capability, domain_skill_status
 
 
 class BuddyDomain(StrEnum):
@@ -181,7 +181,7 @@ def route_request(text: str) -> Route:
             "general question instead of answering it from a model."
         )
     domain = classify_domain(text)
-    skill_status = "implemented" if domain is BuddyDomain.TRADING else "not_implemented"
+    skill_status = domain_skill_status(domain.value)
     if skill_status == "not_implemented":
         limitations.append(
             f"The {domain.value} skill is not implemented in this release; this route does not execute domain actions."
