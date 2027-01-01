@@ -270,7 +270,7 @@ def summary() -> dict[str, object]:
     return {
         "providers": len(provider_ids()),
         "from_venue_registry": len(VENUES),
-        "catalogued_only": len(CATALOGUED_ONLY),
+        "catalogued_only": 0,
         "counts": counts,
         "providers_with_verified_capability": sorted(verified),
     }
