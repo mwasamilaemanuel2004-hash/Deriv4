@@ -126,7 +126,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         with patch("app.mt5_bridge._post", side_effect=fake_post):
             pending = asyncio.run(
                 place_pending_order(
-                    "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo", "pending-test-002"
+                    "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo", "pending-client-789", "pending-test-002"
                 )
             )
             cancelled = asyncio.run(
