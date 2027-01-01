@@ -52,6 +52,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
             result = _post("demo", "account", {}, credentials)
 
         body = json.loads(captured["body"])
+        self.assertEqual(body["environment"], "demo")
         expected = hmac.new(
             b"bridge-test-secret", captured["body"].encode(), hashlib.sha256
         ).hexdigest()
@@ -131,3 +132,126 @@ class Mt5BridgeContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Mt5TerminalBridgeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import importlib.util
+        from pathlib import Path
+
+        bridge_path = Path(__file__).resolve().parents[2] / "integrations" / "mt5_bridge" / "bridge.py"
+        spec = importlib.util.spec_from_file_location("mwasa_mt5_terminal_bridge", bridge_path)
+        if spec is None or spec.loader is None:
+            raise RuntimeError("could not load MT5 terminal bridge for tests")
+        cls.bridge = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.bridge)
+
+    def setUp(self) -> None:
+        self.old_mt5 = self.bridge.mt5
+        self.bridge.mt5 = self.FakeTerminal()
+
+    def tearDown(self) -> None:
+        self.bridge.mt5 = self.old_mt5
+
+    class FakeTerminal:
+        ACCOUNT_TRADE_MODE_DEMO = 0
+        ACCOUNT_TRADE_MODE_CONTEST = 1
+        ACCOUNT_TRADE_MODE_REAL = 2
+        ORDER_TYPE_BUY = 0
+        ORDER_TYPE_SELL = 1
+        TRADE_ACTION_DEAL = 1
+        ORDER_TIME_GTC = 0
+        ORDER_FILLING_IOC = 1
+        TRADE_RETCODE_DONE = 10009
+        TRADE_RETCODE_DONE_PARTIAL = 10010
+
+        def __init__(self):
+            self.shutdown_calls = 0
+            self.initialized = []
+            self.checked = []
+            self.sent = []
+            self.mode = self.ACCOUNT_TRADE_MODE_DEMO
+
+        def shutdown(self):
+            self.shutdown_calls += 1
+
+        def initialize(self, **kwargs):
+            self.initialized.append(kwargs)
+            return True
+
+        def account_info(self):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(login=12345, server="Broker-Demo", trade_mode=self.mode)
+
+        def last_error(self):
+            return (0, "ok")
+
+        def symbol_info(self, symbol):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(volume_min=0.01, volume_max=100.0, volume_step=0.01)
+
+        def symbol_info_tick(self, symbol):
+            from types import SimpleNamespace
+
+            return SimpleNamespace(bid=1.1, ask=1.2)
+
+        def order_check(self, request):
+            from types import SimpleNamespace
+
+            self.checked.append(request)
+            return SimpleNamespace(retcode=0)
+
+        def order_send(self, request):
+            from types import SimpleNamespace
+
+            self.sent.append(request)
+            return SimpleNamespace(
+                retcode=self.TRADE_RETCODE_DONE,
+                order=789,
+                deal=790,
+                price=request["price"],
+                comment="done",
+            )
+
+    def test_connect_binds_the_exact_login_and_server(self):
+        result = self.bridge.connect(
+            {"login": "12345", "password": "secret", "server": "Broker-Demo"}, "demo"
+        )
+        self.assertEqual(result, {"login": 12345, "server": "Broker-Demo", "trade_mode": 0})
+        self.assertEqual(self.bridge.mt5.initialized[0]["login"], 12345)
+
+    def test_demo_environment_refuses_a_real_account(self):
+        self.bridge.mt5.mode = self.bridge.mt5.ACCOUNT_TRADE_MODE_REAL
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            self.bridge.connect(
+                {"login": "12345", "password": "secret", "server": "Broker-Demo"}, "demo"
+            )
+        self.assertGreater(self.bridge.mt5.shutdown_calls, 0)
+
+    def test_live_environment_refuses_a_demo_account(self):
+        with self.assertRaisesRegex(RuntimeError, "does not match"):
+            self.bridge.connect(
+                {"login": "12345", "password": "secret", "server": "Broker-Demo"}, "live"
+            )
+
+    def test_market_order_checks_broker_volume_and_runs_order_check_first(self):
+        result = self.bridge.order("EURUSD", "BUY", "0.02")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["ticket"], 789)
+        self.assertEqual(len(self.bridge.mt5.checked), 1)
+        self.assertEqual(len(self.bridge.mt5.sent), 1)
+
+    def test_market_order_refuses_invalid_side_and_off_step_volume(self):
+        bad_side = self.bridge.order("EURUSD", "HOLD", "0.02")
+        bad_step = self.bridge.order("EURUSD", "BUY", "0.015")
+        self.assertFalse(bad_side["ok"])
+        self.assertFalse(bad_step["ok"])
+        self.assertEqual(self.bridge.mt5.sent, [])
+
+    def test_dispatch_requires_credentials_on_every_request(self):
+        result = self.bridge.dispatch("account", {})
+        self.assertFalse(result["ok"])
+        self.assertIn("per-account credentials", result["error"])
