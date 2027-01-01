@@ -14,7 +14,7 @@ writes, and it can only run the repairs listed in
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -67,6 +67,11 @@ class DelegateOut(BaseModel):
     refusals: list[dict[str, object]]
     note: str
     executed: bool
+
+
+class ObjectiveDelegateIn(BaseModel):
+    objective: str = Field(min_length=8, max_length=500)
+    symbol: str = Field(min_length=1, max_length=64)
 
 
 def _plan(name: PlanName, symbol: str) -> delegation.TeamPlan:
@@ -132,3 +137,13 @@ def delegate(body: DelegateIn, _: AgentOperator) -> DelegateOut:
     except delegation.DelegationError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return DelegateOut(**run.as_dict())  # type: ignore[arg-type]
+
+
+@router.post("/delegate/objective", response_model=dict[str, object])
+def delegate_objective(body: ObjectiveDelegateIn, _: AgentOperator) -> dict[str, object]:
+    """Decompose one objective across the existing bounded supervisor chains."""
+    try:
+        report = delegation.delegate_objective(body.objective, body.symbol)
+    except delegation.DelegationError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+    return report.as_dict()
