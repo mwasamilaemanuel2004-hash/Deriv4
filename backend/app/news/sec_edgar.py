@@ -85,7 +85,7 @@ def fetch_company_submissions(
             continue
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", primary) or primary in {".", ".."}:
             continue
-        if not re.fullmatch(r"[A-Za-z0-9-]{1,20}", form):
+        if not re.fullmatch(r"[A-Za-z0-9/-]{1,20}", form):
             continue
         try:
             published = datetime.strptime(filing_date, "%Y-%m-%d").replace(tzinfo=UTC)
