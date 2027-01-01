@@ -65,7 +65,13 @@ class GatewayContextTests(unittest.TestCase):
         self.user_b, self.conn_b = self.account("b@example.com", "ctx-b-key", "ctx-b-secret", "main")
 
     def account(
-        self, email: str, key: str, secret: str, label: str, permission: str = "FULL_TRADING"
+        self,
+        email: str,
+        key: str,
+        secret: str,
+        label: str,
+        permission: str = "FULL_TRADING",
+        environment: str = "live",
     ) -> tuple[int, int]:
         response = self.client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
         self.assertEqual(response.status_code, 201, response.text)
@@ -75,7 +81,7 @@ class GatewayContextTests(unittest.TestCase):
             headers={"Authorization": f"Bearer {token}"},
             json={
                 "venue": "binance",
-                "environment": "live",
+                "environment": environment,
                 "label": label,
                 "permission": permission,
                 "credentials": {"api_key": key, "api_secret": secret},
@@ -89,7 +95,7 @@ class GatewayContextTests(unittest.TestCase):
                 ConnectionHealth(
                     user_id=user_id,
                     venue="binance",
-                    environment="live",
+                    environment=environment,
                     connection_id=connection_id,
                     status="CONNECTED",
                     checked_at=datetime.now(UTC),
@@ -266,6 +272,30 @@ class GatewayContextTests(unittest.TestCase):
             )
         self.assertEqual(adapter_a.client.api_key, KEY_A)
         self.assertNotEqual(adapter_a.client.api_key, adapter_b.client.api_key)
+
+    def test_demo_binance_connection_uses_testnet_host(self):
+        user_id, connection_id = self.account(
+            "demo-binance@example.com", "demo-key", "demo-secret", "demo", environment="demo"
+        )
+        with SessionLocal() as db:
+            adapter = build_live_adapter(
+                db,
+                user_id=user_id,
+                venue="binance",
+                environment="demo",
+                connection_id=connection_id,
+            )
+        self.assertEqual(adapter.client.base_url, "https://testnet.binance.vision")
+
+    def test_sandbox_gateway_requires_an_account_context(self):
+        gateway = ExecutionGateway(adapters=())
+        with self.assertRaises(GatewayError) as caught:
+            gateway._account_scope(
+                user_id=self.user_a,
+                intent=_intent(mode=ExecutionMode.SANDBOX),
+                account=None,
+            )
+        self.assertEqual(caught.exception.code, "account_context_required")
 
     def test_a_context_adapter_claims_nothing_until_evidence_exists(self):
         with SessionLocal() as db:
