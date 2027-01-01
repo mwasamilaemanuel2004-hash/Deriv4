@@ -141,6 +141,9 @@ def test_mt5_execution_adapter_is_wired_but_never_claims_unverified_live_submiss
     assert "Mt5AccountAdapter" in mt5["submit"].evidence
     assert "claims are empty" in mt5["submit"].evidence
     assert "verified_order_submission" not in mt5["submit"].evidence
+    mt5_catalogue = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "mt5")
+    assert mt5_catalogue["execution_adapter"] is True
+    assert mt5_catalogue["supports_position_close"] is False
 
 
 def test_mt4_is_explicitly_out_of_scope():
