@@ -265,6 +265,8 @@ async def place_market_order(
     side = side.upper()
     if side not in {"BUY", "SELL"}:
         raise Mt5BridgeError("side must be BUY or SELL.")
+    if not client_order_id or len(client_order_id) > 128:
+        raise Mt5BridgeError("a bounded client_order_id is required for MT5 idempotency.")
     lots = volume(size)
     payload = await asyncio.to_thread(
         _post,
@@ -304,6 +306,8 @@ async def place_pending_order(
     side, order_kind = side.upper(), order_kind.upper()
     if side not in {"BUY", "SELL"}:
         raise Mt5BridgeError("side must be BUY or SELL")
+    if not client_order_id or len(client_order_id) > 128:
+        raise Mt5BridgeError("a bounded client_order_id is required for MT5 idempotency")
     lots, limit_price = volume(size), money(price, "price")
     if order_kind not in {"BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP"}:
         raise Mt5BridgeError("unsupported MT5 pending order kind")
