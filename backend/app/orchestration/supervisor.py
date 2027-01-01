@@ -431,7 +431,12 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
     }
     correlation_id = uuid4().hex
     plans: list[TeamPlan] = []
-    for supervisor_id in ("market_supervisor", "quant_supervisor", "risk_supervisor"):
+    for supervisor_id in (
+        "market_supervisor",
+        "quant_supervisor",
+        "risk_supervisor",
+        "backtesting_supervisor",
+    ):
         if supervisor_id not in selected:
             continue
         base = builders[supervisor_id](clean_symbol)
