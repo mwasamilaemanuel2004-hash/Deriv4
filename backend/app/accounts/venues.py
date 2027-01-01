@@ -932,11 +932,19 @@ class Mt5Client:
         except Mt5BridgeError as exc:
             raise VenueUnavailable(str(exc)) from exc
         deals = payload.get("deals", [])
-        return tuple(
-            {**row, "funding_kind": names[int(row.get("type", -1))]}
-            for row in deals
-            if isinstance(row, dict) and int(row.get("type", -1)) in funding_types
-        )
+        if not isinstance(deals, list):
+            raise VenueUnavailable("MT5 funding history response contains no deal list")
+        rows: list[dict[str, object]] = []
+        for row in deals:
+            if not isinstance(row, dict):
+                continue
+            try:
+                deal_type = int(row.get("type", -1))
+            except (TypeError, ValueError):
+                continue
+            if deal_type in funding_types:
+                rows.append({**row, "funding_kind": names[deal_type]})
+        return tuple(rows)
 
     def fetch_orders(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
         import asyncio
