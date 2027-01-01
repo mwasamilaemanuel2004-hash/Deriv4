@@ -152,7 +152,12 @@ def connection_instruments(
 
 @router.post("/{venue}/{environment}/credentials/rotate", response_model=dict[str, object])
 def rotate_credentials(
-    venue: str, environment: str, payload: ConnectIn, writer: AccountWriter, db: DbSession
+    venue: str,
+    environment: str,
+    payload: ConnectIn,
+    writer: AccountWriter,
+    db: DbSession,
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     """Replace a stored credential. Requires account.write; the secret never comes back."""
     from app.accounts import connections as service
@@ -165,6 +170,7 @@ def rotate_credentials(
             environment=environment,
             label=payload.label,
             credentials=payload.credentials,
+            connection_id=connection_id,
         )
     except service.ConnectionError as exc:
         raise HTTPException(status_code=400, detail={"code": exc.code, "message": exc.message}) from exc
@@ -355,6 +361,7 @@ def verify_connection(
     db: DbSession,
     base_url: str | None = Query(default=None, include_in_schema=False),
     label: str = Query(default="", max_length=32),
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     """Call the venue now and record the answer.
 
@@ -368,6 +375,7 @@ def verify_connection(
             venue=venue,
             environment=environment,
             label=label,
+            connection_id=connection_id,
             base_url=base_url,
         )
     except venues.UnknownVenue as exc:
@@ -384,9 +392,17 @@ def remove_connection(
     user: AccountWriter,
     db: DbSession,
     label: str = Query(default="", max_length=32),
+    connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
     try:
-        view = connections.disconnect(db, user_id=user.id, venue=venue, environment=environment, label=label)
+        view = connections.disconnect(
+            db,
+            user_id=user.id,
+            venue=venue,
+            environment=environment,
+            label=label,
+            connection_id=connection_id,
+        )
     except connections.ConnectionError as exc:
         raise HTTPException(status_code=404, detail={"code": exc.code, "message": exc.message}) from exc
     return view.as_dict()
