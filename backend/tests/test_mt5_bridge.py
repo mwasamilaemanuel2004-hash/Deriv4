@@ -65,8 +65,12 @@ class Mt5BridgeContractTests(unittest.TestCase):
 
         body = json.loads(captured["body"])
         self.assertEqual(body["environment"], "demo")
+        timestamp = captured["headers"]["X-Bridge-Timestamp"]
+        nonce = captured["headers"]["X-Bridge-Nonce"]
+        self.assertTrue(timestamp.isdigit())
+        self.assertGreaterEqual(len(nonce), 16)
         expected = hmac.new(
-            b"bridge-test-secret", captured["body"].encode(), hashlib.sha256
+            b"bridge-test-secret", f"{timestamp}.{nonce}.".encode() + captured["body"].encode(), hashlib.sha256
         ).hexdigest()
         self.assertEqual(result["login"], 123)
         self.assertEqual(body["credentials"], credentials)
@@ -375,6 +379,24 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertFalse(bad_step["ok"])
         self.assertEqual(self.bridge.mt5.sent, [])
 
+    def test_signed_bridge_request_rejects_replay_and_stale_timestamp(self):
+        from time import time
+
+        self.bridge.SECRET = "bridge-test-secret"
+        self.bridge._NONCES.clear()
+        raw = b'{"action":"account"}'
+        timestamp = str(int(time()))
+        nonce = "unique-nonce-value-123456789"
+        signature = self.bridge.expected_signature(raw, timestamp, nonce)
+        self.assertTrue(self.bridge.verify_request_signature(raw, timestamp, nonce, signature))
+        self.assertFalse(self.bridge.verify_request_signature(raw, timestamp, nonce, signature))
+
+        stale_timestamp = str(int(time()) - 61)
+        stale_nonce = "another-unique-nonce-123456789"
+        stale_signature = self.bridge.expected_signature(raw, stale_timestamp, stale_nonce)
+        self.assertFalse(
+            self.bridge.verify_request_signature(raw, stale_timestamp, stale_nonce, stale_signature)
+        )
     def test_dispatch_requires_credentials_on_every_request(self):
         result = self.bridge.dispatch("account", {})
         self.assertFalse(result["ok"])
