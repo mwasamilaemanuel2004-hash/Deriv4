@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
+from app.data import datasets
 from app.research.series import PriceSeries
 from app.workers.handlers import _dataset_evidence_error
 
@@ -13,8 +14,9 @@ class DatasetEvidenceGateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.row = SimpleNamespace(
             status="verified",
-            content_hash="a" * 64,
+            content_hash="",
             lineage={"source": "fixture.provider"},
+            payload={},
         )
         self.series = PriceSeries(
             symbol="BTCUSD",
@@ -23,6 +25,7 @@ class DatasetEvidenceGateTests(unittest.TestCase):
             prices=(100.0, 101.0, 102.0),
             timestamps=(1.0, 2.0, 3.0),
         )
+        self.row.content_hash = datasets.content_hash(self.series)
 
     def test_accepts_verified_dataset_with_matching_lineage(self) -> None:
         self.assertIsNone(_dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD"))
@@ -38,6 +41,14 @@ class DatasetEvidenceGateTests(unittest.TestCase):
         self.row.content_hash = "not-a-hash"
         self.assertIn(
             "hash",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
+        )
+
+
+    def test_rejects_hash_that_does_not_match_stored_observations(self) -> None:
+        self.row.content_hash = "b" * 64
+        self.assertIn(
+            "does not match",
             _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
         )
 
