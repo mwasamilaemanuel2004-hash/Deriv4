@@ -650,6 +650,7 @@ def disconnect(
         "account_id",
         "currency",
         "balances",
+        "account_details",
         "can_trade",
         "can_withdraw",
         "is_virtual",
