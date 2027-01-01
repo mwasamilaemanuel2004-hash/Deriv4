@@ -249,18 +249,24 @@ def orders() -> dict:
     rows = terminal.orders_get()
     if rows is None:
         return {"ok": False, "error": f"orders_get failed: {terminal.last_error()}"}
-    return {"ok": True, "orders": [{
-        "ticket": str(row.ticket),
-        "symbol": str(row.symbol),
-        "type": int(row.type),
-        "volume_initial": str(row.volume_initial),
-        "volume_current": str(row.volume_current),
-        "price_open": str(row.price_open),
-        "sl": str(row.sl),
-        "tp": str(row.tp),
-        "state": int(row.state),
-        "time_setup_msc": int(row.time_setup_msc),
-    } for row in rows]}
+    orders = []
+    for row in rows:
+        info = terminal.symbol_info(str(row.symbol))
+        orders.append({
+            "ticket": str(row.ticket),
+            "symbol": str(row.symbol),
+            "type": int(row.type),
+            "volume_initial": str(row.volume_initial),
+            "volume_current": str(row.volume_current),
+            "price_open": str(row.price_open),
+            "contract_size": str(info.trade_contract_size) if info is not None else None,
+            "currency_profit": str(info.currency_profit) if info is not None else None,
+            "sl": str(row.sl),
+            "tp": str(row.tp),
+            "state": int(row.state),
+            "time_setup_msc": int(row.time_setup_msc),
+        })
+    return {"ok": True, "orders": orders}
 
 
 
