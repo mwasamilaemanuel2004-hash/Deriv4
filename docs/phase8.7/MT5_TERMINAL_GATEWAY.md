@@ -9,8 +9,8 @@
 - Connection method: terminal / provider-approved no-API bridge.
 - API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
 - Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
-- Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions and pending-order reads have bridge request handlers; only account verification is wired into the existing connection service.
-- Order submission/cancellation, deals/fills, durable ticket mapping and reconciliation: `NOT_IMPLEMENTED` as an integrated execution adapter.
+- Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers; only account verification is wired into the existing connection service.
+- Market and pending order, pending cancellation and position close bridge operations are implemented with preflight/volume checks; the integrated execution adapter, durable ticket mapping and reconciliation remain `NOT_IMPLEMENTED`.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
 ## Required host
@@ -31,9 +31,9 @@ The official `MetaTrader5` Python package controls a running MetaTrader 5 termin
 - Read account balance, equity, margin, free margin and account trading permissions from MT5.
 - Discover symbols and read symbol trading mode, digits, point, tick size, volume minimum/maximum/step, contract size, allowed order types and trading sessions.
 - Read current quotes/ticks, positions, pending orders, historical orders and deals.
-- Run MT5's order pre-check before any submission; then submit market or supported pending orders through the official API.
-- Support order status, pending-order cancellation, position close/modify only where the broker and adapter explicitly support them.
-- Capture deal tickets, execution price, executed volume, commission, swap and timestamps; reconcile local orders/positions with terminal history.
+- Run MT5's order pre-check and broker volume min/max/step validation before market or supported pending-order submission.
+- Cancel pending orders and close positions by exact provider ticket; position modification remains unimplemented.
+- Capture historical deal tickets, execution price, executed volume, commission, swap and timestamps; reconcile local orders/positions with terminal history.
 - Persist a stable mapping between internal order IDs and MT5 order/deal tickets.
 - Monitor heartbeat, terminal state, account identity, stale data, timeouts, reconnects and worker restarts. A reconnect must re-authenticate and reconcile before execution resumes.
 
@@ -59,7 +59,7 @@ The repository now contains an account-verification bridge implementation:
 
 - `backend/app/mt5_bridge.py` sends the selected connection's login/password/server in every HMAC-signed request, rejects missing credentials, requires HTTPS for remote hosts, and parses monetary values as finite Decimals.
 - `integrations/mt5_bridge/bridge.py` verifies the request signature before any terminal call, initializes the terminal with the request's login/password/server, verifies the returned login/server, and serializes access to the process-global MT5 terminal with a lock.
-- The bridge has handlers for account state, quotes, symbols, positions, pending-order reads and market orders.
+- The bridge has handlers for account state, quotes, symbols, positions, pending orders, market and pending submission, pending cancellation, position close, and historical order/deal reads.
 - `app/accounts/venues.py` wires the read-only `Mt5Client` into the existing connection verification service. This can verify account identity and read account data when deployed with a real Windows terminal.
 - `app/execution/providers/__init__.py` does not expose an MT5 execution adapter; MT5 is not routable for orders.
 
