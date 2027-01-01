@@ -182,6 +182,17 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
     return methods
 
 
+def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
+    """Catalogued-only providers have no verified provider-specific connection implementation."""
+    return {
+        method.value: {
+            "status": NOT_IMPLEMENTED,
+            "detail": "catalogued only; no provider-specific connection method is implemented or verified",
+        }
+        for method in scopes.ConnectionMethod
+    }
+
+
 def _venue_rows(spec) -> list[Capability]:
     venue = spec.venue
     tests = _test_evidence(venue)
@@ -276,6 +287,7 @@ def all_matrices() -> list[dict[str, object]]:
                 "category": category,
                 "implemented": False,
                 "supports_orders": False,
+                "connection_methods": _catalogued_connection_methods(),
                 "capabilities": [row.as_dict() for row in _catalogued_rows(provider_id, "no adapter")],
             }
         )
