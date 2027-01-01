@@ -216,6 +216,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual(rules.quantity_step, money("0.01", "step"))
         self.assertEqual({item.value for item in rules.order_types}, {"market", "limit", "stop"})
         self.assertEqual({item.value for item in rules.time_in_force}, {"gtc"})
+        self.assertEqual({item.value for item in adapter.divisions}, {"forex", "crypto", "stocks", "commodities", "indices", "metals"})
         self.assertEqual(adapter.capabilities(), ())
         self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
         intent = OrderIntent(
