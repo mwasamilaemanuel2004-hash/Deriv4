@@ -300,6 +300,9 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText("review only")).toBeInTheDocument();
     expect(screen.getByText(/Dependencies: market.data, risk.guardian/)).toBeInTheDocument();
     expect(screen.getByText(/Failure: fail_closed; audit: required/)).toBeInTheDocument();
+    expect(screen.getByText(/Input: market_context/)).toBeInTheDocument();
+    expect(screen.getByText(/Output: analysis/)).toBeInTheDocument();
+    expect(screen.getByText(/Version 1.0; probe passed/)).toBeInTheDocument();
   });
 
 });
