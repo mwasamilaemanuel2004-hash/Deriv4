@@ -10,6 +10,7 @@ import support  # noqa: F401
 
 from app.config import settings
 from app.mt5_bridge import Mt5BridgeError, Mt5DataError, _credentials, _post, money, volume
+from app.accounts.venues import Mt5Client
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
@@ -73,6 +74,45 @@ class Mt5BridgeContractTests(unittest.TestCase):
         for value in ("0", "-0.1", "NaN"):
             with self.subTest(value=value), self.assertRaises(Mt5DataError):
                 volume(value)
+
+    def test_mt5_client_uses_the_selected_demo_bridge_and_returns_real_account_fields(self):
+        async def fake_account(credentials, mode):
+            self.assertEqual(credentials["login"], "123456")
+            self.assertEqual(mode, "demo")
+            return {
+                "login": "123456",
+                "server": "Broker-Demo",
+                "balance": "1250.25",
+                "equity": "1260.50",
+                "margin": "20",
+                "free_margin": "1240.50",
+                "currency": "USD",
+                "trade_allowed": True,
+                "trade_expert": True,
+            }
+
+        with patch("app.mt5_bridge.account", side_effect=fake_account):
+            view = Mt5Client(environment="demo").fetch_account(
+                {"login": "123456", "password": "secret", "server": "Broker-Demo"}
+            )
+        self.assertEqual(view.account_id, "mt5:123456@Broker-Demo")
+        self.assertEqual(view.balances[0].free, money("1250.25", "balance"))
+        self.assertTrue(view.can_trade)
+        self.assertTrue(view.is_virtual)
+
+    def test_mt5_client_does_not_claim_trading_when_terminal_disallows_it(self):
+        async def fake_account(credentials, mode):
+            return {
+                "login": "123456", "server": "Broker-Demo", "balance": "1",
+                "equity": "1", "margin": "0", "free_margin": "1",
+                "currency": "USD", "trade_allowed": False, "trade_expert": True,
+            }
+
+        with patch("app.mt5_bridge.account", side_effect=fake_account):
+            view = Mt5Client(environment="demo").fetch_account(
+                {"login": "123456", "password": "secret", "server": "Broker-Demo"}
+            )
+        self.assertFalse(view.can_trade)
 
 
 if __name__ == "__main__":
