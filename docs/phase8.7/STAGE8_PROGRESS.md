@@ -1,33 +1,30 @@
 # Stage 8 — Learning and evaluation integration
 
-**State:** `EXISTING ENGINE / INTEGRATION INCOMPLETE`  
+**State:** `IMPLEMENTED / TESTS_ADDED / CI_PENDING`  
 **Inspection date:** 2027-01-01
 
-## Existing implementation inspected
+## Existing implementation retained
 
-- `app/learning/splits.py`: chronological train/validation/test split, disjointness and embargo checks.
-- `app/learning/features.py` and `trainer.py`: feature generation and deterministic training with the scaler fitted on training rows only.
-- `app/learning/lifecycle.py`: configured → selected → trained → evaluated → validated → deployed, independent review, explicit deployment approval and rollback target, plus rollback.
-- `app/validation/replay.py`: deterministic bounded bar replay, decision digest, checkpoint/resume and no-lookahead verification.
-- `app/intelligence/champion.py`: candidate proof gates, out-of-sample and walk-forward checks, overfit gap, minimum trade count, champion promotion history and human-governed demotion.
-- `app/intelligence/drift.py`: drift observations and incidents; demotion remains a human governance decision.
-- `app/api/intelligence.py`: evaluation job enqueue, evaluation/champion/drift reads and explicit demotion.
-- `app/api/validation.py`: validation job orchestration and data freshness/status summary.
+- Chronological train/validation/test splits, leakage checks and embargo rules.
+- Deterministic training with training-only scaler fit and out-of-sample metrics.
+- Model lifecycle with independent review, explicit deployment approval and rollback.
+- Deterministic replay, champion/challenger proof gates, drift observations and governance incidents.
+- Existing worker handlers, `StrategyEvaluation`, `DatasetVersion`, champion records and API routes remain the canonical execution and persistence path.
 
-## Integration gaps
+## Implemented in this increment
 
-1. The learning model lifecycle and the strategy champion lifecycle are separate abstractions. Their relationship, artifact lineage and promotion hand-off need an explicit contract.
-2. A synthetic dataset or harness result must never be promoted as real-market proof. Dataset hash/version and source freshness must follow every evaluation.
-3. Evaluation jobs, replay results, candidate records, promotion events and drift incidents need one traceable correlation chain.
-4. Drift observations do not automatically demote champions, correctly; the remaining integration must surface incidents and request human review without bypassing governance.
-5. Existing tests are present, but the current branch head has no verified CI result. No tests are claimed passed in this report.
+- Added a shared worker-side dataset evidence gate before champion evaluation and drift observation.
+- The gate requires a `verified` dataset version, a valid 64-character hexadecimal content hash, non-empty source lineage matching the reconstructed series, matching division/symbol identity and at least two observations.
+- A failed champion evidence gate records a blocked research task and returns a skipped worker result with the dataset version/hash and reason. Drift is likewise skipped rather than creating an observation from invalid evidence.
+- Added focused regression tests for valid lineage, partial dataset status, malformed hashes, source mismatch and cross-symbol/division data.
+- Historical research data is not rejected merely because its retrieval timestamp is old: historical backtests are expected to use older observations. Freshness must be evaluated against the data cadence for live decisions; this worker gate protects provenance and quality, not live execution authority.
 
-## Next implementation order
+## Remaining acceptance gates
 
-- Define and test the link between validated learning artifacts and existing strategy evaluation records; do not create a second model registry.
-- Enforce dataset lineage, source status and point-in-time split metadata at the boundary where a worker evaluates a candidate.
-- Make promotion consume the persisted evaluation and its dataset hash/version only; preserve the existing proof gates.
-- Add fault tests for stale data, synthetic-only evidence, missing lineage, failed review, rollback and drift incidents.
-- Add one end-to-end test from dataset selection through evaluation, review, promotion decision and drift review using the existing worker/API architecture.
+1. Execute the new dataset evidence tests and existing worker/champion/drift tests on the exact branch head.
+2. Link the training artifact hash/version to the persisted strategy evaluation and promotion trace where a supported artifact is actually produced; do not fabricate a trained-model artifact for strategy-only evaluations.
+3. Confirm lineage and freshness metadata remain visible through evaluation, promotion, rollback and drift API reads.
+4. Add end-to-end worker evidence and pass exact-head backend CI.
+5. Keep human governance and the Risk Guardian boundary: champion promotion is research designation only, never live permission.
 
-**Acceptance:** Stage 8 remains PARTIAL until the integration and exact-head CI are evidenced. No automatic live authority follows from model accuracy or champion status.
+**Acceptance:** Stage 8 is still PARTIAL until exact-head tests, full lineage trace and CI are evidenced.
