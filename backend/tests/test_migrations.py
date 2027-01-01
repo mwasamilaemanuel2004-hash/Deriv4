@@ -77,6 +77,20 @@ class MigrationTests(unittest.TestCase):
                 declared_columns = {column.name for column in table.columns}
                 self.assertEqual(migrated_columns, declared_columns, f"column drift in {table_name}")
 
+    def test_agent_task_runs_have_a_durable_parent_correlation_index(self) -> None:
+        with engine.connect() as connection:
+            inspector = inspect(connection)
+            columns = {column["name"] for column in inspector.get_columns("agent_task_runs")}
+            self.assertIn("correlation_id", columns)
+            indexes = {
+                item["name"]: tuple(item["column_names"])
+                for item in inspector.get_indexes("agent_task_runs")
+            }
+            self.assertEqual(
+                indexes["ix_agent_task_runs_correlation_started"],
+                ("correlation_id", "started_at"),
+            )
+
     def test_live_state_tables_are_scoped_to_a_broker_connection(self) -> None:
         with engine.connect() as connection:
             inspector = inspect(connection)
