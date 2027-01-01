@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qsl, urlsplit
+from unittest.mock import patch
 
 import support  # noqa: F401  (must be imported before app modules)
 
@@ -299,6 +300,43 @@ class VerifyTests(ConnectionCase):
         with SessionLocal() as db, self.assertRaises(connections.ConnectionError) as caught:
             connections.verify(db, user_id=self.user_id, venue="binance", environment="live")
         self.assertEqual(caught.exception.code, "connection_missing")
+
+    def test_mt5_verification_uses_the_selected_demo_environment(self) -> None:
+        with SessionLocal() as db:
+            connections.connect(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                credentials={"login": "123456", "password": "secret", "server": "Broker-Demo"},
+                now=NOW,
+            )
+            fake_client = type(
+                "FakeMt5Client",
+                (),
+                {
+                    "fetch_account": lambda _self, _credentials: venues.VenueAccount(
+                        venue="mt5",
+                        account_id="mt5:123456@Broker-Demo",
+                        currency="USD",
+                        balances=(venues.Balance(asset="USD", free=Decimal("1000")),),
+                        can_trade=True,
+                        is_virtual=True,
+                    )
+                },
+            )()
+            with patch("app.accounts.venues.client_for", return_value=fake_client) as factory:
+                view = connections.verify(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="demo",
+                    now=NOW,
+                )
+        factory.assert_called_once_with("mt5", None, environment="demo")
+        self.assertEqual(view.status, connections.STATUS_CONNECTED)
+        self.assertTrue(view.can_trade)
+        self.assertTrue(view.is_virtual)
 
     def test_verification_is_audited(self) -> None:
         self.connect()
