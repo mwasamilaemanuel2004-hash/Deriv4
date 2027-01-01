@@ -142,27 +142,29 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
                 "detail": "no MT5 terminal bridge is implemented; MT5 needs a Windows host with the official terminal and Python package",
             }
         elif method is scopes.ConnectionMethod.OAUTH2:
+            oauth_supported = "OAuth2" in spec.required_method or "OAuth 2" in spec.required_method
             methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
+                "status": NOT_IMPLEMENTED if oauth_supported else UNAVAILABLE,
                 "detail": (
                     "provider requires an OAuth2 authorization/token lifecycle; it is not implemented"
-                    if "OAuth2" in spec.required_method or "OAuth 2" in spec.required_method
-                    else "no provider-specific OAuth2 client flow is implemented"
+                    if oauth_supported
+                    else "no provider-specific OAuth2 path is documented"
                 ),
             }
         elif method is scopes.ConnectionMethod.SDK:
+            sdk_supported = "SDK" in spec.required_method
             methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
+                "status": NOT_IMPLEMENTED if sdk_supported else UNAVAILABLE,
                 "detail": (
                     "official provider SDK integration is not implemented"
-                    if "SDK" in spec.required_method
-                    else "no provider-specific SDK integration is documented or implemented"
+                    if sdk_supported
+                    else "no provider-specific SDK path is documented"
                 ),
             }
         elif method is scopes.ConnectionMethod.NO_API:
             terminal_supported = spec.group == "terminal" or "MT5" in spec.required_method
             methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
+                "status": NOT_IMPLEMENTED if terminal_supported else UNAVAILABLE,
                 "detail": (
                     "broker-approved MT5 terminal bridge only; requires a dedicated Windows host and owner credentials"
                     if terminal_supported
@@ -186,8 +188,8 @@ def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
     """Catalogued-only providers have no verified provider-specific connection implementation."""
     return {
         method.value: {
-            "status": NOT_IMPLEMENTED,
-            "detail": "catalogued only; no provider-specific connection method is implemented or verified",
+            "status": UNAVAILABLE if method in (scopes.ConnectionMethod.NO_API, scopes.ConnectionMethod.OAUTH2, scopes.ConnectionMethod.SDK) else NOT_IMPLEMENTED,
+            "detail": "catalogued only; provider-specific connection method is not verified",
         }
         for method in scopes.ConnectionMethod
     }
