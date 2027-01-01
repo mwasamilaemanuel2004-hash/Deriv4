@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.hmaca import capability, discovery
-from app.models import User
+from app.models import AgentTaskRun, User
 from app.orchestration import supervisor as delegation
 from app.security.rbac import require_permission
 from app.workers import recovery
@@ -151,3 +151,49 @@ def delegate_objective(body: ObjectiveDelegateIn, actor: AgentOperator) -> dict[
     except delegation.DelegationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return report.as_dict()
+
+
+@router.get("/traces/{correlation_id}", response_model=dict[str, object])
+def coordinated_trace(
+    correlation_id: str,
+    db: DbSession,
+    actor: RegistryReader,
+) -> dict[str, object]:
+    """Return only the requesting user's durable tasks for one parent trace."""
+    if len(correlation_id) != 32 or any(
+        character not in "0123456789abcdef" for character in correlation_id.lower()
+    ):
+        raise HTTPException(status_code=422, detail="invalid correlation ID")
+
+    runs = (
+        db.query(AgentTaskRun)
+        .filter(
+            AgentTaskRun.correlation_id == correlation_id.lower(),
+            AgentTaskRun.user_id == actor.id,
+        )
+        .order_by(AgentTaskRun.started_at.asc(), AgentTaskRun.id.asc())
+        .limit(101)
+        .all()
+    )
+    if not runs:
+        raise HTTPException(status_code=404, detail="trace not found")
+
+    return {
+        "correlation_id": correlation_id.lower(),
+        "task_count": min(len(runs), 100),
+        "truncated": len(runs) > 100,
+        "tasks": [
+            {
+                "task_key": run.task_key,
+                "agent_id": run.agent_id,
+                "objective": run.objective,
+                "status": run.status,
+                "step_count": run.step_count,
+                "steps": run.steps,
+                "error": run.error,
+                "started_at": run.started_at.isoformat(),
+                "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            }
+            for run in runs[:100]
+        ],
+    }
