@@ -13,8 +13,8 @@ from dataclasses import dataclass as _dc
 
 from sqlalchemy.orm import Session
 
-from app.accounts import venues
-from app.execution.contracts import ExecutionAdapter, ExecutionMode
+from app.accounts import health as connection_health, venues
+from app.execution.contracts import ExecutionAdapter, ExecutionMode, VenueHealth
 from app.execution.credentials import CredentialUnavailable, trading_credential
 from app.execution.gateway import GatewayError
 from app.execution.providers import build_live_adapter
@@ -130,7 +130,26 @@ def resolve_account_context(
         venue=venue,
         environment=environment,
         label=label,
-        connection_id=connection_id,
+        connection_id=credential.connection_id,
         base_url=base_url,
     )
+    observed = connection_health.current(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=credential.connection_id,
+    )
+    if observed is not None and hasattr(adapter, "update_health"):
+        connected = observed.get("status") == connection_health.CONNECTED and not observed.get("stale", True)
+        adapter.update_health(
+            VenueHealth(
+                connected=connected,
+                reason=(
+                    "selected connection has a fresh successful provider probe"
+                    if connected
+                    else str(observed.get("failure_reason") or "selected connection health is stale or not connected")
+                ),
+            )
+        )
     return ScopedAccount(context=context, adapter=adapter)
