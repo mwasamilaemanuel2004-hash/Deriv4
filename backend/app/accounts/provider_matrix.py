@@ -211,6 +211,14 @@ def _venue_rows(spec) -> list[Capability]:
     adapter_evidence = (
         f"app/accounts/venues.py VenueSpec({venue})" if spec.implemented else (spec.blocker or "no client")
     )
+    # VenueSpec.supports_orders describes provider capability, not shipped execution code.
+    # Only adapters wired through build_live_adapter may be counted as implemented here.
+    execution_adapter = venue in {"binance"}
+    execution_evidence = (
+        "app/execution/providers/__init__.py BinanceAccountAdapter"
+        if execution_adapter
+        else "no provider-specific execution adapter is wired in build_live_adapter"
+    )
     statuses: dict[str, tuple[str, str]] = {
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
@@ -225,23 +233,29 @@ def _venue_rows(spec) -> list[Capability]:
             if instruments.cached(venue)
             else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
         ),
-        "submit": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
-        "order_lookup": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
-        "cancel": (IMPLEMENTED, "supports_orders")
-        if spec.supports_orders
-        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "submit": (IMPLEMENTED, execution_evidence)
+        if execution_adapter
+        else (NOT_IMPLEMENTED, execution_evidence),
+        "order_lookup": (IMPLEMENTED, execution_evidence)
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "no provider-specific order lookup adapter is wired"),
+        "cancel": (IMPLEMENTED, execution_evidence)
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "no provider-specific cancellation adapter is wired"),
         "balance": (IMPLEMENTED, "VenueClient balance")
         if spec.implemented
         else (NOT_IMPLEMENTED, "no client"),
-        "executions": (NOT_IMPLEMENTED, "fills are not read back; port Phase 8 execution work in stage 3"),
-        "positions": (NOT_IMPLEMENTED, "positions are not synchronised yet"),
-        "reconciliation": (NOT_IMPLEMENTED, "port the Phase 7/8 reconciliation worker in stage 2"),
-        "fees": (NOT_IMPLEMENTED, "fees are not parsed from fills"),
-        "funding": (UNAVAILABLE, "no provider publishes a third-party funding API"),
+        "executions": (IMPLEMENTED, execution_evidence)
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "no provider-specific fills adapter is wired"),
+        "positions": (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
+        "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
+        "fees": (IMPLEMENTED, execution_evidence)
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "provider fee/fill adapter is not wired"),
+        "funding": (NOT_IMPLEMENTED, "no funding or transfer adapter is implemented; withdrawal remains prohibited"),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
 
