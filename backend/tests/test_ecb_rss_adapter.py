@@ -66,6 +66,14 @@ class EcbRssAdapterTests(unittest.TestCase):
         with self.assertRaisesRegex(EcbFeedError, "ECB_UNEXPECTED_CONTENT_TYPE"):
             fetch_press_releases(opener=lambda *_a, **_k: FakeResponse(rss(), "text/html"))
 
+    def test_rejects_document_type_and_external_entity_declarations(self) -> None:
+        hostile = (
+            b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b'<rss version="2.0"><channel><item><title>&xxe;</title></item></channel></rss>'
+        )
+        with self.assertRaisesRegex(EcbFeedError, "ECB_INVALID_XML"):
+            fetch_press_releases(opener=lambda *_a, **_k: FakeResponse(hostile))
+
     def test_classifies_rate_limit_without_retrying(self) -> None:
         calls = 0
 
