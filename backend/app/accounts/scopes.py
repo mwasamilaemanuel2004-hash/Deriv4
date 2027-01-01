@@ -150,7 +150,11 @@ def capabilities_for(spec: VenueSpec) -> ProviderAccountCapabilities:
     if spec.implemented:
         supported |= READ_SCOPES - {Scope.READ_TRANSACTIONS}
         if spec.execution_adapter:
-            supported |= {Scope.TRADE, Scope.CANCEL_ORDERS, Scope.CLOSE_POSITIONS}
+            supported.add(Scope.TRADE)
+            if spec.supports_orders:
+                supported.add(Scope.CANCEL_ORDERS)
+            if spec.supports_position_close:
+                supported.add(Scope.CLOSE_POSITIONS)
     return ProviderAccountCapabilities(
         venue=spec.venue,
         title=spec.title,
