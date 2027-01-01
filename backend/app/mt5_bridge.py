@@ -81,7 +81,7 @@ def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] 
     secret = _setting("mt5_bridge_secret")
     if not secret:
         raise Mt5BridgeError("Set MT5_BRIDGE_SECRET; the bridge must use the same value.")
-    request_payload = {**payload, "credentials": _credentials(credentials)}
+    request_payload = {**payload, "credentials": _credentials(credentials), "environment": mode}
     body = json.dumps(request_payload, separators=(",", ":"), sort_keys=True)
     signature = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
     try:
@@ -111,6 +111,9 @@ async def account(credentials: Mapping[str, str], mode: str = "demo") -> dict:
         "equity": money(payload.get("equity"), "equity"),
         "margin": money(payload.get("margin", "0"), "margin"),
         "free_margin": money(payload.get("free_margin", "0"), "free_margin"),
+        "trade_allowed": bool(payload.get("trade_allowed", False)),
+        "trade_expert": bool(payload.get("trade_expert", False)),
+        "trade_mode": int(payload.get("trade_mode", -1)),
         "currency": payload.get("currency"),
         "trade_allowed": bool(payload.get("trade_allowed", False)),
         "trade_expert": bool(payload.get("trade_expert", False)),
