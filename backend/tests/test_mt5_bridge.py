@@ -10,7 +10,8 @@ import support  # noqa: F401
 
 from app.config import settings
 from app.mt5_bridge import Mt5BridgeError, Mt5DataError, _credentials, _post, money, volume
-from app.accounts.venues import Mt5Client, VenueUnavailable
+from app.accounts.venues import Mt5Client
+from app.execution.providers import Mt5AccountAdapter, VenueUnavailable
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
@@ -114,6 +115,30 @@ class Mt5BridgeContractTests(unittest.TestCase):
                 Mt5Client(environment="demo").fetch_account(
                     {"login": "123456", "password": "secret", "server": "Broker-Demo"}
                 )
+
+    def test_mt5_execution_adapter_uses_terminal_symbol_rules_but_has_no_verified_claims(self):
+        async def fake_symbols(credentials, mode):
+            self.assertEqual(credentials["server"], "Broker-Demo")
+            self.assertEqual(mode, "demo")
+            return [{
+                "symbol": "EURUSD",
+                "digits": 5,
+                "volume_min": "0.01",
+                "volume_max": "100",
+                "volume_step": "0.01",
+            }]
+
+        with patch("app.execution.providers.mt5_symbols", side_effect=fake_symbols):
+            adapter = Mt5AccountAdapter(
+                {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+                environment="demo",
+            )
+            rules = adapter.instrument_rules("EURUSD")
+        self.assertIsNotNone(rules)
+        self.assertEqual(rules.tick_size, money("0.00001", "tick"))
+        self.assertEqual(rules.quantity_step, money("0.01", "step"))
+        self.assertEqual(adapter.capabilities(), ())
+        self.assertFalse(adapter.health().connected)
 
     def test_mt5_client_does_not_claim_trading_when_terminal_disallows_it(self):
         async def fake_account(credentials, mode):
