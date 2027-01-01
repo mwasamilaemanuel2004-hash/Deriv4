@@ -39,6 +39,7 @@ from app.security.crypto import decrypt_token, encrypt_token
 
 #: A connection older than this is no longer evidence of anything.
 FRESHNESS = timedelta(hours=24)
+POSITION_FRESHNESS = timedelta(minutes=15)
 
 STATUS_UNCONFIGURED = "unconfigured"
 STATUS_CONFIGURED = "configured_unverified"
@@ -541,8 +542,8 @@ def _read_provider_rows(
     if verified_at.tzinfo is None:
         verified_at = verified_at.replace(tzinfo=UTC)
     age = datetime.now(UTC) - verified_at
-    if age < -timedelta(seconds=60) or age > FRESHNESS:
-        raise ConnectionError("connection_stale", "the selected provider connection verification is stale")
+    if age < -timedelta(seconds=60) or age > POSITION_FRESHNESS:
+        raise ConnectionError("connection_stale", "the selected provider connection verification is stale for live position/order reads")
     try:
         credentials = json.loads(decrypt_token(row.encrypted_credentials))
     except Exception as exc:  # noqa: BLE001 - never expose ciphertext or credential material
