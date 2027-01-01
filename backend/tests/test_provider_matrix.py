@@ -205,6 +205,7 @@ def test_all_catalogued_brokers_and_exchanges_live_in_the_single_venue_registry(
         "tickmill", "admirals", "hfm", "avatrade", "roboforex",
     }
     assert expected <= set(VENUES)
+    assert len(VENUES) == 35
     assert set(provider_matrix.provider_ids()) == set(VENUES)
     assert len(provider_matrix.provider_ids()) == len(VENUES)
     for provider_id in expected:
