@@ -10,9 +10,9 @@ from app.accounts import health
 from app.config import settings
 from app.execution import readiness
 from app.execution.context import resolve_account_context
-from app.execution.contracts import ExecutionCapability
+from app.execution.contracts import ExecutionCapability, VenueHealth
 from app.database import SessionLocal
-from app.models import BrokerConnection, LiveActivation, User
+from app.models import BrokerConnection, ConnectionHealth, LiveActivation, User
 
 
 class ConnectionScopedHealthTests(unittest.TestCase):
