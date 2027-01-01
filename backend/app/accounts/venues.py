@@ -422,6 +422,25 @@ class BinanceClient:
             raw_status=str(body.get("accountType", "")),
         )
 
+    def fetch_orders(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
+        """Read all open spot orders for this account using Binance's signed openOrders endpoint."""
+        api_key = credentials.get("api_key", "").strip()
+        api_secret = credentials.get("api_secret", "").strip()
+        if not api_key or not api_secret:
+            raise CredentialIncomplete("binance needs an api_key and an api_secret")
+        query = urlencode(sorted({"timestamp": int(time.time() * 1000), "recvWindow": 5000}.items()))
+        signature = hmac.new(api_secret.encode(), query.encode(), hashlib.sha256).hexdigest()
+        status, body = _request(
+            self.base_url,
+            f"/api/v3/openOrders?{query}&signature={signature}",
+            headers={"X-MBX-APIKEY": api_key, "Accept": "application/json"},
+        )
+        if status != 200:
+            raise _status_error(self.venue, status, _as_dict(body))
+        if not isinstance(body, list):
+            raise VenueUnavailable("binance answered openOrders without an order list")
+        return tuple(_as_dict(item) for item in body if isinstance(item, dict))
+
 
 class OkxClient:
     """OKX unified account. Signed with base64(HMAC-SHA256(timestamp+method+path))."""
