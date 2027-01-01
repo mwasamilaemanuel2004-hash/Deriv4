@@ -5,7 +5,7 @@ from sqlalchemy import inspect, text
 
 from app.database import Base, SessionLocal, engine
 from app.migrations import run_migrations
-from app.models import BrokerConnection, ConnectionHealth, LiveActivation, User
+from app.models import BrokerConnection, ConnectionHealth, LiveActivation, TradingAccount, User
 from app.security import hash_password
 
 PLATFORM_TABLES = {
@@ -150,6 +150,70 @@ class MigrationTests(unittest.TestCase):
             self.assertIsNone(activation.connection_id)
             self.assertFalse(activation.active)
             self.assertIn("ambiguous", activation.note)
+
+    def test_trading_accounts_are_scoped_to_connections_without_guessing_legacy_links(self) -> None:
+        support.alembic("downgrade", "0031")
+        with SessionLocal() as db:
+            user = User(email="trading-account-scope@example.com", password_hash=hash_password("password1234"))
+            db.add(user)
+            db.flush()
+            first = BrokerConnection(
+                user_id=user.id,
+                provider="binance",
+                environment="live",
+                label="first",
+                status="connected",
+                encrypted_credentials="encrypted-one",
+            )
+            second = BrokerConnection(
+                user_id=user.id,
+                provider="binance",
+                environment="live",
+                label="second",
+                status="connected",
+                encrypted_credentials="encrypted-two",
+            )
+            db.add_all([first, second])
+            db.flush()
+            user_id, first_id, second_id = user.id, first.id, second.id
+            db.execute(
+                text(
+                    "INSERT INTO trading_accounts "
+                    "(user_id, account_type, login_id, currency, encrypted_token) "
+                    "VALUES (:user_id, 'LIVE', 'legacy-account', 'USD', '')"
+                ),
+                {"user_id": user_id},
+            )
+            db.commit()
+
+        support.alembic("upgrade", "head")
+        with SessionLocal() as db:
+            legacy = db.query(TradingAccount).filter_by(user_id=user_id, connection_id=None).one()
+            self.assertEqual(legacy.login_id, "legacy-account")
+            db.add_all(
+                [
+                    TradingAccount(
+                        user_id=user_id,
+                        connection_id=first_id,
+                        account_type="LIVE",
+                        login_id="binance:first",
+                        currency="USDT",
+                        encrypted_token="",
+                    ),
+                    TradingAccount(
+                        user_id=user_id,
+                        connection_id=second_id,
+                        account_type="LIVE",
+                        login_id="binance:second",
+                        currency="USDT",
+                        encrypted_token="",
+                    ),
+                ]
+            )
+            db.commit()
+            accounts = db.query(TradingAccount).filter_by(user_id=user_id).all()
+            self.assertEqual(len(accounts), 3)
+            self.assertEqual({row.connection_id for row in accounts if row.connection_id is not None}, {first_id, second_id})
 
     def test_head_revision_is_recorded(self) -> None:
         with engine.connect() as connection:
