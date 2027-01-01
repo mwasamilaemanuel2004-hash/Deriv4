@@ -446,6 +446,11 @@ class ExecutionGateway:
         if order is None or order.user_id != user_id:
             raise GatewayError("order_not_found", f"no order {order_id}")
         state = self._state(order)
+        if state is OrderState.CANCEL_PENDING:
+            raise GatewayError(
+                "cancel_pending",
+                "the previous cancellation is unresolved; refresh provider status before retrying",
+            )
         if not lifecycle.is_working(state):
             raise GatewayError("order_not_cancellable", f"order is {state.value}")
         adapter = self._adapter_for_order(session, order)
