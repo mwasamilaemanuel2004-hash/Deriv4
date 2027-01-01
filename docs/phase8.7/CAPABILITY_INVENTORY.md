@@ -5,7 +5,7 @@ No row is VERIFIED without a provider response.
 
 | Capability | Location | What actually works | Evidence | Status | Missing | Action | Dependency | Stage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Provider catalogue (17 venues) | `app/accounts/venues.py` | one `VenueSpec` per provider, permissions, environments, blockers | `tests/test_provider_matrix.py` | IMPLEMENTED | 35-provider catalogue not audited one by one | EXTEND | — | 4 |
+| Provider catalogue (35 venues) | `app/accounts/venues.py` | one authoritative `VENUES` registry for 35 exchanges/brokers/terminals; documented connection requirements, permissions, environments and blockers | `tests/test_provider_matrix.py`, `tests/test_connection_scopes.py` | IMPLEMENTED + TESTED | provider-specific adapters and sandbox evidence remain outstanding for most providers | EXTEND | provider credentials / official host requirements | 4 |
 | Capability registry / provider matrix | `app/accounts/provider_matrix.py` | per-capability status + evidence string, `/provider-matrix` | stage 1 tests | IMPLEMENTED | live rows for most providers are `DATA_REQUIRED` | EXTEND | provider evidence | 4 |
 | Connection health | `app/accounts/health.py` | 8 statuses, latency, staleness, bounded reasons, persistence | 30 stage 1.2 tests | IMPLEMENTED | scheduled sweep, history table | EXTEND | — | 2 |
 | Credential rotation + audit | `app/accounts/connections.py`, `credential_audit` | re-encrypt via the single crypto service, audit trail | stage 1.2 tests | IMPLEMENTED | provider-side rotation (does not exist at Binance) | REUSE | — | — |
@@ -19,9 +19,9 @@ No row is VERIFIED without a provider response.
 | Withdrawal prohibition | `app/security/withdrawal.py`, `orchestration/delegation.py` | server-side guard, WITHDRAW unconstructible, tool guard | 6 stage 1.4 tests | IMPLEMENTED | call sites outside delegation not yet exhaustive | EXTEND | — | 1.4 |
 | Internal transfer | `delegation.SEPARATELY_AUTHORIZED_OPERATIONS` | refused unless separately authorized | stage 1.4 tests | PARTIAL | no provider funding adapter exists | CREATE | funding API research | 4 |
 | Deposit discovery | `app/accounts/scopes.py` claims none | correctly reports unsupported | scopes tests | DATA_REQUIRED | no funding adapter | CREATE | provider docs | 4 |
-| MT4/MT5 terminal bridge | none found | nothing | — | BLOCKED | no bridge client exists | CREATE | local connector design | 4 |
+| MT5 terminal bridge | `app/mt5_bridge.py`, `integrations/mt5_bridge/bridge.py` | signed reference prototype for account/quote/market order; not bound to a per-connection worker and not wired into the execution adapter | `docs/phase8.7/MT5_TERMINAL_GATEWAY.md` | BLOCKED / UNAVAILABLE | Windows host, isolated per-account worker, full order/fill/position lifecycle, reconciliation and broker demo evidence | UPGRADE | dedicated Windows host + broker demo credentials | 4 |
 | Browser/desktop connectivity | `ConnectionMethod.BROWSER` vocabulary only | enumeration only | scopes tests | BLOCKED | no automation service | CREATE | — | 4 |
-| MCP server/tool discovery | integration config fields only | nothing verified | — | BLOCKED | no client, no auth, no audit | CREATE | — | 4 |
+| MCP server/tool discovery | integration config fields only | method is enumerated in provider matrix; no authenticated MCP client/tool registry integration is implemented | provider matrix tests | NOT_IMPLEMENTED | server discovery, user-scoped auth, tool allowlist, audit, risk-bound execution | CREATE | approved MCP server + security contract | 4 |
 | LLM routing | `app/llm/{router,providers,config}.py` | configured providers, availability by response | llm tests | PARTIAL | multi-provider roles, health, fallback scoring | EXTEND | — | 5 |
 | Quant engines | `app/quant/` (stochastic, volatility, …) | deterministic maths, no LLM | quant tests | IMPLEMENTED | expand per directive | EXTEND | — | 5 |
 | Mother Brain | routing + advisory decisions | DATA→INTELLIGENCE→STRATEGY→HARD RISK→EXECUTION | brain tests | PARTIAL | live routing enabled now, but no verified venue | EXTEND | provider evidence | 3 |
