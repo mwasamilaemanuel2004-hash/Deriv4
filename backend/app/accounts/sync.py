@@ -35,6 +35,8 @@ class AccountState:
     quote_asset: str
     captured_at: datetime
     source: str
+    risk_snapshot_complete: bool = False
+    risk_snapshot_reason: str = "DATA_REQUIRED"
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -46,6 +48,8 @@ class AccountState:
             "quote_asset": self.quote_asset,
             "captured_at": self.captured_at.isoformat(),
             "source": self.source,
+            "risk_snapshot_complete": self.risk_snapshot_complete,
+            "risk_snapshot_reason": self.risk_snapshot_reason,
         }
 
 
@@ -89,21 +93,31 @@ def sync_account_state(
     selected_quote_asset = quote_asset or (
         "USDT" if venues.spec_for(venue).division is MarketDivision.CRYPTO else account.currency or "USD"
     )
-    holdings = sum((free + locked for free, locked in balances.values()), Decimal("0"))
     quote_free = balances.get(selected_quote_asset, (Decimal("0"), Decimal("0")))[0]
-    session.add(
-        PortfolioSnapshot(
-            account_id=account.id,
-            equity=quote_free,
-            cash=quote_free,
-            gross_exposure=holdings,
-            drawdown=Decimal("0"),
-            currency=selected_quote_asset,
-            taken_at=captured_at,
-            provenance=f"provider:{venue}:{scoped.context.connection_id}",
+    non_quote_assets = {
+        asset: free + locked
+        for asset, (free, locked) in balances.items()
+        if asset != selected_quote_asset and free + locked > 0
+    }
+    # Do not sum BTC, ETH, USD and other units into one exposure number. A risk snapshot is
+    # written only when the connector has a single quote-currency cash balance and no
+    # unpriced holdings; otherwise balances are returned but live risk remains DATA_REQUIRED.
+    snapshot_complete = not non_quote_assets and venues.spec_for(venue).division is MarketDivision.CRYPTO
+    snapshot_reason = "cash_only_quote_asset" if snapshot_complete else "non_quote_assets_require_pricing_or_positions"
+    if snapshot_complete:
+        session.add(
+            PortfolioSnapshot(
+                account_id=account.id,
+                equity=quote_free,
+                cash=quote_free,
+                gross_exposure=Decimal("0"),
+                drawdown=Decimal("0"),
+                currency=selected_quote_asset,
+                taken_at=captured_at,
+                provenance=f"provider:{venue}:{scoped.context.connection_id}",
+            )
         )
-    )
-    session.commit()
+        session.commit()
     return AccountState(
         user_id=user_id,
         venue=venue,
@@ -113,6 +127,8 @@ def sync_account_state(
         quote_asset=selected_quote_asset,
         captured_at=captured_at,
         source=f"provider:{venue}",
+        risk_snapshot_complete=snapshot_complete,
+        risk_snapshot_reason=snapshot_reason,
     )
 
 
