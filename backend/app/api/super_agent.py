@@ -149,6 +149,7 @@ def _catalog_payload(access: Access | None) -> dict[str, object]:
             if access.entitlement.expires_at is None
             else access.entitlement.expires_at.isoformat(),
         },
+        "skills": catalog.domain_skill_catalog(),
         "financial_permissions": sorted(catalog.FINANCIAL_PERMISSIONS),
         "financial_note": (
             "Super Agent never grants trade.write or trade.live. Execution authorization is a separate "
