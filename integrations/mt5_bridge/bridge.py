@@ -426,7 +426,7 @@ def pending_order(
 def cancel_order(ticket: str) -> dict:
     """Cancel one pending order by its exact MT5 ticket."""
     terminal = _require_terminal()
-    if not str(ticket).isdigit():
+    if not str(ticket).isdigit() or int(ticket) <= 0:
         return {"ok": False, "error": "ticket must be a positive integer"}
     _require_trade_permission(terminal)
     rows = terminal.orders_get()
@@ -444,7 +444,7 @@ def cancel_order(ticket: str) -> dict:
 def close_position(ticket: str) -> dict:
     """Close one exact position at the current opposite-side quote."""
     terminal = _require_terminal()
-    if not str(ticket).isdigit():
+    if not str(ticket).isdigit() or int(ticket) <= 0:
         return {"ok": False, "error": "ticket must be a positive integer"}
     _require_trade_permission(terminal)
     rows = terminal.positions_get()
@@ -484,7 +484,7 @@ def close_position(ticket: str) -> dict:
 def modify_position(ticket: str, stop_loss: str, take_profit: str) -> dict:
     """Modify protective SL/TP on one exact open position after broker price-step validation."""
     terminal = _require_terminal()
-    if not str(ticket).isdigit():
+    if not str(ticket).isdigit() or int(ticket) <= 0:
         return {"ok": False, "error": "position ticket must be a positive integer"}
     _require_trade_permission(terminal)
     rows = terminal.positions_get()
