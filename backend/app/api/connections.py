@@ -195,6 +195,13 @@ def set_live_activation(
     from app.models import LiveActivation
     from app.security.audit import record_audit
 
+    if payload.active:
+        expected = f"LIVE:{venue}:{environment}"
+        if payload.confirm != expected:
+            raise HTTPException(
+                status_code=400,
+                detail={"code": "confirmation_required", "message": f"confirm with {expected}"},
+            )
     state = readiness.evaluate(
         db, user_id=writer.id, venue=venue, environment=environment, connection_id=connection_id
     )
@@ -237,12 +244,6 @@ def set_live_activation(
             row = legacy
 
     if payload.active:
-        expected = f"LIVE:{venue}:{environment}"
-        if payload.confirm != expected:
-            raise HTTPException(
-                status_code=400,
-                detail={"code": "confirmation_required", "message": f"confirm with {expected}"},
-            )
         if state["state"] != readiness.LIVE_READY:
             raise HTTPException(
                 status_code=409,
