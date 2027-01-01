@@ -278,7 +278,11 @@ def set_live_activation(
         resource_type="live_activation",
         resource_id=f"{venue}:{environment}:{selected_connection_id}",
         outcome="success",
-        detail={"active": payload.active, "connection_id": selected_connection_id, "note": payload.note[:200]},
+        detail={
+            "active": payload.active,
+            "connection_id": selected_connection_id,
+            "note": payload.note[:200],
+        },
         db=db,
     )
     return readiness.evaluate(
