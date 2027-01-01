@@ -322,7 +322,9 @@ class VerifyTests(ConnectionCase):
             row = db.get(BrokerConnection, view.connection_id)
         self.assertIsNotNone(row)
         assert row is not None
-        self.assertEqual(row.metadata_json["account_details"]["margin"], "20")
+        details = row.metadata_json.get("account_details")
+        assert isinstance(details, dict)
+        self.assertEqual(details["margin"], "20")
 
     def test_a_valid_key_becomes_connected_with_the_venue_balances(self) -> None:
         self.connect()
