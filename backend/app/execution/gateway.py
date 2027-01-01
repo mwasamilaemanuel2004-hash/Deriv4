@@ -1378,6 +1378,10 @@ class ExecutionGateway:
                 "connection_not_found",
                 "the order's original broker connection is missing or no longer owned by this user",
             )
+        if not order.execution_mode:
+            raise GatewayError("execution_mode_invalid", "order has no persisted execution mode")
+        if not order.strategy_key:
+            raise GatewayError("strategy_missing", "order has no persisted strategy key for account scoping")
         try:
             mode = ExecutionMode(order.execution_mode)
         except ValueError as exc:
