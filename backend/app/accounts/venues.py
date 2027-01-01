@@ -903,6 +903,41 @@ class Mt5Client:
         except Mt5BridgeError as exc:
             raise VenueUnavailable(str(exc)) from exc
 
+    def fetch_funding_history(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
+        import asyncio
+        from datetime import UTC, datetime, timedelta
+
+        from app.mt5_bridge import Mt5BridgeError, history
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("MT5 funding history reads require a synchronous worker")
+        mode = "demo" if self.environment == "demo" else "live"
+        end = int(datetime.now(UTC).timestamp())
+        start = int((datetime.now(UTC) - timedelta(days=365)).timestamp())
+        funding_types = {2, 3, 4, 5, 6, 12}
+        names = {
+            2: "balance",
+            3: "credit",
+            4: "charge",
+            5: "correction",
+            6: "bonus",
+            12: "interest",
+        }
+        try:
+            payload = asyncio.run(history(start, end, credentials, mode))
+        except Mt5BridgeError as exc:
+            raise VenueUnavailable(str(exc)) from exc
+        deals = payload.get("deals", [])
+        return tuple(
+            {**row, "funding_kind": names[int(row.get("type", -1))]}
+            for row in deals
+            if isinstance(row, dict) and int(row.get("type", -1)) in funding_types
+        )
+
     def fetch_orders(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
         import asyncio
 
