@@ -255,3 +255,37 @@ A synthetic scenario proves the response logic, not a real provider capability. 
 9. Obtain owner-controlled sandbox credentials and MT5 Windows host evidence before provider verification.
 
 **Status discipline:** IMPLEMENTED means code exists; TESTED means a named test passed; VERIFIED means the capability was exercised against its real external dependency; ACTIVE means it is currently enabled under policy. Keep DATA_REQUIRED, UNAVAILABLE, UNVERIFIED and BLOCKED visible. Do not collapse these states into a green dashboard.
+
+
+## 11. First SA Grade implementation increment — 2027-01-01
+
+The first integration slice now has code changes on `phase-8.7`:
+
+### Execution lifecycle hardening
+- Submission adapter errors are classified; an ambiguous/unclassified submission is recorded as `UNKNOWN` and explicitly requires reconciliation before resubmission.
+- Malformed acknowledgements after a provider call are treated as `UNKNOWN`, because the side effect may already have occurred.
+- Fill lookup failures no longer crash the order lifecycle; malformed fills are rejected from local persistence.
+- Reconciliation reports malformed venue fills and provider read failures as critical discrepancies rather than silently accepting zero/missing state.
+- Status read failures preserve the last known order state.
+- Cancel exceptions retain `CANCEL_PENDING`; duplicate cancel requests are refused until provider status is refreshed.
+- A confirmed still-open provider status resolves `CANCEL_PENDING` back to `ACKNOWLEDGED`.
+
+### Coordinated objective delegation
+- Added deterministic objective decomposition inside the existing supervisor module; it selects only the existing market, quant and risk supervisor chains.
+- Added `POST /api/hmaca/delegate/objective`, protected by the existing `agents.write` permission.
+- Each coordinated request receives a shared correlation identifier, propagated into each persisted agent task key.
+- All tasks still run through `AgentRuntime` and their own policy enforcement. The combined report explicitly returns `executed=false` and `execution_permitted=false`.
+- This is an initial adaptive planner, not a claim of autonomous general intelligence or a finished dynamic DAG planner. Model-backed planning, runtime provider availability, evaluation, and multi-worker trace aggregation remain open.
+
+### Regression tests added (not yet run on this branch head)
+- Provider fill/status/cancel exceptions and malformed fill handling.
+- Uncertain cancellation, duplicate-cancel refusal and recovery after provider confirms the order is still open.
+- Objective-to-team selection, cross-chain coordination, correlation propagation and API permission checks.
+
+Commits for this increment:
+- `19f9b09`, `7aa0aa2`, `39f1096`, `5bb8a64`, `9bad5a7` — execution lifecycle and failure safety.
+- `f9cc272`, `681733b`, `6045a50`, `1b48ff7`, `16bb318`, `4667112` — lifecycle regression tests.
+- `220f7b1`, `14419dc`, `14a9f90` — bounded objective coordination and correlation propagation.
+- `989a34d`, `0dda9bd`, `c0df6be`, `aec986c` — supervisor and API regression tests.
+
+**Validation:** GitHub Actions has not reported a run for the latest commits in the available run lookup. These changes are `IMPLEMENTED / TESTS_ADDED / CI_UNVERIFIED`, not TESTED or VERIFIED. PR #16 remains draft and unmerged; `main` remains untouched.
