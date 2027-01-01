@@ -124,6 +124,8 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
     required = spec.required_method.lower()
     if spec.venue == "mt4":
         return (ConnectionMethod.MANUAL,)
+    if spec.venue == "deriv":
+        return (ConnectionMethod.WEBSOCKET,)
     if "oauth2" in required or "oauth 2" in required:
         return (ConnectionMethod.OAUTH2,)
     if "mt5" in required or spec.group == "terminal":
