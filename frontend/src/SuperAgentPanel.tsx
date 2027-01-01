@@ -157,8 +157,8 @@ export function SuperAgentPanel() {
                     <td><strong>{skill.label}</strong></td>
                     <td>{STATUS_LABELS[skill.status] ?? skill.status}</td>
                     <td>
-                      <span className={`system-badge ${skill.route_enabled ? "ok" : "neutral"}`}>
-                        {skill.route_enabled ? "available" : "not available"}
+                      <span className={`system-badge ${stateClass(skill.state)}`}>
+                        {STATE_LABELS[skill.state] ?? skill.state}
                       </span>
                     </td>
                     <td>{skill.requires_approval ? "explicit approval required" : "no external action granted"}</td>
