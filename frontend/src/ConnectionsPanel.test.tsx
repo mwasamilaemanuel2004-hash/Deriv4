@@ -210,6 +210,12 @@ describe("ConnectionsPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
     const confirmation = await screen.findByLabelText("Type LIVE:binance:demo to activate this account");
     fireEvent.change(confirmation, { target: { value: "LIVE:binance:demo" } });
+    await waitFor(() => {
+      expect(
+        (screen.getByRole("button", { name: /Activate live trading for this account/ }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false);
+    });
     fireEvent.click(screen.getByRole("button", { name: /Activate live trading for this account/ }));
     await waitFor(() => {
       expect(
