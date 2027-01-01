@@ -867,6 +867,23 @@ class Mt5Client:
             },
         )
 
+    def fetch_quote(self, credentials: Mapping[str, str], symbol: str) -> dict[str, object]:
+        import asyncio
+
+        from app.mt5_bridge import Mt5BridgeError, quote
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("MT5 quote reads require a synchronous worker, not a running event loop")
+        mode = "demo" if self.environment == "demo" else "live"
+        try:
+            return asyncio.run(quote(credentials, mode, symbol))
+        except Mt5BridgeError as exc:
+            raise VenueUnavailable(str(exc)) from exc
+
     def fetch_positions(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
         import asyncio
 
