@@ -845,8 +845,8 @@ class Mt5Client:
             venue=self.venue,
             account_id=f"mt5:{payload.get('login')}@{payload.get('server')}",
             currency=currency,
-            # Free margin plus used margin reconciles to provider-reported equity.
-            balances=(Balance(asset=currency, free=free_margin, locked=margin),),
+            # Balance is cash; equity and margin are separate provider-reported account details.
+            balances=(Balance(asset=currency, free=balance, locked=Decimal("0")),),
             can_trade=trade_allowed and trade_expert,
             is_virtual=mode == "demo",
             raw_status=f"server={payload.get('server')}; trade_mode={payload.get('trade_mode')}",
