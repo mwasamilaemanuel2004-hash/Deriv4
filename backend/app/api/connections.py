@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.accounts import connections, provider_matrix, venues
+from app.accounts import connections, provider_matrix as provider_matrix_module, venues
 from app.database import get_db
 from app.models import BrokerConnection, User
 from app.security.rbac import require_permission
@@ -47,7 +47,7 @@ class ConnectIn(BaseModel):
 def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
     """What each venue needs, and what it can be used for today."""
     return [
-        {**spec.as_dict(), "connection_methods": provider_matrix.connection_methods(spec)}
+        {**spec.as_dict(), "connection_methods": provider_matrix_module.connection_methods(spec)}
         for spec in venues.VENUES.values()
     ]
 
