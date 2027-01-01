@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import get_db
 from app.enums import MarketDivision
-from app.models import AuditEvent, User
+from app.models import AuditEvent, MarketEvent, User
 from app.news import store
 from app.news.classify import default_divisions
 from app.news.contracts import (
@@ -56,6 +56,7 @@ class AnalyzeIn(BaseModel):
     event_at: datetime | None = None
     consensus: str | None = Field(default=None, max_length=64)
     actual: str | None = Field(default=None, max_length=64)
+    correction_of: str | None = Field(default=None, min_length=1, max_length=32)
 
 
 def _item(body: AnalyzeIn) -> RawItem:
@@ -72,6 +73,7 @@ def _item(body: AnalyzeIn) -> RawItem:
         event_at=body.event_at,
         consensus=body.consensus,
         actual=body.actual,
+        correction_of=body.correction_of,
     )
 
 
@@ -270,8 +272,17 @@ def ingest_event(body: AnalyzeIn, db: Annotated[Session, Depends(get_db)], _: Op
     one.
     """
 
+    if body.correction_of is not None:
+        original = db.execute(
+            select(MarketEvent).where(MarketEvent.event_id == body.correction_of)
+        ).scalar_one_or_none()
+        if original is None:
+            raise HTTPException(status_code=404, detail="NEWS_CORRECTION_TARGET_NOT_FOUND")
+
     now = datetime.now(UTC)
     result = EventPipeline().ingest(_item(body), now=now)
+    if body.correction_of == result.record.event_id:
+        raise HTTPException(status_code=409, detail="NEWS_EVENT_CANNOT_CORRECT_ITSELF")
     stored, created = store.record_event(db, result.record)
     db.commit()
     return {
