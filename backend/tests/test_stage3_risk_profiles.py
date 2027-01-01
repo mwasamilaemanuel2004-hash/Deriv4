@@ -548,6 +548,7 @@ class GatewayApprovalTests(unittest.TestCase):
             approval = evaluate_order(
                 db,
                 user_id=self.user_id,
+                account_id=self.trading_account_id,
                 connection_id=self.trading_account_id,
                 venue="binance",
                 environment="live",
