@@ -360,7 +360,7 @@ class RiskGateTests(unittest.TestCase):
                     db,
                     user_id=self.user_id,
                     account_id=self.account_id,
-                    connection_id=self.account_id,
+                    connection_id=self.connection_id,
                     venue="binance",
                     environment="live",
                     strategy_key="breakout",
@@ -393,7 +393,7 @@ class RiskGateTests(unittest.TestCase):
                 ExecutionReconciliation(
                     provider="binance",
                     account_id=self.account_id,
-                    connection_id=self.account_id,
+                    connection_id=self.connection_id,
                     environment="live",
                     status="failed",
                     error_class="venue_error",
@@ -419,14 +419,14 @@ class RiskGateTests(unittest.TestCase):
         approval = self.evaluate()
         self.assertTrue(
             approval.matches(
-                self.intent(), user_id=self.user_id, connection_id=self.account_id, now=datetime.now(UTC)
+                self.intent(), user_id=self.user_id, connection_id=self.connection_id, now=datetime.now(UTC)
             )
         )
         self.assertFalse(
             approval.matches(
                 self.intent("0.002"),
                 user_id=self.user_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
         )
@@ -435,7 +435,7 @@ class RiskGateTests(unittest.TestCase):
         approval = self.evaluate()
         self.assertFalse(
             approval.matches(
-                self.intent(), user_id=self.user_id, connection_id=self.account_id + 1, now=datetime.now(UTC)
+                self.intent(), user_id=self.user_id, connection_id=self.connection_id + 1, now=datetime.now(UTC)
             )
         )
 
@@ -443,7 +443,7 @@ class RiskGateTests(unittest.TestCase):
         approval = self.evaluate()
         later = approval.expires_at + timedelta(seconds=1)
         self.assertFalse(
-            approval.matches(self.intent(), user_id=self.user_id, connection_id=self.account_id, now=later)
+            approval.matches(self.intent(), user_id=self.user_id, connection_id=self.connection_id, now=later)
         )
 
 
