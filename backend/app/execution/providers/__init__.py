@@ -285,6 +285,10 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             item for item in history.get("deals", []) if str(item.get("order", "")) == provider_order_id
         ]
         filled = sum((_decimal(item.get("volume")) for item in order_deals), Decimal("0"))
+        if state in (OrderState.FILLED, OrderState.PARTIALLY_FILLED) and filled <= 0:
+            raise ExecutionContractError(
+                f"MT5 order {provider_order_id} reports execution but has no matching deal evidence"
+            )
         remaining = max(Decimal("0"), initial - filled)
         return VenueOrderStatus(
             provider_order_id=provider_order_id,
