@@ -15,14 +15,6 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.orm import Session
 
 from app.accounts import instruments, venues
-from app.mt5_bridge import (
-    Mt5BridgeError,
-    cancel_order as mt5_cancel_order,
-    history as mt5_history,
-    place_market_order,
-    place_pending_order,
-    symbols as mt5_symbols,
-)
 from app.enums import MarketDivision, OrderState, OrderType
 from app.execution.adapters.live import LiveVenueAdapter, ack_for
 from app.execution.contracts import (
@@ -36,6 +28,14 @@ from app.execution.contracts import (
 )
 from app.execution.credentials import trading_credential
 from app.execution.providers import binance as binance_client
+from app.mt5_bridge import (
+    Mt5BridgeError,
+    cancel_order as mt5_cancel_order,
+    history as mt5_history,
+    place_market_order,
+    place_pending_order,
+    symbols as mt5_symbols,
+)
 
 
 def _rules_for(venue: str):
