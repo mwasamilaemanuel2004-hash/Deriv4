@@ -179,6 +179,16 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertTrue(view.can_trade)
         self.assertTrue(view.is_virtual)
 
+    def test_mt5_client_quote_uses_symbol_credentials_environment_order(self):
+        async def fake_quote(symbol, credentials, mode):
+            return {"symbol": symbol, "bid": Decimal("1.1000"), "ask": Decimal("1.1002")}
+
+        credentials = {"login": "123456", "password": "secret", "server": "Broker-Demo"}
+        with patch("app.mt5_bridge.quote", side_effect=fake_quote) as quote:
+            result = Mt5Client(environment="demo").fetch_quote(credentials, "EURUSD")
+        quote.assert_called_once_with("EURUSD", credentials, "demo")
+        self.assertEqual(result["symbol"], "EURUSD")
+
     def test_mt5_client_rejects_a_bridge_response_for_a_different_account(self):
         async def fake_account(credentials, mode):
             return {
