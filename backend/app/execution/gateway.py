@@ -67,7 +67,7 @@ from app.execution.sizing import SizingOutcome, size_position
 from app.intelligence import temperament as temperament_rules
 from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
-from app.models import Execution, ExecutionReconciliation, LiveActivation, Order, OrderEvent, Position
+from app.models import BrokerConnection, Execution, ExecutionReconciliation, LiveActivation, Order, OrderEvent, Position
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 from app.security.audit import record_audit
 
@@ -210,6 +210,24 @@ class ExecutionGateway:
         )
 
         if intent.mode is ExecutionMode.LIVE:
+            # Activation and health are currently provider/environment scoped. Until they are
+            # migrated to connection_id, fail closed when an owner has multiple same-provider
+            # accounts rather than letting one account's activation authorize another.
+            matching_connections = list(
+                session.scalars(
+                    select(BrokerConnection.id).where(
+                        BrokerConnection.user_id == user_id,
+                        BrokerConnection.provider == getattr(context, "venue", ""),
+                        BrokerConnection.environment == getattr(context, "environment", "live"),
+                    )
+                )
+            )
+            selected_connection_id = getattr(context, "connection_id", None)
+            if len(matching_connections) != 1 or selected_connection_id != matching_connections[0]:
+                raise GatewayError(
+                    "connection_selection_ambiguous",
+                    "live execution requires exactly one provider connection until activation and health are connection-scoped",
+                )
             activation = session.execute(
                 select(LiveActivation).where(
                     LiveActivation.user_id == user_id,
