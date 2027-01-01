@@ -78,6 +78,8 @@ def volume(value: object) -> Decimal:
 
 
 def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] | None = None) -> dict:
+    if mode not in {"demo", "live"}:
+        raise Mt5BridgeError("MT5 environment must be demo or live.")
     secret = _setting("mt5_bridge_secret")
     if not secret:
         raise Mt5BridgeError("Set MT5_BRIDGE_SECRET; the bridge must use the same value.")
@@ -115,8 +117,6 @@ async def account(credentials: Mapping[str, str], mode: str = "demo") -> dict:
         "trade_expert": bool(payload.get("trade_expert", False)),
         "trade_mode": int(payload.get("trade_mode", -1)),
         "currency": payload.get("currency"),
-        "trade_allowed": bool(payload.get("trade_allowed", False)),
-        "trade_expert": bool(payload.get("trade_expert", False)),
     }
 
 
