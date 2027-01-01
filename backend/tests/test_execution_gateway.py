@@ -626,6 +626,50 @@ class ProviderFailureSafetyTests(GatewayTestCase):
         self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
         self.assertIn("status_unavailable", refreshed.order.last_error)
 
+    def test_refresh_rejects_status_for_a_different_provider_order(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            status_lookup=lambda _: VenueOrderStatus(
+                provider_order_id="foreign-order",
+                state=OrderState.FILLED,
+                filled_quantity=QUANTITY,
+                remaining_quantity=Decimal("0"),
+            ),
+            fills_lookup=lambda *_: (),
+        )
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                refreshed = self.gateway.refresh(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
+        self.assertIn("different provider order", refreshed.order.last_error)
+
+    def test_cancel_rejects_status_for_a_different_provider_order(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            cancel_lookup=lambda _: VenueOrderStatus(
+                provider_order_id="foreign-order",
+                state=OrderState.CANCELLED,
+                filled_quantity=Decimal("0"),
+                remaining_quantity=QUANTITY,
+            ),
+            fills_lookup=lambda *_: (),
+        )
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                cancelled = self.gateway.cancel(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(cancelled.state, OrderState.CANCEL_PENDING)
+        self.assertIn("different provider order", cancelled.order.last_error)
+
     def test_uncertain_cancel_remains_cancel_pending_until_status_is_verified(self) -> None:
         outcome = self._acknowledged_order()
         adapter = self._failing_adapter(cancel=True)
@@ -652,6 +696,23 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             self.gateway.cancel(db, order_id=outcome.order.id, user_id=self.user_id, now=NOW)
         self.assertEqual(caught.exception.code, "cancel_pending")
 
+
+    def test_position_read_failure_is_a_critical_reconciliation_discrepancy(self) -> None:
+        outcome = self._acknowledged_order()
+        venue = self.gateway.router.adapters[0]
+        with patch.object(venue, "positions", side_effect=RuntimeError("position endpoint unavailable")):
+            with SessionLocal() as db:
+                report = self.gateway.reconcile(
+                    db,
+                    provider="simulated",
+                    account_id=self.account_id,
+                    now=NOW,
+                )
+        self.assertIn(
+            "provider_position_read_failed",
+            {item.code for item in report.discrepancies},
+        )
+        self.assertEqual(report.status, "discrepancy")
 
     def test_reconciliation_marks_invalid_provider_fill_as_critical(self) -> None:
         outcome = self._acknowledged_order()
