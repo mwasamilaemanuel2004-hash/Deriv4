@@ -1118,24 +1118,96 @@ VENUES: dict[str, VenueSpec] = {
             blocker=blocker,
         )
         for provider_id, title, division, category, method, blocker in (
-            ("kucoin", "KuCoin", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("gate", "Gate.io", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("bitget", "Bitget", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("htx", "HTX", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("crypto_com", "Crypto.com", MarketDivision.CRYPTO, "exchange", "Official Exchange API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("bingx", "BingX", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("deribit", "Deribit", MarketDivision.CRYPTO, "exchange", "Official JSON-RPC/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("bitfinex", "Bitfinex", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("whitebit", "WhiteBIT", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("phemex", "Phemex", MarketDivision.CRYPTO, "exchange", "Official REST/WebSocket API", "No provider-specific adapter or sandbox verification is implemented."),
-            ("fxcm", "FXCM", MarketDivision.FOREX, "broker", "Official REST API / FIX where enabled", "No provider-specific adapter or account permission verification is implemented."),
-            ("xm", "XM", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No public retail API adapter or broker-approved MT5 host is deployed."),
-            ("fp_markets", "FP Markets", MarketDivision.FOREX, "broker", "cTrader Open API (OAuth2) or broker-approved MT5 bridge", "No cTrader OAuth2 or isolated MT5 adapter is implemented."),
-            ("tickmill", "Tickmill", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
-            ("admirals", "Admirals", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
-            ("hfm", "HFM", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
-            ("avatrade", "AvaTrade", MarketDivision.FOREX, "broker", "Broker-approved API or MT5 terminal bridge where offered", "No provider-specific API or isolated MT5 adapter is implemented."),
-            ("roboforex", "RoboForex", MarketDivision.FOREX, "broker", "Broker-approved MT5 terminal bridge where offered", "No isolated MT5 adapter or broker account verification is implemented."),
+            (
+                "kucoin", "KuCoin", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "gate", "Gate.io", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "bitget", "Bitget", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "htx", "HTX", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "crypto_com", "Crypto.com", MarketDivision.CRYPTO, "exchange",
+                "Official Exchange API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "bingx", "BingX", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "deribit", "Deribit", MarketDivision.CRYPTO, "exchange",
+                "Official JSON-RPC/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "bitfinex", "Bitfinex", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "whitebit", "WhiteBIT", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "phemex", "Phemex", MarketDivision.CRYPTO, "exchange",
+                "Official REST/WebSocket API",
+                "No provider-specific adapter or sandbox verification is implemented.",
+            ),
+            (
+                "fxcm", "FXCM", MarketDivision.FOREX, "broker",
+                "Official REST API / FIX where enabled",
+                "No provider-specific adapter or account permission verification is implemented.",
+            ),
+            (
+                "xm", "XM", MarketDivision.FOREX, "broker",
+                "Broker-approved MT5 terminal bridge where offered",
+                "No public retail API adapter or broker-approved MT5 host is deployed.",
+            ),
+            (
+                "fp_markets", "FP Markets", MarketDivision.FOREX, "broker",
+                "cTrader Open API (OAuth2) or broker-approved MT5 bridge",
+                "No cTrader OAuth2 or isolated MT5 adapter is implemented.",
+            ),
+            (
+                "tickmill", "Tickmill", MarketDivision.FOREX, "broker",
+                "Broker-approved MT5 terminal bridge where offered",
+                "No isolated MT5 adapter or broker account verification is implemented.",
+            ),
+            (
+                "admirals", "Admirals", MarketDivision.FOREX, "broker",
+                "Broker-approved MT5 terminal bridge where offered",
+                "No isolated MT5 adapter or broker account verification is implemented.",
+            ),
+            (
+                "hfm", "HFM", MarketDivision.FOREX, "broker",
+                "Broker-approved MT5 terminal bridge where offered",
+                "No isolated MT5 adapter or broker account verification is implemented.",
+            ),
+            (
+                "avatrade", "AvaTrade", MarketDivision.FOREX, "broker",
+                "Broker-approved API or MT5 terminal bridge where offered",
+                "No provider-specific API or isolated MT5 adapter is implemented.",
+            ),
+            (
+                "roboforex", "RoboForex", MarketDivision.FOREX, "broker",
+                "Broker-approved MT5 terminal bridge where offered",
+                "No isolated MT5 adapter or broker account verification is implemented.",
+            ),
         )
     },
 }
