@@ -55,7 +55,7 @@ class NewsApiTests(unittest.TestCase):
         for source in body["sources"]:
             self.assertFalse(source["connected"])
             self.assertIn(source["state"], {"unavailable", "credentials_missing"})
-        self.assertIn("No source is verified connected", body["summary"]["note"])
+        self.assertIn("Only a successful, recent provider fetch", body["summary"]["note"])
 
     def test_configured_sec_source_stays_unverified_until_fetch(self) -> None:
         token = self.register()
@@ -67,7 +67,7 @@ class NewsApiTests(unittest.TestCase):
         sec = next(source for source in body["sources"] if source["key"] == "company_disclosures")
         self.assertEqual(sec["state"], "unavailable")
         self.assertFalse(sec["connected"])
-        self.assertIn("no successful deployment fetch", sec["notes"])
+        self.assertIn("not currently verified", sec["notes"])
 
     def test_categories_are_complete_and_mapped(self) -> None:
         token = self.register()
@@ -146,14 +146,34 @@ class NewsApiTests(unittest.TestCase):
             patch("app.api.news.fetch_company_submissions", return_value=[item]) as fetch,
         ):
             response = self.client.post("/api/news/collect/sec", headers=auth(token))
+            source_status = self.client.get("/api/news/sources", headers=auth(token)).json()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["items_received"], 1)
         self.assertEqual(response.json()["events_created"], 1)
+        sec = next(source for source in source_status["sources"] if source["key"] == "company_disclosures")
+        self.assertEqual(sec["state"], "connected")
+        self.assertEqual(sec["freshness"], "fresh")
+        self.assertIsNotNone(sec["last_success_at"])
         fetch.assert_called_once()
         with SessionLocal() as db:
             rows = db.execute(select(MarketEvent)).scalars().all()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].source, "sec_edgar")
+
+    def test_sec_collection_failure_is_persisted_as_unavailable(self) -> None:
+        token = self.admin_token()
+        with (
+            patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
+            patch("app.api.news.settings.sec_company_cik", "123456"),
+            patch("app.api.news.fetch_company_submissions", side_effect=RuntimeError("SEC_NETWORK_ERROR")),
+        ):
+            response = self.client.post("/api/news/collect/sec", headers=auth(token))
+            source_status = self.client.get("/api/news/sources", headers=auth(token)).json()
+        self.assertEqual(response.status_code, 502)
+        sec = next(source for source in source_status["sources"] if source["key"] == "company_disclosures")
+        self.assertEqual(sec["state"], "unavailable")
+        self.assertEqual(sec["last_error"], "SEC_NETWORK_ERROR")
+        self.assertEqual(sec["freshness"], "unverified")
 
     def test_ingest_and_read_back(self) -> None:
         token = self.admin_token()
