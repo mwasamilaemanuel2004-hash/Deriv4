@@ -240,6 +240,21 @@ class LiveApprovalTests(unittest.TestCase):
             )
         self.assertEqual(caught.exception.code, "risk_approval_required")
 
+    def test_live_order_requires_owner_activation_after_risk_approval(self):
+        scoped = self.scoped()
+        approval = self.approval()
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            self.gateway().submit(
+                db,
+                user_id=self.user_id,
+                intent=self.intent(),
+                risk_context=None,
+                account=scoped,
+                approval=approval,
+            )
+            self.assertEqual(db.query(Order).count(), 0)
+        self.assertEqual(caught.exception.code, "live_not_activated")
+
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
         later = approval.expires_at + timedelta(seconds=1)
