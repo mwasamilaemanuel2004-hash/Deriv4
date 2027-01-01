@@ -16,7 +16,7 @@ from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
 
 MAX_RESPONSE_BYTES = 2_000_000
 MAX_FILINGS = 100
-_CIK = re.compile(r"^\\d{10}$")
+_CIK = re.compile(r"^\d{10}$")
 
 
 class SecEdgarError(RuntimeError):
@@ -35,7 +35,7 @@ def fetch_company_submissions(
     normalized_cik = cik.strip().zfill(10)
     if not _CIK.fullmatch(normalized_cik):
         raise ValueError("SEC CIK must contain 1–10 digits")
-    if not user_agent.strip() or len(user_agent) > 200 or "\\n" in user_agent or "\\r" in user_agent:
+    if not user_agent.strip() or len(user_agent) > 200 or "\n" in user_agent or "\r" in user_agent:
         raise ValueError("SEC_USER_AGENT must be a non-empty single-line contact identifier")
     if not 0.5 <= timeout_seconds <= 20:
         raise ValueError("SEC timeout must be between 0.5 and 20 seconds")
@@ -65,7 +65,7 @@ def fetch_company_submissions(
     fields = ("accessionNumber", "primaryDocument", "form", "filingDate")
     if any(not isinstance(recent.get(field), list) for field in fields):
         raise SecEdgarError("SEC_INVALID_SCHEMA")
-    count = min((len(recent[field]) for field in fields), default=0, )
+    count = min(len(recent[field]) for field in fields)
     retrieved = now or datetime.now(UTC)
     tickers = document.get("tickers", [])
     symbols = tuple(str(t).upper() for t in tickers[:10] if isinstance(t, str)) if isinstance(tickers, list) else ()
@@ -75,9 +75,13 @@ def fetch_company_submissions(
         primary = str(recent["primaryDocument"][index])
         form = str(recent["form"][index])
         filing_date = str(recent["filingDate"][index])
-        if not re.fullmatch(r"\\d{10}-\\d{2}-\\d{6}", accession):
+        if not re.fullmatch(r"\d{10}-\d{2}-\d{6}", accession):
             continue
-        if not primary or "/" in primary or "\\\\" in primary or primary in {".", ".."}:
+        if not primary or "/" in primary or "\\" in primary or primary in {".", ".."}:
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", primary):
+            continue
+        if not re.fullmatch(r"[A-Za-z0-9-]{1,20}", form):
             continue
         try:
             published = datetime.strptime(filing_date, "%Y-%m-%d").replace(tzinfo=UTC)
