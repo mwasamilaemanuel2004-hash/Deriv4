@@ -26,6 +26,7 @@ from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.risk_gate import RiskGateError, evaluate_order
 from app.main import app
 from app.models import (
+    BrokerConnection,
     ExecutionReconciliation,
     Instrument,
     PortfolioSnapshot,
@@ -279,6 +280,22 @@ class RiskGateTests(unittest.TestCase):
         )
         self.user_id = int(response.json()["user"]["id"])
         self.account_id = seed_account(self.user_id)
+        with SessionLocal() as db:
+            connection = BrokerConnection(
+                user_id=self.user_id,
+                provider="binance",
+                environment="live",
+                label="risk-gate-fixture",
+                status="connected",
+                encrypted_credentials="fixture-only",
+            )
+            db.add(connection)
+            db.flush()
+            account = db.get(TradingAccount, self.account_id)
+            assert account is not None
+            account.connection_id = connection.id
+            self.connection_id = connection.id
+            db.commit()
         seed_rules()
 
     def set_profile(self, parameters: dict[str, object]) -> None:
@@ -299,7 +316,7 @@ class RiskGateTests(unittest.TestCase):
                 db,
                 user_id=self.user_id,
                 account_id=self.account_id,
-                connection_id=self.account_id,
+                connection_id=self.connection_id,
                 venue="binance",
                 environment="live",
                 strategy_key="breakout",
@@ -468,6 +485,12 @@ class GatewayApprovalTests(unittest.TestCase):
             },
         )
         self.assertEqual(stored.status_code, 201, stored.text)
+        self.connection_id = int(stored.json()["connection_id"])
+        with SessionLocal() as db:
+            account = db.get(TradingAccount, self.trading_account_id)
+            assert account is not None
+            account.connection_id = self.connection_id
+            db.commit()
 
     def tearDown(self) -> None:
         settings.__dict__["live_trading_enabled"] = self._live_was
