@@ -24,6 +24,19 @@ const provider = (overrides: Record<string, unknown>) => ({
   blocker: "",
   documentation: "https://example.test",
   notes: "",
+  connection_methods: {
+    API: { status: "IMPLEMENTED", detail: "REST client" },
+    WEBSOCKET: { status: "UNAVAILABLE", detail: "not declared" },
+    TERMINAL: { status: "UNAVAILABLE", detail: "not declared" },
+    NO_API: { status: "UNAVAILABLE", detail: "not declared" },
+    FIX: { status: "UNAVAILABLE", detail: "not declared" },
+    OAUTH2: { status: "UNAVAILABLE", detail: "not declared" },
+    SDK: { status: "UNAVAILABLE", detail: "not declared" },
+    MCP: { status: "NOT_IMPLEMENTED", detail: "MCP client not implemented" },
+    MANUAL: { status: "UNAVAILABLE", detail: "not declared" },
+    STREAM: { status: "UNAVAILABLE", detail: "not declared" },
+    ...overrides.connection_methods,
+  },
   ...overrides,
 });
 
@@ -56,6 +69,18 @@ const catalogue = [
     ],
     required_method: "Signed MT5 Windows terminal bridge",
     blocker: "A Windows terminal host and broker demo verification are still required.",
+    connection_methods: {
+      API: { status: "UNAVAILABLE", detail: "not declared" },
+      WEBSOCKET: { status: "UNAVAILABLE", detail: "not declared" },
+      TERMINAL: { status: "IMPLEMENTED", detail: "signed MT5 bridge" },
+      NO_API: { status: "IMPLEMENTED", detail: "broker-approved terminal route" },
+      FIX: { status: "UNAVAILABLE", detail: "not declared" },
+      OAUTH2: { status: "UNAVAILABLE", detail: "not declared" },
+      SDK: { status: "UNAVAILABLE", detail: "not declared" },
+      MCP: { status: "NOT_IMPLEMENTED", detail: "MCP client not implemented" },
+      MANUAL: { status: "UNAVAILABLE", detail: "not declared" },
+      STREAM: { status: "UNAVAILABLE", detail: "not declared" },
+    },
   }),
   provider({
     venue: "kucoin",
@@ -128,6 +153,16 @@ describe("ConnectionsPanel", () => {
     expect(screen.getByText(/no connection is simulated/)).toBeTruthy();
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
+  it("shows MT5 terminal and no-API methods without advertising a fake REST route", async () => {
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /MetaTrader 5/ }));
+    expect(await screen.findByText("TERMINAL")).toBeTruthy();
+    expect(screen.getByText("NO_API")).toBeTruthy();
+    expect(screen.getAllByText("IMPLEMENTED").length).toBeGreaterThan(0);
+    expect(screen.getByText("MCP")).toBeTruthy();
+    expect(screen.getByText("NOT_IMPLEMENTED")).toBeTruthy();
   });
 
   it("allows MT5 account setup without claiming that live execution is verified", async () => {
