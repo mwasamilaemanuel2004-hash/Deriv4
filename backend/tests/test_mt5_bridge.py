@@ -244,11 +244,19 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         spec.loader.exec_module(cls.bridge)
 
     def setUp(self) -> None:
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
         self.old_mt5 = self.bridge.mt5
+        self.old_nonce_db = self.bridge.NONCE_DB
+        self.nonce_dir = TemporaryDirectory()
+        self.bridge.NONCE_DB = str(Path(self.nonce_dir.name) / "nonces.sqlite3")
         self.bridge.mt5 = self.FakeTerminal()
 
     def tearDown(self) -> None:
         self.bridge.mt5 = self.old_mt5
+        self.bridge.NONCE_DB = self.old_nonce_db
+        self.nonce_dir.cleanup()
 
     class FakeTerminal:
         ACCOUNT_TRADE_MODE_DEMO = 0
@@ -386,7 +394,6 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         from time import time
 
         self.bridge.SECRET = "bridge-test-secret"
-        self.bridge._NONCES.clear()
         raw = b'{"action":"account"}'
         timestamp = str(int(time()))
         nonce = "unique-nonce-value-123456789"
