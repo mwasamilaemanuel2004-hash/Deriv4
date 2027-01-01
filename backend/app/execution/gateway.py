@@ -598,12 +598,22 @@ class ExecutionGateway:
     ) -> ReconciliationReport:
         moment = now or datetime.now(UTC)
         query = select(Order).where(Order.provider == provider, Order.provider_order_id.is_not(None))
+        if provider != "simulated":
+            known_adapter = adapter or self._adapter(provider)
+            if known_adapter is None:
+                raise GatewayError("venue_unknown", f"no adapter for {provider}")
+            if user_id is None:
+                raise GatewayError(
+                    "user_scope_required",
+                    "provider reconciliation must be scoped to the requesting owner",
+                )
+            if connection_id is None:
+                raise GatewayError(
+                    "connection_selection_required",
+                    "provider reconciliation requires the exact owned connection_id",
+                )
         if user_id is not None:
             query = query.where(Order.user_id == user_id)
-        elif provider != "simulated":
-            if self._adapter(provider) is None:
-                raise GatewayError("venue_unknown", f"no adapter for {provider}")
-            raise GatewayError("user_scope_required", "provider reconciliation must be scoped to the requesting owner")
         if account_id is not None:
             query = query.where(Order.account_id == account_id)
         if connection_id is not None:
