@@ -210,29 +210,26 @@ class ExecutionGateway:
         )
 
         if intent.mode is ExecutionMode.LIVE:
-            # Activation and health are currently provider/environment scoped. Until they are
-            # migrated to connection_id, fail closed when an owner has multiple same-provider
-            # accounts rather than letting one account's activation authorize another.
-            matching_connections = list(
-                session.scalars(
-                    select(BrokerConnection.id).where(
-                        BrokerConnection.user_id == user_id,
-                        BrokerConnection.provider == getattr(context, "venue", ""),
-                        BrokerConnection.environment == getattr(context, "environment", "live"),
-                    )
+            selected_connection_id = getattr(context, "connection_id", None)
+            selected_connection = session.scalar(
+                select(BrokerConnection.id).where(
+                    BrokerConnection.id == selected_connection_id,
+                    BrokerConnection.user_id == user_id,
+                    BrokerConnection.provider == getattr(context, "venue", ""),
+                    BrokerConnection.environment == getattr(context, "environment", "live"),
                 )
             )
-            selected_connection_id = getattr(context, "connection_id", None)
-            if len(matching_connections) != 1 or selected_connection_id != matching_connections[0]:
+            if selected_connection is None:
                 raise GatewayError(
-                    "connection_selection_ambiguous",
-                    "live execution requires exactly one provider connection until activation and health are connection-scoped",
+                    "connection_not_found",
+                    "live execution requires an owned connection matching the selected provider and environment",
                 )
             activation = session.execute(
                 select(LiveActivation).where(
                     LiveActivation.user_id == user_id,
                     LiveActivation.venue == getattr(context, "venue", ""),
                     LiveActivation.environment == getattr(context, "environment", "live"),
+                    LiveActivation.connection_id == selected_connection_id,
                     LiveActivation.active.is_(True),
                 )
             ).scalar_one_or_none()
