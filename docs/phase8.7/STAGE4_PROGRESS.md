@@ -137,3 +137,7 @@ The latest available workflow run is still an older PR merge snapshot (`53114124
 A temporary same-tree CI verification PR #17 was opened and closed after GitHub Actions still produced no run. It was not merged. PR #16 remains the canonical draft; `main` remains untouched.
 
 **Stage 4 is not marked VERIFIED or closed.** The code integration for the currently available provider paths has been hardened, but exact-head CI and provider-hosted acceptance remain outstanding. Stage 5 may proceed only as a separately gated integration task; it must not inherit an unverified Stage 4 claim.
+
+
+### Stage 5 handoff update
+The next stage has begun only at the single-risk-decision seam: Mother Brain can reuse an already-authorised RiskDecision and tests cover trade, veto and operator emergency paths. It is not connected to order submission. Trusted data/strategy resolution and the gateway integration remain Stage 5 blockers.
