@@ -181,7 +181,7 @@ describe("SystemPanel", () => {
     render(<SystemPanel />);
 
     expect(await screen.findByText("News intelligence sources")).toBeInTheDocument();
-    expect(screen.getByText("company disclosures")).toBeInTheDocument();
+    expect(screen.getByText("Company regulatory disclosures")).toBeInTheDocument();
     expect(screen.getByText("unverified")).toBeInTheDocument();
     expect(screen.getByText("SEC_NETWORK_ERROR")).toBeInTheDocument();
   });
