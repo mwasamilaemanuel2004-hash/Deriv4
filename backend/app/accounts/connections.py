@@ -454,6 +454,18 @@ def verify(
     except venues.VenueError as exc:
         row.status = STATUS_DEGRADED
         metadata["last_error"] = exc.message
+        # A failed refresh must not leave old balances or margin metrics looking current.
+        for key in (
+            "account_id",
+            "currency",
+            "balances",
+            "account_details",
+            "can_trade",
+            "can_withdraw",
+            "is_virtual",
+            "observed_at",
+        ):
+            metadata.pop(key, None)
         row.metadata_json = metadata
         session.commit()
         record_audit(
