@@ -459,6 +459,13 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertFalse(
             self.bridge.verify_request_signature(raw, stale_timestamp, stale_nonce, stale_signature)
         )
+    def test_bridge_rejects_unbounded_timestamp_header(self):
+        self.bridge.SECRET = "bridge-test-secret-0123456789-abcdefgh"
+        raw = b'{"action":"account"}'
+        timestamp = "9" * 100
+        nonce = "bounded-nonce-value-123456789"
+        signature = self.bridge.expected_signature(raw, timestamp, nonce)
+        self.assertFalse(self.bridge.verify_request_signature(raw, timestamp, nonce, signature))
     def test_consumed_nonce_survives_process_local_lock_reset(self):
         import threading
         from time import time
