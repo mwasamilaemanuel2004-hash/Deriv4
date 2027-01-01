@@ -82,7 +82,7 @@ class CapabilitySpec:
     detail: str
     #: The capability reviews execution; it never submits an order.
     touches_execution: bool = False
-    probe: Callable[[], bool] = lambda: True
+    probe: Callable[[], bool] | None = None
 
     @property
     def implemented(self) -> bool:
@@ -375,8 +375,9 @@ class DomainSkillSpec:
     failure_policy: str = "fail_closed"
 
     def as_dict(self) -> dict[str, object]:
-        present = self.probe()
-        enabled = self.route_enabled and present
+        present = self.probe() if self.probe is not None else None
+        enabled = self.route_enabled and present is True
+        probe_state = "not_configured" if self.probe is None else "passed" if present else "failed"
         return {
             "domain": self.domain,
             "label": self.label,
@@ -395,6 +396,7 @@ class DomainSkillSpec:
             "audit_required": self.audit_required,
             "failure_policy": self.failure_policy,
             "probe_passed": present,
+            "probe_state": probe_state,
             "detail": self.detail,
         }
 
@@ -537,7 +539,7 @@ def domain_skill_catalog() -> list[dict[str, object]]:
 def domain_skill_status(domain: str) -> str:
     """Return implemented only when the domain has an enabled, present route."""
     spec = DOMAIN_SKILLS_BY_KEY.get(domain)
-    if spec is None or not spec.route_enabled or not spec.probe():
+    if spec is None or not spec.route_enabled or spec.probe is None or not spec.probe():
         return "not_implemented"
     return spec.status.value
 
