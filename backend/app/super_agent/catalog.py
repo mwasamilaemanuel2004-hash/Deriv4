@@ -346,3 +346,81 @@ def mode_state(mode: AgentMode, *, entitled: bool, granted: Iterable[Capability]
 
 def modes_granting(capability: Capability) -> tuple[AgentMode, ...]:
     return tuple(mode for mode in AgentMode if capability in MODE_CAPABILITIES[mode])
+
+
+@dataclass(frozen=True)
+class DomainSkillSpec:
+    """A domain skill entry in the existing capability catalogue.
+
+    route_enabled is deliberately separate from substrate status: a module
+    may exist without a safe, user-facing action being implemented.
+    """
+
+    domain: str
+    label: str
+    status: CapabilityStatus
+    detail: str
+    route_enabled: bool = False
+    requires_approval: bool = False
+    permissions: tuple[str, ...] = ()
+    probe: Callable[[], bool] = lambda: True
+
+    def as_dict(self) -> dict[str, object]:
+        present = self.probe()
+        enabled = self.route_enabled and present
+        return {
+            "domain": self.domain,
+            "label": self.label,
+            "status": self.status.value,
+            "state": "available" if enabled else "unavailable",
+            "route_enabled": enabled,
+            "requires_approval": self.requires_approval,
+            "permissions": list(self.permissions),
+            "detail": self.detail,
+        }
+
+
+# Extend the existing catalogue; this is not a second runtime or provider registry.
+DOMAIN_SKILLS: tuple[DomainSkillSpec, ...] = (
+    DomainSkillSpec("general", "General assistance", CapabilityStatus.IMPLEMENTED,
+                    "Buddy can answer and explain; no external action is implied.", True,
+                    probe=lambda: _has("app.super_agent.buddy", "route_request")),
+    DomainSkillSpec("trading", "Trading intelligence", CapabilityStatus.IMPLEMENTED,
+                    "Uses the existing market, strategy, risk and execution-review services. Orders remain behind Hard Risk and the B4 gateway.", True,
+                    probe=lambda: _has("app.intelligence.champion", "evaluate_candidate")),
+    DomainSkillSpec("research", "Research", CapabilityStatus.PARTIAL,
+                    "Research director and dataset services exist; a general Buddy research execution workflow is not wired.",
+                    probe=lambda: _has("app.intelligence.director", "ResearchDirector")),
+    DomainSkillSpec("coding", "Coding", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No isolated repository-edit/build skill is registered."),
+    DomainSkillSpec("documents", "Documents", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No bounded document-generation skill is registered."),
+    DomainSkillSpec("automation", "Automation", CapabilityStatus.PARTIAL,
+                    "The existing worker scheduler runs registered jobs; Buddy task-to-job delegation is not wired.",
+                    probe=lambda: _has("app.workers.runtime", "HandlerRegistry")),
+    DomainSkillSpec("education", "Education", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No course or learning-progress skill is registered."),
+    DomainSkillSpec("ecommerce", "E-commerce and dropshipping", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No product, store or fulfilment connector workflow is registered.", requires_approval=True),
+    DomainSkillSpec("media", "Media creation", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No media-generation provider is configured."),
+    DomainSkillSpec("gaming", "Gaming and game development", CapabilityStatus.NOT_IMPLEMENTED,
+                    "No sandboxed game project build/test skill is registered."),
+    DomainSkillSpec("betting", "Betting", CapabilityStatus.NOT_IMPLEMENTED,
+                    "Blocked pending jurisdiction/legal review and separate bankroll/data boundaries; random outcomes are not predictable."),
+)
+
+DOMAIN_SKILLS_BY_KEY: dict[str, DomainSkillSpec] = {item.domain: item for item in DOMAIN_SKILLS}
+
+
+def domain_skill_catalog() -> list[dict[str, object]]:
+    """Return honest, probe-backed domain skill states for Buddy and its UI."""
+    return [item.as_dict() for item in DOMAIN_SKILLS]
+
+
+def domain_skill_status(domain: str) -> str:
+    """Return implemented only when the domain has an enabled, present route."""
+    spec = DOMAIN_SKILLS_BY_KEY.get(domain)
+    if spec is None or not spec.route_enabled or not spec.probe():
+        return "not_implemented"
+    return spec.status.value
