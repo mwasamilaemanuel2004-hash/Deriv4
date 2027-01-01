@@ -97,6 +97,7 @@ def classify_domain(text: str) -> BuddyDomain:
         return BuddyDomain.TRADING
     return BuddyDomain.GENERAL
 
+
 def classify_request(text: str) -> Intent:
     lowered = text.lower()
     for intent, pattern in _PATTERNS:
