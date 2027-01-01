@@ -649,3 +649,30 @@ select:focus-visible {
   .connection-detail-head { flex-direction: column; }
   .connection-actions .button { flex: 1 1 100%; }
 }
+
+
+.connection-method-evidence {
+  margin-top: 0.75rem;
+  color: var(--muted, #7d8796);
+  font-size: 0.78rem;
+}
+.connection-method-evidence strong {
+  display: block;
+  margin-bottom: 0.35rem;
+  color: var(--text, inherit);
+}
+.connection-method-evidence ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.25rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.connection-method-evidence li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px solid var(--border, #29313d);
+  padding: 0.2rem 0;
+}
