@@ -223,19 +223,25 @@ def positions() -> dict:
     rows = terminal.positions_get()
     if rows is None:
         return {"ok": False, "error": f"positions_get failed: {terminal.last_error()}"}
-    return {"ok": True, "positions": [{
-        "ticket": str(row.ticket),
-        "symbol": str(row.symbol),
-        "type": int(row.type),
-        "volume": str(row.volume),
-        "price_open": str(row.price_open),
-        "price_current": str(row.price_current),
-        "sl": str(row.sl),
-        "tp": str(row.tp),
-        "profit": str(row.profit),
-        "swap": str(row.swap),
-        "time_msc": int(row.time_msc),
-    } for row in rows]}
+    positions = []
+    for row in rows:
+        info = terminal.symbol_info(str(row.symbol))
+        positions.append({
+            "ticket": str(row.ticket),
+            "symbol": str(row.symbol),
+            "type": int(row.type),
+            "volume": str(row.volume),
+            "price_open": str(row.price_open),
+            "price_current": str(row.price_current),
+            "contract_size": str(info.trade_contract_size) if info is not None else None,
+            "currency_profit": str(info.currency_profit) if info is not None else None,
+            "sl": str(row.sl),
+            "tp": str(row.tp),
+            "profit": str(row.profit),
+            "swap": str(row.swap),
+            "time_msc": int(row.time_msc),
+        })
+    return {"ok": True, "positions": positions}
 
 
 def orders() -> dict:
