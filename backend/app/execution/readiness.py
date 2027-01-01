@@ -16,7 +16,7 @@ from app.accounts import venues
 from app.config import settings
 from app.execution.contracts import ExecutionCapability
 from app.execution.providers import build_live_adapter, live_adapter_available
-from app.models import BrokerConnection, LiveActivation
+from app.models import BrokerConnection, LiveActivation, TradingAccount
 
 LIVE_CAPABLE = "LIVE_CAPABLE"
 LIVE_CONFIGURED = "LIVE_CONFIGURED"
@@ -127,6 +127,16 @@ def evaluate(
         or {}
     )
     activation = _activation(session, user_id, venue, environment, row.id) if row is not None else None
+    trading_account = (
+        session.execute(
+            select(TradingAccount).where(
+                TradingAccount.user_id == user_id,
+                TradingAccount.connection_id == row.id,
+            )
+        ).scalar_one_or_none()
+        if row is not None
+        else None
+    )
 
     adapter_claims: list[str] = []
     adapter_error = ""
@@ -182,6 +192,14 @@ def evaluate(
                 else "configure a secure environment-specific MT5 bridge URL and a 32+ character MT5_BRIDGE_SECRET"
             ),
         },
+        "trading_account_mapped": {
+            "passed": trading_account is not None,
+            "detail": (
+                f"TradingAccount {trading_account.id} is bound to this exact BrokerConnection"
+                if trading_account is not None
+                else "verify this connection to create its owner-scoped TradingAccount"
+            ),
+        },
         "credentials_stored": {
             "passed": row is not None and bool(row.encrypted_credentials),
             "detail": "encrypted credential present"
@@ -226,7 +244,11 @@ def evaluate(
         or not gates["deployment_allows_live"]["passed"]
     ):
         state = LIVE_BLOCKED
-    elif not gates["credentials_stored"]["passed"] or not gates["trading_permission"]["passed"]:
+    elif (
+        not gates["credentials_stored"]["passed"]
+        or not gates["trading_permission"]["passed"]
+        or not gates["trading_account_mapped"]["passed"]
+    ):
         state = LIVE_CAPABLE
     elif not gates["authentication_verified"]["passed"]:
         state = (
@@ -251,6 +273,7 @@ def evaluate(
         "venue": venue,
         "environment": environment,
         "connection_id": row.id if row is not None else None,
+        "trading_account_id": trading_account.id if trading_account is not None else None,
         "matching_connections": len(matching_connections),
         "state": state,
         "states_model": list(STATES),
