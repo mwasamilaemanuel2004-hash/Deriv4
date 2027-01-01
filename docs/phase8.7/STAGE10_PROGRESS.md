@@ -23,7 +23,8 @@
 - Trading uses existing intelligence services only; order submission remains behind B4 and Hard Risk.
 - Research and automation are marked partial substrate, not user-facing executable skills.
 - E-commerce purchase/publishing actions require explicit approval when implemented.
-- Betting remains not implemented and blocked pending jurisdiction/legal review and separate bankroll/data boundaries. Random games are not predictable.
+- Betting remains not implemented and explicitly `blocked` pending jurisdiction/legal review and separate bankroll/data boundaries. Random games are not predictable.
+- Natural-language media creation requests are now classified as the media domain, but remain non-executable until a provider and bounded action handler exist.
 - Coding, documents, education, media and gaming remain not implemented until their isolated tools/providers and fault tests exist.
 
 ## Remaining acceptance gates
