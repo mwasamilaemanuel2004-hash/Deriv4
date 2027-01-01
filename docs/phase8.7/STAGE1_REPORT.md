@@ -191,3 +191,19 @@ The new regression coverage checks that an activation on a secondary connection 
 primary connection, and that readiness requires an explicit selection when two same-provider accounts exist.
 CI is being rerun against the latest branch head; the final status is pending until all backend migration/unit tests
 and frontend checks complete.
+
+
+### Stage 3.2 follow-up — MT5 and no-API scope
+
+- The catalogue now declares MT5's exact credential shape (broker server, login, trading password) without marking
+  MT5 connectable. MT4 is explicitly out of scope.
+- The provider matrix includes a distinct `NO_API` method. It is shown only for providers whose catalogue documents
+  a terminal/MT5 path; it remains `NOT_IMPLEMENTED` until the broker-approved bridge is deployed and tested.
+  Providers with no documented no-API path are not offered a fabricated fallback.
+- Reviewed existing `backend/app/mt5_bridge.py` and `integrations/mt5_bridge/bridge.py`. They are a signed
+  account/quote/market-order prototype, not a production multi-account adapter. They lack positions, pending-order
+  lifecycle, cancellation, historical deals/fills and reconciliation, and currently use process-level account
+  credentials rather than per-connection isolation. The acceptance contract is documented in
+  `docs/phase8.7/MT5_TERMINAL_GATEWAY.md`.
+- `.env.example` keeps `LIVE_TRADING_ENABLED=false` and `MOTHER_BRAIN_LIVE_ROUTING=false`. Live trading remains
+  an explicit deployment opt-in; enabling the code path does not bypass account, provider, hard-risk or activation gates.
