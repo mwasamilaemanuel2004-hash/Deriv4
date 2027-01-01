@@ -285,6 +285,43 @@ class StoreTests(ConnectionCase):
 
 
 class VerifyTests(ConnectionCase):
+    def test_structured_provider_account_details_survive_verification_and_view_serialization(self) -> None:
+        class FakeClient:
+            def fetch_account(self, _credentials):
+                return VenueAccount(
+                    venue="binance",
+                    account_id="binance:1234",
+                    currency="USD",
+                    balances=(),
+                    can_trade=True,
+                    is_virtual=False,
+                    details={
+                        "balance": "1250.25",
+                        "equity": "1260.50",
+                        "margin": "20",
+                        "free_margin": "1240.50",
+                    },
+                )
+
+        stored = self.connect()
+        with SessionLocal() as db, patch(
+            "app.accounts.connections.venues.client_for", return_value=FakeClient()
+        ):
+            view = connections.verify(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                base_url=self.binance_url,
+                now=NOW,
+            )
+        self.assertEqual(view.connection_id, stored.connection_id)
+        self.assertEqual(view.account_details["equity"], "1260.50")
+        self.assertEqual(view.account_details["free_margin"], "1240.50")
+        with SessionLocal() as db:
+            row = db.get(BrokerConnection, view.connection_id)
+        self.assertEqual(row.metadata_json["account_details"]["margin"], "20")
+
     def test_a_valid_key_becomes_connected_with_the_venue_balances(self) -> None:
         self.connect()
         view = self.verify()
