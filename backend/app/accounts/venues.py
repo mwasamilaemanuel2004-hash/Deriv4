@@ -847,6 +847,8 @@ class Mt5Client:
         free_margin = _decimal(payload.get("free_margin"), "free_margin")
         trade_allowed = bool(payload.get("trade_allowed"))
         trade_expert = bool(payload.get("trade_expert"))
+        trade_mode_raw = payload.get("trade_mode", -1)
+        trade_mode = int(trade_mode_raw) if isinstance(trade_mode_raw, (int, str)) else -1
         return VenueAccount(
             venue=self.venue,
             account_id=f"mt5:{payload.get('login')}@{payload.get('server')}",
@@ -861,7 +863,7 @@ class Mt5Client:
                 "equity": str(equity),
                 "margin": str(margin),
                 "free_margin": str(free_margin),
-                "trade_mode": int(payload.get("trade_mode", -1)),
+                "trade_mode": trade_mode,
                 "trade_allowed": trade_allowed,
                 "trade_expert": trade_expert,
             },
