@@ -449,7 +449,7 @@ def verify(
             TradingAccount.connection_id == row.id,
         )
     )
-    account_type = "DEMO" if account.is_virtual is True or environment == "demo" else "LIVE"
+    account_type = "DEMO" if account.is_virtual is True or environment in {"demo", "sandbox"} else "LIVE"
     verified_login_id = str(account.account_id)[:128]
     if trading_account is not None and (
         trading_account.login_id != verified_login_id or trading_account.account_type != account_type
