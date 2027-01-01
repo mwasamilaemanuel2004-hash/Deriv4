@@ -293,6 +293,7 @@ def all_matrices() -> list[dict[str, object]]:
                 "category": spec.group,
                 "implemented": spec.implemented,
                 "supports_orders": spec.supports_orders,
+                "execution_adapter": spec.execution_adapter,
                 "connection_methods": connection_methods(spec),
                 "capabilities": [row.as_dict() for row in _venue_rows(spec)],
             }
