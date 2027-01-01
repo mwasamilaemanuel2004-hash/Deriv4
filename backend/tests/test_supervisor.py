@@ -137,6 +137,36 @@ class DelegationTests(unittest.TestCase):
         self.assertEqual(step.outcome.value, "refused")
         self.assertEqual(step.code, agent_policy.RefusalCode.TOOL_NOT_GRANTED.value)
 
+    def test_objective_decomposition_selects_only_relevant_chains_and_keeps_risk_independent(self) -> None:
+        plan = supervisor.decompose_objective("Review BTC market trend and risk", "BTCUSDT")
+        self.assertEqual(
+            plan.selected_supervisors,
+            ("market_supervisor", "risk_supervisor"),
+        )
+        self.assertTrue(all(item.assignments for item in plan.plans))
+
+    def test_unclassified_objective_falls_back_to_all_review_chains(self) -> None:
+        plan = supervisor.decompose_objective("Provide a comprehensive system review", "R_100")
+        self.assertEqual(
+            plan.selected_supervisors,
+            ("market_supervisor", "quant_supervisor", "risk_supervisor"),
+        )
+
+    def test_coordinated_objective_runs_through_existing_policy_enforced_chains(self) -> None:
+        report = supervisor.delegate_objective(
+            "Comprehensive market, quant and capital risk review", "R_100"
+        )
+        self.assertEqual(
+            [item.supervisor for item in report.reports],
+            ["market_supervisor", "quant_supervisor", "risk_supervisor"],
+        )
+        self.assertFalse(report.executed)
+        self.assertEqual(
+            sum(len(item.reports) for item in report.reports),
+            3,
+        )
+        self.assertFalse(report.as_dict()["execution_permitted"])
+
     def test_three_plans_can_run_through_three_chains(self) -> None:
         reports = [
             supervisor.Supervisor(plan.supervisor).delegate(plan)
