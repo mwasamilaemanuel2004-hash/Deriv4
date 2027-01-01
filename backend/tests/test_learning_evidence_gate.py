@@ -16,6 +16,7 @@ class DatasetEvidenceGateTests(unittest.TestCase):
             status="verified",
             content_hash="",
             lineage={"source": "fixture.provider"},
+            quality={"passed": True},
             payload={},
         )
         self.series = PriceSeries(
@@ -34,6 +35,14 @@ class DatasetEvidenceGateTests(unittest.TestCase):
         self.row.status = "partial"
         self.assertIn(
             "expected verified",
+            _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
+        )
+
+
+    def test_rejects_verified_label_without_passing_quality_report(self) -> None:
+        self.row.quality = {"passed": False}
+        self.assertIn(
+            "quality report",
             _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
         )
 
