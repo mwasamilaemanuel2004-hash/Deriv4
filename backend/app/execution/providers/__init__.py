@@ -15,7 +15,7 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy.orm import Session
 
 from app.accounts import instruments, venues
-from app.enums import MarketDivision, OrderState, OrderType
+from app.enums import MarketDivision, OrderState, OrderType, TimeInForce
 from app.execution.adapters.live import LiveVenueAdapter, ack_for
 from app.execution.contracts import (
     ExecutionContractError,
@@ -380,6 +380,8 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             quantity_step=step,
             min_quantity=minimum,
             max_quantity=maximum if maximum > 0 else None,
+            order_types=frozenset({OrderType.MARKET, OrderType.LIMIT, OrderType.STOP}),
+            time_in_force=frozenset({TimeInForce.GTC}),
             source="MT5 terminal symbol_info",
         )
 
