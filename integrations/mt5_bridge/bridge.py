@@ -31,6 +31,7 @@ except ImportError:  # pragma: no cover - exercised implicitly on non-Windows ho
 
 SECRET = os.environ.get("BRIDGE_SECRET", "")
 PORT = int(os.environ.get("BRIDGE_PORT", "8787"))
+MAX_BODY_BYTES = 1_048_576
 NONCE_DB = os.environ.get("BRIDGE_NONCE_DB", os.path.join(os.path.dirname(__file__), "bridge_nonces.sqlite3"))
 
 
@@ -60,7 +61,7 @@ def verify_request_signature(
     raw: bytes, timestamp: str | None, nonce: str | None, signature: str | None, *, now: float | None = None
 ) -> bool:
     """Verify HMAC, timestamp freshness and a durable single-use nonce before touching MT5."""
-    if not timestamp or not timestamp.isdigit() or not nonce or len(nonce) < 16 or len(nonce) > 128:
+    if not timestamp or len(timestamp) > 12 or not timestamp.isdigit() or not nonce or len(nonce) < 16 or len(nonce) > 128:
         return False
     moment = time.time() if now is None else now
     if abs(moment - int(timestamp)) > 60:
@@ -544,7 +545,10 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self._reply(400, {"ok": False, "error": "bad content length"})
             return
-        raw = self.rfile.read(length) if length else b""
+        if length <= 0 or length > MAX_BODY_BYTES:
+            self._reply(413 if length > MAX_BODY_BYTES else 400, {"ok": False, "error": "invalid request body size"})
+            return
+        raw = self.rfile.read(length)
         if not SECRET:
             self._reply(503, {"ok": False, "error": "bridge secret is not configured"})
             return
