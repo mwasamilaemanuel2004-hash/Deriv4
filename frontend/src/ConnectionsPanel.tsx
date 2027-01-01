@@ -38,6 +38,8 @@ interface Provider {
 }
 
 interface Connection {
+  connection_id: number;
+  label: string;
   venue: string;
   title: string;
   category: string;
@@ -94,6 +96,8 @@ export function ConnectionsPanel() {
   const [providers, setProviders] = useState<Provider[]>([]);
   const [connections, setConnections] = useState<Connection[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [selectedConnectionId, setSelectedConnectionId] = useState<number | null>(null);
+  const [label, setLabel] = useState("primary");
   const [values, setValues] = useState<Record<string, string>>({});
   const [environment, setEnvironment] = useState("demo");
   const [permission, setPermission] = useState("READ_ONLY");
@@ -128,12 +132,24 @@ export function ConnectionsPanel() {
   }, [providers]);
 
   const active = providers.find((provider) => provider.venue === selected) ?? null;
-  const stored = connections.find((connection) => connection.venue === selected && connection.environment === environment) ?? null;
+  const storedConnections = connections.filter(
+    (connection) => connection.venue === selected && connection.environment === environment,
+  );
+  const stored =
+    storedConnections.find((connection) => connection.connection_id === selectedConnectionId) ??
+    storedConnections[0] ??
+    null;
 
   function choose(provider: Provider) {
     setSelected(provider.venue);
     setValues({});
-    setEnvironment(provider.environments.includes("demo") ? "demo" : provider.environments[0]);
+    const nextEnvironment = provider.environments.includes("demo") ? "demo" : provider.environments[0];
+    setEnvironment(nextEnvironment);
+    const existing = connections.find(
+      (connection) => connection.venue === provider.venue && connection.environment === nextEnvironment,
+    );
+    setSelectedConnectionId(existing?.connection_id ?? null);
+    setLabel(existing?.label ?? "primary");
     setPermission("READ_ONLY");
     setNotice(null);
   }
@@ -143,15 +159,18 @@ export function ConnectionsPanel() {
     setBusy(true);
     setNotice(null);
     try {
-      await api(`/connections`, {
+      const created = await api<Connection>(`/connections`, {
         method: "POST",
         body: JSON.stringify({
           venue: active.venue,
           environment,
+          label: label.trim(),
           permission,
           credentials: values,
         }),
       });
+      setSelectedConnectionId(created.connection_id);
+      setLabel(created.label);
       setValues({});
       await load();
       setNotice({
@@ -170,7 +189,11 @@ export function ConnectionsPanel() {
     setBusy(true);
     setNotice(null);
     try {
-      const view = await api<Connection>(`/connections/${active.venue}/${environment}/verify`, { method: "POST" });
+      if (!stored) return;
+      const view = await api<Connection>(
+        `/connections/${active.venue}/${environment}/verify?label=${encodeURIComponent(stored.label)}`,
+        { method: "POST" },
+      );
       await load();
       setNotice({
         tone: view.status === "connected" ? "success" : "error",
@@ -191,7 +214,12 @@ export function ConnectionsPanel() {
     setBusy(true);
     setNotice(null);
     try {
-      await api(`/connections/${active.venue}/${environment}`, { method: "DELETE" });
+      if (!stored) return;
+      await api(
+        `/connections/${active.venue}/${environment}?label=${encodeURIComponent(stored.label)}`,
+        { method: "DELETE" },
+      );
+      setSelectedConnectionId(null);
       await load();
       setNotice({ tone: "success", text: `${active.title} credentials were deleted.` });
     } catch (reason) {
@@ -289,13 +317,36 @@ export function ConnectionsPanel() {
               <div className="connection-form">
                 <label>
                   Environment
-                  <select value={environment} onChange={(event) => setEnvironment(event.target.value)}>
+                  <select
+                    value={environment}
+                    onChange={(event) => {
+                      const nextEnvironment = event.target.value;
+                      setEnvironment(nextEnvironment);
+                      const existing = connections.find(
+                        (connection) =>
+                          connection.venue === active.venue && connection.environment === nextEnvironment,
+                      );
+                      setSelectedConnectionId(existing?.connection_id ?? null);
+                      setLabel(existing?.label ?? "primary");
+                    }}
+                  >
                     {active.environments.map((option) => (
                       <option key={option} value={option}>
                         {option === "demo" ? "Demo / testnet" : "Live"}
                       </option>
                     ))}
                   </select>
+                </label>
+                <label>
+                  Connection label
+                  <input
+                    type="text"
+                    maxLength={32}
+                    autoComplete="off"
+                    value={label}
+                    onChange={(event) => setLabel(event.target.value)}
+                    placeholder="e.g. primary, scalping, long-term"
+                  />
                 </label>
                 {active.credential_fields.map((field) => (
                   <label key={field.name}>
@@ -326,7 +377,11 @@ export function ConnectionsPanel() {
                 <button
                   className="button primary"
                   aria-busy={busy}
-                  disabled={busy || active.credential_fields.some((field) => !(values[field.name] ?? "").trim())}
+                  disabled={
+                    busy ||
+                    !label.trim() ||
+                    active.credential_fields.some((field) => !(values[field.name] ?? "").trim())
+                  }
                   onClick={connect}
                 >
                   <KeyRound size={15} /> Store credentials
@@ -344,6 +399,26 @@ export function ConnectionsPanel() {
                 Trading still passes the risk gate on every order.
               </p>
 
+              {storedConnections.length > 1 && (
+                <label className="connection-account-select">
+                  Stored account
+                  <select
+                    value={stored?.connection_id ?? ""}
+                    onChange={(event) => {
+                      const nextId = Number(event.target.value);
+                      const next = storedConnections.find((connection) => connection.connection_id === nextId);
+                      setSelectedConnectionId(next?.connection_id ?? null);
+                      setLabel(next?.label ?? "primary");
+                    }}
+                  >
+                    {storedConnections.map((connection) => (
+                      <option key={connection.connection_id} value={connection.connection_id}>
+                        {connection.label} · #{connection.connection_id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {stored && (
                 <div className="connection-status">
                   <div className="kv">
