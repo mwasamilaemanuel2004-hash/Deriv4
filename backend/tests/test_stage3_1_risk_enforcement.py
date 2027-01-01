@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import support  # noqa: F401
 from fastapi.testclient import TestClient
 
-from app.accounts import instruments
+from app.accounts import connections as connection_service, instruments
 from app.config import settings
 from app.database import SessionLocal
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType, RiskVerdict
@@ -76,7 +76,7 @@ class _FakeVenue(BaseHTTPRequestHandler):
         if signature != expected:
             self._reply({"code": -1022, "msg": "bad signature"}, 401)
             return
-        self._reply({"balances": [{"asset": "USDT", "free": "250.50", "locked": "0"}]})
+        self._reply({"balances": [{"asset": "USDT", "free": "250.50", "locked": "0"}], "canTrade": True})
 
     def log_message(self, *args: object) -> None:
         return
@@ -171,6 +171,16 @@ class LiveApprovalTests(unittest.TestCase):
         )
         self.assertEqual(stored.status_code, 201, stored.text)
         self.connection_id = int(stored.json()["connection_id"])
+        with SessionLocal() as db:
+            verified = connection_service.verify(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                label="main",
+                base_url=self.base_url,
+            )
+            self.assertEqual(verified.status, connection_service.STATUS_CONNECTED)
         with SessionLocal() as db:
             db.add(
                 ConnectionHealth(
