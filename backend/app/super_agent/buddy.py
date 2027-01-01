@@ -82,7 +82,7 @@ def classify_domain(text: str) -> BuddyDomain:
     domain_patterns = (
         (BuddyDomain.BETTING, r"\b(aviator|betting|sportsbook|crash game|gambling)\b"),
         (BuddyDomain.ECOMMERCE, r"\b(dropship|e[- ]commerce|shopify|product listing|online store)\b"),
-        (BuddyDomain.MEDIA, r"\b(video generation|make a video|video editing|media creation)\b"),
+        (BuddyDomain.MEDIA, r"\b(video generation|create .*video|make .*video|video editing|image generation|media creation|podcast|music production)\b"),
         (BuddyDomain.GAMING, r"\b(game development|game design|gaming|unity|godot)\b"),
         (BuddyDomain.CODING, r"\b(code|coding|programming|debug|software|repository|github)\b"),
         (BuddyDomain.DOCUMENTS, r"\b(document|pdf|docx|spreadsheet|presentation|report writing)\b"),
