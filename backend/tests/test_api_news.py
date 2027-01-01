@@ -16,6 +16,7 @@ from app.database import SessionLocal
 from app.main import app
 from app.models import AuditEvent, MarketEvent, User
 from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
+from app.news.ecb_rss import EcbFeedError
 from app.news.sec_edgar import SecEdgarError
 from app.security import assign_role
 
@@ -349,12 +350,51 @@ class NewsApiTests(unittest.TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertIn("hold", ok.json())
 
+
+    def test_ecb_collection_records_events_and_recent_source_health(self) -> None:
+        token = self.admin_token("ecb-news-admin@example.com")
+        item = RawItem(
+            source="ecb_press",
+            headline="ECB monetary policy decisions",
+            body="Official policy statement.",
+            url="https://www.ecb.europa.eu/press/example",
+            published_at=datetime.now(UTC) - timedelta(minutes=2),
+            tier=SourceTier.OFFICIAL,
+            confirmation=ConfirmationStatus.OFFICIAL,
+            divisions=("forex", "stocks"),
+        )
+        with patch("app.api.news.fetch_press_releases", return_value=[item]):
+            response = self.client.post("/api/news/collect/ecb", headers=auth(token))
+            status = self.client.get("/api/news/sources", headers=auth(token)).json()
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["source"], "ecb_press")
+        self.assertEqual(response.json()["events_created"], 1)
+        ecb = next(source for source in status["sources"] if source["key"] == "macro_official")
+        self.assertEqual(ecb["state"], "connected")
+        self.assertTrue(ecb["connected"])
+        self.assertEqual(ecb["freshness"], "fresh")
+
+    def test_ecb_collection_failure_is_audited_and_not_connected(self) -> None:
+        token = self.admin_token("ecb-failure-admin@example.com")
+        with patch(
+            "app.api.news.fetch_press_releases",
+            side_effect=EcbFeedError("ECB_HTTP_429"),
+        ):
+            response = self.client.post("/api/news/collect/ecb", headers=auth(token))
+            status = self.client.get("/api/news/sources", headers=auth(token)).json()
+        self.assertEqual(response.status_code, 502)
+        ecb = next(source for source in status["sources"] if source["key"] == "macro_official")
+        self.assertEqual(ecb["state"], "unavailable")
+        self.assertFalse(ecb["connected"])
+        self.assertEqual(ecb["last_error"], "ECB_HTTP_429")
+
     def test_openapi_exposes_the_news_routes(self) -> None:
         schema = self.client.get("/api/openapi.json").json()
         for path in (
             "/api/news/sources",
             "/api/news/categories",
             "/api/news/collect/sec",
+            "/api/news/collect/ecb",
             "/api/news/analyze",
             "/api/news/events",
             "/api/news/assessment",
