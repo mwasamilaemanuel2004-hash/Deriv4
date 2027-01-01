@@ -79,7 +79,7 @@ jobs:
 
       - name: Compile Stage 8-10 modules
         working-directory: backend
-        run: python -m compileall -q app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py
+        run: python -m compileall -q app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_api_intelligence_evidence.py tests/test_buddy_domains.py
 
       - name: Lint Stage 8-10 modules and tests
         working-directory: backend
@@ -90,6 +90,10 @@ jobs:
       - name: Dataset provenance gate tests
         working-directory: backend
         run: python -m unittest discover -s tests -p 'test_learning_evidence_gate.py' -v
+
+      - name: Evaluation evidence API tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -p 'test_api_intelligence_evidence.py' -v
 
       - name: Buddy domain catalogue and routing tests
         working-directory: backend
