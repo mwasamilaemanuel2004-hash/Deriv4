@@ -428,6 +428,14 @@ export function ConnectionsPanel() {
                   ? active.credential_mode_description
                   : `${active.required_method}. ${active.blocker}`}
               </p>
+              {active.implemented && active.blocker && <p className="muted">{active.blocker}</p>}
+              {active.implemented && (
+                <p className="muted">
+                  {active.execution_adapter
+                    ? "Execution adapter code is present; verified order submission is still required before live trading."
+                    : "No provider-specific execution adapter is implemented."}
+                </p>
+              )}
             </div>
             {active.documentation && (
               <a className="text-button" href={active.documentation} target="_blank" rel="noreferrer noopener">
