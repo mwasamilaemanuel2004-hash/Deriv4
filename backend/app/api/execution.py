@@ -389,6 +389,104 @@ def submit_order(
                 },
             )
 
+    elif body.mode is ExecutionMode.SANDBOX:
+        if body.provider is None or body.account_id is None or body.connection_id is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "sandbox_account_scope_required",
+                    "message": (
+                        "sandbox orders require provider, demo TradingAccount account_id and "
+                        "owned demo/sandbox BrokerConnection connection_id"
+                    ),
+                },
+            )
+        sandbox_account = db.get(TradingAccount, body.account_id)
+        if sandbox_account is None or sandbox_account.user_id != user.id:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "account_not_found", "message": "no such account"},
+            )
+        if sandbox_account.account_type.strip().lower() not in {"demo", "sandbox"}:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "account_environment_mismatch",
+                    "message": "a live TradingAccount cannot back a sandbox order",
+                },
+            )
+        if sandbox_account.connection_id != body.connection_id:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "account_connection_mismatch",
+                    "message": "the TradingAccount is not bound to the selected BrokerConnection",
+                },
+            )
+        sandbox_connection = db.get(BrokerConnection, body.connection_id)
+        if (
+            sandbox_connection is None
+            or sandbox_connection.user_id != user.id
+            or sandbox_connection.provider != body.provider
+            or sandbox_connection.environment not in {"demo", "sandbox"}
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "sandbox_connection_mismatch",
+                    "message": "the selected owned connection must match the provider and be demo or sandbox",
+                },
+            )
+        from app.execution.context import resolve_account_context
+
+        try:
+            scoped_account = resolve_account_context(
+                db,
+                user_id=user.id,
+                venue=body.provider,
+                environment=sandbox_connection.environment,
+                strategy_key=body.strategy_key,
+                connection_id=body.connection_id,
+                mode=ExecutionMode.SANDBOX,
+            )
+        except GatewayError as exc:
+            raise HTTPException(status_code=409, detail={"code": exc.code, "message": exc.message}) from exc
+        price = body.price if body.price is not None else body.reference_price
+        if price is None:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "risk_price_unavailable",
+                    "message": "sandbox orders need a price or reference price; notional is never guessed",
+                },
+            )
+        try:
+            approval = risk_gate.evaluate_order(
+                db,
+                user_id=user.id,
+                account_id=body.account_id,
+                connection_id=body.connection_id,
+                venue=body.provider,
+                environment=sandbox_connection.environment,
+                strategy_key=body.strategy_key,
+                symbol=body.symbol,
+                side=body.side.value,
+                quantity=body.quantity,
+                price=price,
+            )
+        except risk_gate.RiskGateError as exc:
+            raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.detail}) from exc
+        if approval.veto:
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "risk_veto",
+                    "message": ", ".join(approval.reason_codes),
+                    "reasons": list(approval.reason_codes),
+                    "risk_decision_id": approval.record_id,
+                },
+            )
+
     intent = OrderIntent(
         division=body.division,
         symbol=body.symbol,
