@@ -194,7 +194,7 @@ class SimulatedVenue(ExecutionAdapter):
         order.reason = "cancelled by operator"
         return self.status(provider_order_id)
 
-    def fills(self, provider_order_id: str) -> tuple[VenueFill, ...]:
+    def fills(self, provider_order_id: str, symbol: str | None = None) -> tuple[VenueFill, ...]:
         return tuple(self._require(provider_order_id).fills)
 
     def positions(self) -> tuple[VenuePosition, ...]:

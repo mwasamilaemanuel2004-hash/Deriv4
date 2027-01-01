@@ -1,0 +1,131 @@
+"""Account context for a live execution.
+
+The gateway used to route to whatever adapters a process happened to register. That is correct for the simulator and
+wrong for a live venue: an order belongs to one user, one account, one environment and one connection. This module
+resolves that context once, before an order row exists, and hands the gateway a single adapter built from the owner's
+own encrypted credential.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from dataclasses import dataclass as _dc
+
+from sqlalchemy.orm import Session
+
+from app.accounts import venues
+from app.execution.contracts import ExecutionAdapter, ExecutionMode
+from app.execution.credentials import CredentialUnavailable, trading_credential
+from app.execution.gateway import GatewayError
+from app.execution.providers import build_live_adapter
+
+#: Which execution mode each connection environment may serve. A demo credential must never place a live order.
+_ENVIRONMENT_MODES: dict[str, frozenset[ExecutionMode]] = {
+    "live": frozenset({ExecutionMode.LIVE}),
+    "demo": frozenset({ExecutionMode.PAPER, ExecutionMode.SANDBOX}),
+    "sandbox": frozenset({ExecutionMode.PAPER, ExecutionMode.SANDBOX}),
+}
+
+
+@dataclass(frozen=True)
+class AccountContext:
+    """Who is trading, through which connection, in which environment."""
+
+    user_id: int
+    venue: str
+    environment: str
+    connection_id: int
+    connection_label: str
+    permission: str
+    strategy_key: str
+    risk_profile_ref: str = ""
+
+    @property
+    def method(self) -> str:
+        return "API"
+
+    def as_public_dict(self) -> dict[str, object]:
+        """Safe to persist and to return: identifiers only, never secret material."""
+        return {
+            "user_id": self.user_id,
+            "venue": self.venue,
+            "environment": self.environment,
+            "connection_id": self.connection_id,
+            "connection_label": self.connection_label,
+            "permission": self.permission,
+            "strategy_key": self.strategy_key,
+            "risk_profile_ref": self.risk_profile_ref,
+            "method": self.method,
+        }
+
+
+@_dc(frozen=True)
+class ScopedAccount:
+    """The resolved context and the one adapter allowed to serve it."""
+
+    context: AccountContext
+    adapter: ExecutionAdapter
+
+
+def resolve_account_context(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    strategy_key: str,
+    label: str | None = None,
+    connection_id: int | None = None,
+    mode: ExecutionMode = ExecutionMode.LIVE,
+    base_url: str | None = None,
+):
+    """Resolve the account and build its adapter, or refuse with a typed reason.
+
+    Every refusal happens before an order row is written, so a misconfigured account has nothing to send anywhere.
+    """
+    spec = venues.spec_for(venue)
+    if not spec.implemented:
+        raise GatewayError("venue_not_implemented", f"{venue} has no connector in this repository")
+    if not spec.supports_orders:
+        raise GatewayError("venue_cannot_trade", f"{venue} does not accept orders")
+
+    allowed = _ENVIRONMENT_MODES.get(environment)
+    if allowed is None:
+        raise GatewayError("unknown_environment", f"unknown environment {environment}")
+    if mode not in allowed:
+        raise GatewayError(
+            "environment_mismatch",
+            f"a {environment} connection cannot serve {mode.value} execution",
+        )
+
+    try:
+        credential = trading_credential(
+            session,
+            user_id=user_id,
+            venue=venue,
+            environment=environment,
+            label=label,
+            connection_id=connection_id,
+        )
+    except CredentialUnavailable as exc:
+        raise GatewayError(exc.code, str(exc)) from exc
+
+    context = AccountContext(
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=credential.connection_id,
+        connection_label=credential.label,
+        permission=credential.permission,
+        strategy_key=strategy_key,
+    )
+    adapter = build_live_adapter(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        label=label,
+        connection_id=connection_id,
+        base_url=base_url,
+    )
+    return ScopedAccount(context=context, adapter=adapter)

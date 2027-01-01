@@ -1,0 +1,178 @@
+"""Live readiness: seven states, resolved from evidence, never from a checkbox.
+
+The ladder is deliberately narrow. Each rung needs the one below it, and the top rung needs a stored activation that the
+account owner set explicitly. `LIVE_BLOCKED` carries the reason so an operator can act on it instead of guessing.
+"""
+
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.accounts import health as connection_health
+from app.accounts import venues
+from app.config import settings
+from app.execution.contracts import ExecutionCapability
+from app.execution.factory import describe_gateway
+from app.models import BrokerConnection, LiveActivation
+
+LIVE_CAPABLE = "LIVE_CAPABLE"
+LIVE_CONFIGURED = "LIVE_CONFIGURED"
+LIVE_VERIFIED = "LIVE_VERIFIED"
+LIVE_READY = "LIVE_READY"
+LIVE_ACTIVE = "LIVE_ACTIVE"
+LIVE_DEGRADED = "LIVE_DEGRADED"
+LIVE_BLOCKED = "LIVE_BLOCKED"
+
+STATES = (
+    LIVE_CAPABLE,
+    LIVE_CONFIGURED,
+    LIVE_VERIFIED,
+    LIVE_READY,
+    LIVE_ACTIVE,
+    LIVE_DEGRADED,
+    LIVE_BLOCKED,
+)
+
+#: A credential that may not trade cannot make an account live, whatever the adapter supports.
+TRADING_PERMISSIONS = ("READ_TRADE", "FULL_TRADING")
+
+_HEALTHY = {connection_health.CONNECTED}
+
+
+def _connection(session: Session, user_id: int, venue: str, environment: str) -> BrokerConnection | None:
+    return (
+        session.execute(
+            select(BrokerConnection).where(
+                BrokerConnection.user_id == user_id,
+                BrokerConnection.provider == venue,
+                BrokerConnection.environment == environment,
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+def _activation(session: Session, user_id: int, venue: str, environment: str) -> LiveActivation | None:
+    return session.execute(
+        select(LiveActivation).where(
+            LiveActivation.user_id == user_id,
+            LiveActivation.venue == venue,
+            LiveActivation.environment == environment,
+        )
+    ).scalar_one_or_none()
+
+
+def evaluate(
+    session: Session, *, user_id: int, venue: str, environment: str = "live", now: datetime | None = None
+) -> dict[str, Any]:
+    """Resolve the highest state this account has actually earned, with every gate reported."""
+    moment = now or datetime.now(UTC)
+    spec = venues.spec_for(venue)
+    gateway = describe_gateway()
+    row = _connection(session, user_id, venue, environment)
+    permission = "READ_ONLY"
+    if row is not None and row.metadata_json:
+        permission = str(row.metadata_json.get("permission") or "READ_ONLY")
+
+    health_view = (
+        connection_health.current(session, user_id=user_id, venue=venue, environment=environment) or {}
+    )
+    activation = _activation(session, user_id, venue, environment)
+
+    gates: dict[str, dict[str, Any]] = {
+        "provider_implemented": {
+            "passed": bool(spec.implemented and spec.supports_orders),
+            "detail": "the venue declares order support"
+            if spec.supports_orders
+            else spec.blocker or "orders unsupported",
+        },
+        "deployment_allows_live": {
+            "passed": bool(settings.live_trading_enabled),
+            "detail": "LIVE_TRADING_ENABLED is true in this deployment"
+            if settings.live_trading_enabled
+            else "LIVE_TRADING_ENABLED is false, so no live order can be placed by any account",
+        },
+        "adapter_registered": {
+            "passed": venue in gateway["providers"],
+            "detail": f"registered gateways: {', '.join(gateway['providers'])}",
+        },
+        "credentials_stored": {
+            "passed": row is not None and bool(row.encrypted_credentials),
+            "detail": "encrypted credential present"
+            if row is not None and row.encrypted_credentials
+            else "no credential stored",
+        },
+        "trading_permission": {
+            "passed": permission in TRADING_PERMISSIONS,
+            "detail": f"credential permission is {permission}",
+        },
+        "authentication_verified": {
+            "passed": health_view.get("status") in _HEALTHY and not health_view.get("stale", True),
+            "detail": f"health is {health_view.get('status', 'UNKNOWN')}",
+        },
+        "order_submission_verified": {
+            "passed": ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value
+            in gateway["capabilities"].get(venue, []),
+            "detail": "no provider evidence of order submission has been recorded for this venue",
+        },
+        "activation_stored": {
+            "passed": bool(activation and activation.active),
+            "detail": "the account owner has activated live trading"
+            if activation and activation.active
+            else "live trading is not activated for this account",
+        },
+    }
+
+    state: str
+    if (
+        not gates["provider_implemented"]["passed"]
+        or not gates["adapter_registered"]["passed"]
+        or not gates["deployment_allows_live"]["passed"]
+    ):
+        state = LIVE_BLOCKED
+    elif not gates["credentials_stored"]["passed"] or not gates["trading_permission"]["passed"]:
+        state = LIVE_CAPABLE
+    elif not gates["authentication_verified"]["passed"]:
+        state = (
+            LIVE_DEGRADED
+            if health_view.get("status") in {connection_health.CONNECTED, connection_health.DEGRADED}
+            and health_view.get("stale")
+            else (
+                LIVE_CONFIGURED
+                if health_view.get("status") in {None, connection_health.UNKNOWN}
+                else LIVE_DEGRADED
+            )
+        )
+    elif not gates["order_submission_verified"]["passed"]:
+        state = LIVE_VERIFIED
+    elif not gates["activation_stored"]["passed"]:
+        state = LIVE_READY
+    else:
+        state = LIVE_ACTIVE
+
+    failing = [name for name, gate in gates.items() if not gate["passed"]]
+    return {
+        "venue": venue,
+        "environment": environment,
+        "state": state,
+        "states_model": list(STATES),
+        "gates": gates,
+        "blocking_gates": failing,
+        "health": health_view,
+        "capabilities": gateway["capabilities"].get(venue, []),
+        "activation": {
+            "active": bool(activation and activation.active),
+            "activated_at": activation.activated_at.isoformat()
+            if activation and activation.activated_at
+            else None,
+        },
+        "note": (
+            "Live orders are refused unless deployment, adapter, credential permission, authenticated health, verified "
+            "order submission and an explicit per-account activation all hold. Nothing here is inferred from the "
+            "presence of an API key."
+        ),
+        "evaluated_at": moment.isoformat(),
+    }

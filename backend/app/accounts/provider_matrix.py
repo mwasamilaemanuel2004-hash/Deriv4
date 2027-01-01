@@ -1,0 +1,283 @@
+"""Per-venue capability matrix: what each provider can actually do, and the evidence behind the claim.
+
+Phase 7/8 carried this idea as `app/capabilities.py` (16 capabilities x 35 providers). Phase 4 already owns two things
+that must not be duplicated: the capability *registry* (`app/capabilities/`, with its activation gate) and the venue
+*catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). So this module adds nothing new to either - it
+derives per-venue rows from the `VenueSpec` itself plus the test suite, and lists the catalogued-only providers that
+neither line can reach.
+
+Rules kept in code:
+  * `VERIFIED` and `ACTIVE` require evidence, and `validate()` refuses them without it.
+  * Anything never exercised against a provider sandbox is `DATA_REQUIRED`, never `VERIFIED`.
+  * A missing adapter is named as missing, with the blocker the venue already declares.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from app.accounts import instruments, scopes
+from app.accounts.venues import VENUES
+
+IMPLEMENTED = "IMPLEMENTED"
+TESTED = "TESTED"
+VERIFIED = "VERIFIED"
+ACTIVE = "ACTIVE"
+BLOCKED = "BLOCKED"
+DATA_REQUIRED = "DATA_REQUIRED"
+NOT_IMPLEMENTED = "NOT_IMPLEMENTED"
+UNAVAILABLE = "UNAVAILABLE"
+
+STATUSES = (
+    IMPLEMENTED,
+    TESTED,
+    VERIFIED,
+    ACTIVE,
+    BLOCKED,
+    DATA_REQUIRED,
+    NOT_IMPLEMENTED,
+    UNAVAILABLE,
+)
+
+EVIDENCE_REQUIRED = (VERIFIED, ACTIVE)
+
+CAPABILITIES = (
+    "provider_listed",
+    "adapter_code",
+    "fake_server_tests",
+    "sandbox_connection",
+    "live_authentication",
+    "market_data",
+    "instruments",
+    "submit",
+    "order_lookup",
+    "cancel",
+    "balance",
+    "executions",
+    "positions",
+    "reconciliation",
+    "fees",
+    "funding",
+)
+
+#: Providers a directive names that neither line ships an adapter for. Kept here so the answer to "can we trade
+#: KuCoin?" is a row, not a guess.
+CATALOGUED_ONLY: tuple[tuple[str, str, str], ...] = (
+    ("kucoin", "KuCoin", "exchange"),
+    ("gate", "Gate.io", "exchange"),
+    ("bitget", "Bitget", "exchange"),
+    ("htx", "HTX", "exchange"),
+    ("crypto_com", "Crypto.com", "exchange"),
+    ("bingx", "BingX", "exchange"),
+    ("deribit", "Deribit", "exchange"),
+    ("bitfinex", "Bitfinex", "exchange"),
+    ("whitebit", "WhiteBIT", "exchange"),
+    ("phemex", "Phemex", "exchange"),
+    ("fxcm", "FXCM", "broker"),
+    ("xm", "XM", "broker"),
+    ("fp_markets", "FP Markets", "broker"),
+    ("tickmill", "Tickmill", "broker"),
+    ("admirals", "Admirals", "broker"),
+    ("hfm", "HFM", "broker"),
+    ("avatrade", "AvaTrade", "broker"),
+    ("roboforex", "RoboForex", "broker"),
+)
+
+TESTS_DIR = Path(__file__).resolve().parents[2] / "tests"
+
+
+@dataclass(frozen=True)
+class Capability:
+    provider_id: str
+    capability: str
+    status: str
+    evidence: str
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "provider_id": self.provider_id,
+            "capability": self.capability,
+            "status": self.status,
+            "evidence": self.evidence,
+        }
+
+
+def _test_evidence(venue: str) -> str:
+    """The test file that mentions this venue, if one does. Cheap, and never claims more than a mention."""
+    if not TESTS_DIR.is_dir():
+        return ""
+    for path in sorted(TESTS_DIR.glob("test_*.py")):
+        try:
+            body = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        if f'"{venue}"' in body or f"'{venue}'" in body:
+            return f"tests/{path.name}"
+    return ""
+
+
+def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
+    return Capability(venue, capability, status, evidence)
+
+
+def connection_methods(spec) -> dict[str, dict[str, object]]:
+    """Which connection methods exist for this provider, honestly labelled.
+
+    Only REST is implemented, and only where the venue is implemented. The terminal, browser, desktop, local connector
+    and MCP methods are enumerated because the platform must distinguish "not built" from "impossible": a provider whose
+    API is absent may still have an official terminal, so the row says NOT_IMPLEMENTED, not UNAVAILABLE.
+    """
+    methods: dict[str, dict[str, object]] = {}
+    for method in scopes.ConnectionMethod:
+        if method is scopes.ConnectionMethod.API:
+            implemented = bool(spec.implemented)
+            methods[method.value] = {
+                "status": IMPLEMENTED if implemented else NOT_IMPLEMENTED,
+                "detail": "REST with key or signed requests"
+                if implemented
+                else (spec.blocker or "no connector"),
+            }
+        elif method is scopes.ConnectionMethod.TERMINAL:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": "no terminal bridge is implemented; MT4/MT5 need a local connector with a bridge EA",
+            }
+        elif method is scopes.ConnectionMethod.MCP:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": "MCP servers are not implemented; a configured URL is not a client",
+            }
+        else:
+            methods[method.value] = {
+                "status": NOT_IMPLEMENTED,
+                "detail": f"no {method.value.lower()} connector is implemented",
+            }
+    return methods
+
+
+def _venue_rows(spec) -> list[Capability]:
+    venue = spec.venue
+    tests = _test_evidence(venue)
+    adapter = IMPLEMENTED if spec.implemented else NOT_IMPLEMENTED
+    adapter_evidence = (
+        f"app/accounts/venues.py VenueSpec({venue})" if spec.implemented else (spec.blocker or "no client")
+    )
+    statuses: dict[str, tuple[str, str]] = {
+        "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
+        "adapter_code": (adapter, adapter_evidence),
+        "fake_server_tests": (TESTED, tests) if tests else (NOT_IMPLEMENTED, "no test names this venue"),
+        "sandbox_connection": (DATA_REQUIRED, "no owner credentials; nothing probed"),
+        "live_authentication": (DATA_REQUIRED, "no owner credentials; nothing probed"),
+        "market_data": (IMPLEMENTED, "keyless market data")
+        if spec.keyless_market_data
+        else (NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
+        "instruments": (
+            (IMPLEMENTED, f"{instruments.PUBLIC_ONLY_EVIDENCE}; public filters parsed, freshness tracked")
+            if instruments.cached(venue)
+            else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
+        ),
+        "submit": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, spec.blocker or "orders are not supported for this venue"),
+        "order_lookup": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "cancel": (IMPLEMENTED, "supports_orders")
+        if spec.supports_orders
+        else (NOT_IMPLEMENTED, "no order lifecycle without an adapter"),
+        "balance": (IMPLEMENTED, "VenueClient balance")
+        if spec.implemented
+        else (NOT_IMPLEMENTED, "no client"),
+        "executions": (NOT_IMPLEMENTED, "fills are not read back; port Phase 8 execution work in stage 3"),
+        "positions": (NOT_IMPLEMENTED, "positions are not synchronised yet"),
+        "reconciliation": (NOT_IMPLEMENTED, "port the Phase 7/8 reconciliation worker in stage 2"),
+        "fees": (NOT_IMPLEMENTED, "fees are not parsed from fills"),
+        "funding": (UNAVAILABLE, "no provider publishes a third-party funding API"),
+    }
+    return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
+
+
+def _catalogued_rows(provider_id: str, blocker: str) -> list[Capability]:
+    rows: list[Capability] = []
+    for capability in CAPABILITIES:
+        if capability == "provider_listed":
+            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, "not in VENUES; catalogued here only"))
+        elif capability == "adapter_code":
+            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
+        elif capability in ("sandbox_connection", "live_authentication"):
+            rows.append(_row(provider_id, capability, DATA_REQUIRED, "no adapter, so nothing to probe"))
+        elif capability == "funding":
+            rows.append(_row(provider_id, capability, UNAVAILABLE, "no provider funding API"))
+        else:
+            rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
+    return rows
+
+
+def matrix(provider_id: str) -> list[Capability]:
+    for spec in VENUES.values():
+        if spec.venue == provider_id:
+            return _venue_rows(spec)
+    for row_id, _title, _category in CATALOGUED_ONLY:
+        if row_id == provider_id:
+            return _catalogued_rows(row_id, f"catalogued only: {row_id} has no adapter in this repository")
+    raise KeyError(provider_id)
+
+
+def provider_ids() -> list[str]:
+    return [spec.venue for spec in VENUES.values()] + [row_id for row_id, _t, _c in CATALOGUED_ONLY]
+
+
+def all_matrices() -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
+    for spec in VENUES.values():
+        rows.append(
+            {
+                "provider_id": spec.venue,
+                "title": spec.title,
+                "category": spec.group,
+                "implemented": spec.implemented,
+                "supports_orders": spec.supports_orders,
+                "connection_methods": connection_methods(spec),
+                "capabilities": [row.as_dict() for row in _venue_rows(spec)],
+            }
+        )
+    for provider_id, title, category in CATALOGUED_ONLY:
+        rows.append(
+            {
+                "provider_id": provider_id,
+                "title": title,
+                "category": category,
+                "implemented": False,
+                "supports_orders": False,
+                "capabilities": [row.as_dict() for row in _catalogued_rows(provider_id, "no adapter")],
+            }
+        )
+    return rows
+
+
+def validate() -> None:
+    problems: list[str] = []
+    for provider_id in provider_ids():
+        for row in matrix(provider_id):
+            if row.status not in STATUSES:
+                problems.append(f"{provider_id}/{row.capability}: unknown status {row.status}")
+            if row.status in EVIDENCE_REQUIRED and not row.evidence.strip():
+                problems.append(f"{provider_id}/{row.capability}: {row.status} without evidence")
+    if problems:
+        raise ValueError("; ".join(problems))
+
+
+def summary() -> dict[str, object]:
+    counts: dict[str, int] = {}
+    verified: set[str] = set()
+    for provider_id in provider_ids():
+        for row in matrix(provider_id):
+            counts[row.status] = counts.get(row.status, 0) + 1
+            if row.status == VERIFIED:
+                verified.add(provider_id)
+    return {
+        "providers": len(provider_ids()),
+        "from_venue_registry": len(VENUES),
+        "catalogued_only": len(CATALOGUED_ONLY),
+        "counts": counts,
+        "providers_with_verified_capability": sorted(verified),
+    }

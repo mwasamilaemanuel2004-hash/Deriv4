@@ -235,12 +235,12 @@ def _normal_quantile(probability: float) -> float:
     d = [7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e00, 3.754408661907416e00]
     low, high = 0.02425, 1 - 0.02425
     if probability < low:
-        q = np.sqrt(-2 * np.log(probability))
+        q: float = float(np.sqrt(-2 * np.log(probability)))
         return float(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
             (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1
         )
     if probability > high:
-        q = np.sqrt(-2 * np.log(1 - probability))
+        q = float(np.sqrt(-2 * np.log(1 - probability)))
         return -float(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
             (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1
         )

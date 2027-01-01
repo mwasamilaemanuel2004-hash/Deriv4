@@ -211,9 +211,9 @@ def pde_price(
         rhs = a * values[:-2] + (1.0 + b) * interior + c * values[2:]
         if option == "call":
             left = 0.0
-            right = top - strike * np.exp(-rate * remaining)
+            right = float(top - strike * np.exp(-rate * remaining))
         else:
-            left = strike * np.exp(-rate * remaining)
+            left = float(strike * np.exp(-rate * remaining))
             right = 0.0
         rhs[0] += a[0] * left
         rhs[-1] += c[-1] * right

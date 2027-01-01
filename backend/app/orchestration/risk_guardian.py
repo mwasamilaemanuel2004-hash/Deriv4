@@ -32,6 +32,9 @@ class RiskLimits:
     max_var_pct: Decimal | None = None
     max_concentration_hhi: Decimal | None = None
     max_execution_failure_rate: Decimal | None = None
+    max_notional: Decimal | None = None
+    max_open_positions: int | None = None
+    max_daily_trades: int | None = None
     allow_new_positions: bool = True
 
     def validate(self) -> None:
@@ -56,6 +59,12 @@ class RiskLimits:
             raise RiskConfigurationError("max_execution_failure_rate must be a fraction between 0 and 1")
         if self.max_consecutive_losses is not None and self.max_consecutive_losses < 1:
             raise RiskConfigurationError("max_consecutive_losses must be at least 1")
+        if self.max_notional is not None and self.max_notional <= ZERO:
+            raise RiskConfigurationError("max_notional must be positive when configured")
+        for name in ("max_open_positions", "max_daily_trades"):
+            value = getattr(self, name)
+            if value is not None and value < 1:
+                raise RiskConfigurationError(f"{name} must be at least 1")
 
 
 @dataclass(frozen=True)
@@ -80,6 +89,15 @@ class RiskContext:
     concentration_hhi: Decimal | None = None
     execution_failure_rate: Decimal | None = None
     data_fresh: bool = True
+    #: Stage 2 state: rules that expired, and a reconciliation that did not come back clean.
+    instrument_rules_stale: bool = False
+    instrument_rules_missing: bool = False
+    reconciliation_degraded: bool = False
+    reconciliation_reason: str = ""
+    pending_exposure: Decimal = ZERO
+    daily_trades: int = 0
+    #: Set when a profile is missing, disabled, unapproved or explicitly stale. It is a refusal, not a warning.
+    profile_state: str = "active"
 
 
 @dataclass(frozen=True)
@@ -137,6 +155,93 @@ class RiskGuardian:
                 reasons=("Emergency stop is engaged; no new or existing exposure may be opened.",),
             )
 
+        if context.profile_state != "active":
+            return RiskDecision(
+                verdict=RiskVerdict.BLOCK,
+                breaches=(
+                    RiskBreach(
+                        scope=RiskScope.ACCOUNT,
+                        code=f"profile_{context.profile_state}",
+                        message="The effective risk profile cannot authorise trading.",
+                        observed=context.profile_state,
+                        limit="active",
+                    ),
+                ),
+                approved_size=ZERO,
+                reasons=(f"Risk profile state is {context.profile_state}.",),
+            )
+
+        if context.instrument_rules_missing:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.MARKET,
+                    code="instrument_rules_missing",
+                    message="No persisted instrument rules for this venue and symbol.",
+                    observed="missing",
+                    limit="present",
+                )
+            )
+        if context.instrument_rules_stale:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.MARKET,
+                    code="instrument_rules_stale",
+                    message="Instrument rules have expired; refresh before trading.",
+                    observed="expired",
+                    limit="fresh",
+                )
+            )
+        if context.reconciliation_degraded:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.ACCOUNT,
+                    code="reconciliation_degraded",
+                    message="Execution state is not reconciled; trading is restricted by policy.",
+                    observed=context.reconciliation_reason or "unresolved",
+                    limit="matched",
+                )
+            )
+        if not context.data_fresh:
+            breaches.append(
+                RiskBreach(
+                    scope=RiskScope.MARKET,
+                    code="stale_market_data",
+                    message="Market data is stale.",
+                    observed="stale",
+                    limit="fresh",
+                )
+            )
+        if limits := self.limits:
+            if limits.max_notional is not None and context.proposed_size > limits.max_notional:
+                breaches.append(
+                    RiskBreach(
+                        scope=RiskScope.TRADE,
+                        code="max_notional",
+                        message="Proposed notional exceeds the configured maximum.",
+                        observed=str(context.proposed_size),
+                        limit=str(limits.max_notional),
+                    )
+                )
+            if limits.max_open_positions is not None and context.open_positions >= limits.max_open_positions:
+                breaches.append(
+                    RiskBreach(
+                        scope=RiskScope.ACCOUNT,
+                        code="max_open_positions",
+                        message="Maximum simultaneous positions reached.",
+                        observed=str(context.open_positions),
+                        limit=str(limits.max_open_positions),
+                    )
+                )
+            if limits.max_daily_trades is not None and context.daily_trades >= limits.max_daily_trades:
+                breaches.append(
+                    RiskBreach(
+                        scope=RiskScope.TRADE,
+                        code="max_daily_trades",
+                        message="Daily trade count reached.",
+                        observed=str(context.daily_trades),
+                        limit=str(limits.max_daily_trades),
+                    )
+                )
         if context.equity <= ZERO:
             breaches.append(
                 RiskBreach(
@@ -368,6 +473,13 @@ class RiskGuardian:
             "concentration_limit",
             "execution_failure_rate",
             "stale_data",
+            "stale_market_data",
+            "instrument_rules_missing",
+            "instrument_rules_stale",
+            "reconciliation_degraded",
+            "max_notional",
+            "max_open_positions",
+            "max_daily_trades",
         }
         if any(breach.code in hard_codes for breach in breaches):
             verdict = RiskVerdict.BLOCK

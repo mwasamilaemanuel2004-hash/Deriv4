@@ -1,0 +1,107 @@
+"""The provider capability matrix: every claim must be backed, and nothing may be VERIFIED without a probe.
+
+Phase 7/8 shipped this as a flat 16 x 35 table. Here it is derived from Phase 4's authoritative ``VENUES`` registry
+plus the test suite, so the two lines cannot drift apart or disagree about a provider.
+"""
+
+import support  # noqa: F401  (must be imported before app modules)
+from fastapi.testclient import TestClient
+
+from app.accounts import provider_matrix
+from app.accounts.venues import VENUES
+from app.database import SessionLocal
+from app.main import app
+from app.models import UserRole
+from app.security import assign_role
+
+PASSWORD = "password1234"
+
+
+def headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def register(client: TestClient, email: str, role: str = "trader") -> str:
+    response = client.post("/api/auth/register", json={"email": email, "password": PASSWORD})
+    assert response.status_code == 201, response.text
+    token = str(response.json()["access_token"])
+    if role != "trader":
+        with SessionLocal() as db:
+            for granted in db.query(UserRole).filter(UserRole.user_id == response.json()["user"]["id"]):
+                db.delete(granted)
+            db.flush()
+            assign_role(db, response.json()["user"]["id"], role)
+            db.commit()
+    return token
+
+
+def test_no_claim_in_the_matrix_is_unbacked():
+    provider_matrix.validate()  # raises if any VERIFIED/ACTIVE row has no evidence
+
+
+def test_nothing_is_verified_because_nothing_was_probed():
+    summary = provider_matrix.summary()
+    assert summary["providers_with_verified_capability"] == []
+    assert summary["counts"][provider_matrix.DATA_REQUIRED] > 0
+
+
+def test_every_venue_in_the_registry_appears_exactly_once():
+    ids = provider_matrix.provider_ids()
+    assert len(ids) == len(set(ids)), "a provider must not be listed twice"
+    for venue in VENUES.values():
+        assert venue.venue in ids
+
+
+def test_the_matrix_agrees_with_the_venue_spec_it_derives_from():
+    for venue in VENUES.values():
+        rows = {row.capability: row for row in provider_matrix.matrix(venue.venue)}
+        expected = provider_matrix.IMPLEMENTED if venue.supports_orders else provider_matrix.NOT_IMPLEMENTED
+        assert rows["submit"].status == expected, venue.venue
+        expected_adapter = (
+            provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
+        )
+        assert rows["adapter_code"].status == expected_adapter, venue.venue
+
+
+def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
+    rows = {row.capability: row for row in provider_matrix.matrix("kucoin")}
+    assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
+    assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
+    assert rows["sandbox_connection"].status == provider_matrix.DATA_REQUIRED
+
+
+def test_an_unknown_provider_is_a_key_error_not_an_empty_answer():
+    try:
+        provider_matrix.matrix("not-a-venue")
+    except KeyError:
+        return
+    raise AssertionError("an unknown provider must raise KeyError")
+
+
+def test_the_endpoint_serves_the_matrix_to_a_reader():
+    support.fresh_database()
+    client = TestClient(app)
+    token = register(client, "matrix-reader@example.com")
+    response = client.get("/api/connections/provider-matrix", headers=headers(token))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"]["providers"] == len(provider_matrix.provider_ids())
+    assert len(body["providers"]) == body["summary"]["providers"]
+    first = body["providers"][0]
+    assert {"provider_id", "title", "category", "capabilities"} <= set(first)
+
+
+def test_a_viewer_reads_the_matrix_but_cannot_attach_a_credential():
+    """Reading the matrix needs ``account.read``, which a viewer holds; writing a credential it must not."""
+    support.fresh_database()
+    client = TestClient(app)
+    token = register(client, "matrix-viewer@example.com", role="viewer")
+    read = client.get("/api/connections/provider-matrix", headers=headers(token))
+    assert read.status_code == 200, read.text
+
+    write = client.post(
+        "/api/connections",
+        headers=headers(token),
+        json={"venue": "binance", "credentials": {"api_key": "k", "api_secret": "s"}},
+    )
+    assert write.status_code == 403, write.text

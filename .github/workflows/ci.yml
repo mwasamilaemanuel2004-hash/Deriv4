@@ -222,12 +222,23 @@ jobs:
           scheduler = next(item for item in health["components"] if item["name"] == "research:scheduler")
           if scheduler["status"] == "unknown" and health["status"] != "degraded":
               raise SystemExit("an unknown required component must degrade overall health")
-          if health["execution"]["live_trading_enabled"] is not False:
-              raise SystemExit("live trading must be disabled by default")
-          if health["execution"]["mother_brain_routes_orders"] is not False:
-              raise SystemExit("Mother Brain must not route orders")
-          if health["execution"]["order_gateway"] != "simulated_only":
-              raise SystemExit("only the simulated order gateway may be registered")
+          execution = health["execution"]
+          if execution["live_activation_required"] is not True:
+              raise SystemExit("live trading must always require a per-account activation")
+          if "simulated" not in execution["registered_gateways"]:
+              raise SystemExit("the simulator must always be registered, so paper mode needs no network")
+          if execution["live_trading_enabled"] is False:
+              if execution["order_gateway"] != "simulated_only":
+                  raise SystemExit("a deployment without live trading must register only the simulator")
+              if execution["live_gateways"]:
+                  raise SystemExit("a deployment without live trading must not register a live venue")
+              if execution["mother_brain_routes_orders"] is not False:
+                  raise SystemExit("Mother Brain must not route orders while live trading is disabled")
+          elif execution["order_gateway"] not in {"simulated_only", "multi_venue"}:
+              raise SystemExit(f"unexpected gateway mode {execution['order_gateway']}")
+          if execution["live_trading_enabled"] and execution["mother_brain_live_routing"] is not True:
+              if execution["mother_brain_routes_orders"] is not False:
+                  raise SystemExit("Mother Brain may route only when live routing is enabled")
           print("API health, routes and execution policy verified.")
           PY
 

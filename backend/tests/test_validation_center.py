@@ -387,6 +387,7 @@ class HandlerTests(unittest.TestCase):
                 "backtest.campaign",
                 "data.backfill",
                 "data.validate",
+                "execution.reconciliation",
                 "intelligence.champion",
                 "intelligence.director",
                 "intelligence.drift",

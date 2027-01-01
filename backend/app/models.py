@@ -287,6 +287,58 @@ class BrokerConnection(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 
 
+class LiveActivation(Base):
+    """A per-account, owner-set switch. Its existence is never enough: readiness re-checks every other gate."""
+
+    __tablename__ = "live_activations"
+    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_live_activation_owner"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    note: Mapped[str] = mapped_column(String(200), default="")
+
+
+class ConnectionHealth(Base):
+    """The latest probe result per connection. One row per user/venue/environment, updated in place."""
+
+    __tablename__ = "connection_health"
+    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_connection_health_owner"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    status: Mapped[str] = mapped_column(String(16), default="UNKNOWN")
+    latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    failure_reason: Mapped[str] = mapped_column(String(200), default="")
+
+
+class CredentialAudit(Base):
+    """Every credential lifecycle event: stored, rotated, revoked. Never carries a secret."""
+
+    __tablename__ = "credential_audit"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    venue: Mapped[str] = mapped_column(String(32), index=True)
+    environment: Mapped[str] = mapped_column(String(8), default="live")
+    action: Mapped[str] = mapped_column(String(32))
+    outcome: Mapped[str] = mapped_column(String(16), default="success")
+    detail: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
 class Instrument(Base):
     __tablename__ = "instruments"
     __table_args__ = (UniqueConstraint("provider", "symbol", name="uq_instruments_provider_symbol"),)
@@ -302,6 +354,24 @@ class Instrument(Base):
     exchange_is_open: Mapped[bool] = mapped_column(Boolean, default=False)
     metadata_json: Mapped[dict[str, object]] = mapped_column("metadata", JSON, default=dict)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+    #: Trading rules as the provider published them. Null until a snapshot is stored, and a null rule refuses orders.
+    tick_size: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    step_size: Mapped[Decimal | None] = mapped_column(Numeric(20, 10), nullable=True)
+    min_qty: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    max_qty: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    min_notional: Mapped[Decimal | None] = mapped_column(Numeric(24, 10), nullable=True)
+    price_precision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    qty_precision: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    base_asset: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    quote_asset: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    market_order_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    trading_allowed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    rules_source: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    rules_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, index=True
+    )
+    rules_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    rules_version: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class MarketDataCursor(Base):
@@ -474,6 +544,10 @@ class Order(Base):
     notional: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     reference_price: Mapped[Decimal | None] = mapped_column(Numeric(20, 8), nullable=True)
     venue_capability: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: Which account and connection placed this order. Identifiers only: no secret is persisted on an order.
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    connection_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    connection_method: Mapped[str | None] = mapped_column(String(16), nullable=True)
     #: How the quantity was produced (``risk_budget`` or ``notional_cap``) and the
     #: inputs, formula, rounding and estimated risk behind it.
     sizing_method: Mapped[str | None] = mapped_column(String(24), nullable=True)
@@ -542,6 +616,16 @@ class ExecutionReconciliation(Base):
     status: Mapped[str] = mapped_column(String(20), default="unknown")
     discrepancies: Mapped[list[dict[str, object]]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    #: Who ran the sweep, on which connection, and what went wrong if it did.
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    environment: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    error_class: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    incidents: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class Position(Base):
@@ -576,6 +660,70 @@ class PortfolioSnapshot(Base):
     currency: Mapped[str] = mapped_column(String(16), default="USD")
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     provenance: Mapped[str] = mapped_column(String(64), default="unknown")
+
+
+class RiskProfile(Base):
+    """One version of a risk profile. Rows are append-only: an update writes a new version and supersedes the old."""
+
+    __tablename__ = "risk_profiles"
+    __table_args__ = (
+        UniqueConstraint("owner_key", "version", name="uq_risk_profiles_owner_version"),
+        Index("ix_risk_profiles_lookup", "owner_key", "enabled", "effective_from"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    #: GLOBAL | USER | ACCOUNT | STRATEGY | ACCOUNT_STRATEGY, plus the identifiers that make the owner unique.
+    scope: Mapped[str] = mapped_column(String(20), index=True)
+    owner_key: Mapped[str] = mapped_column(String(160))
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("trading_accounts.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    strategy_key: Mapped[str | None] = mapped_column(String(48), nullable=True, index=True)
+    venue: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    environment: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    parameters: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    approval_state: Mapped[str] = mapped_column(String(16), default="approved")
+    effective_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    effective_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    change_reason: Mapped[str] = mapped_column(String(256), default="")
+    created_by: Mapped[str] = mapped_column(String(96), default="system")
+    updated_by: Mapped[str] = mapped_column(String(96), default="system")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RiskDecisionRecord(Base):
+    """A decision Risk Guardian actually made, bound to the order it was made for."""
+
+    __tablename__ = "risk_decisions"
+    __table_args__ = (Index("ix_risk_decisions_account_time", "account_id", "decided_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    account_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    connection_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    venue: Mapped[str] = mapped_column(String(32), default="")
+    environment: Mapped[str] = mapped_column(String(16), default="")
+    strategy_key: Mapped[str] = mapped_column(String(48), default="")
+    symbol: Mapped[str] = mapped_column(String(48), default="")
+    verdict: Mapped[str] = mapped_column(String(24))
+    reason_codes: Mapped[list[str]] = mapped_column(JSON, default=list)
+    profile_versions: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
+    approved_quantity: Mapped[Decimal] = mapped_column(Numeric(24, 10), default=Decimal("0"))
+    binding_hash: Mapped[str] = mapped_column(String(64), default="", index=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, index=True)
+    #: Set exactly once, by the submission that claims this approval. A second claim must find it non-null.
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    consumed_order_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class RiskAssessment(Base):

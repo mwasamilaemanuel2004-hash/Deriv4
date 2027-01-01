@@ -786,6 +786,7 @@ def default_handlers() -> list[JobHandler]:
         DirectorHandler(),
         ChampionHandler(),
         DriftHandler(),
+        ReconciliationSweepHandler(),
         ProviderCheckHandler(),
         OpsHealthHandler(),
         AlertSweepHandler(),
@@ -816,3 +817,41 @@ def latest_validation(session: Session, kind: str) -> dict[str, object] | None:
         "results": row.results,
         "evidence": row.evidence,
     }
+
+
+class ReconciliationSweepHandler:
+    """Run the one reconciliation path for an account named in the job payload.
+
+    The payload carries identifiers only - user, venue, environment and label - so the worker resolves the account and
+    its credential through the same per-account store the gateway uses. A revoked or missing credential is reported as
+    skipped, not as a clean reconciliation.
+    """
+
+    kind = "execution.reconciliation"
+
+    async def run(self, session: Session, job: AutomationJob, payload: dict[str, object]) -> HandlerResult:
+        from app.execution.context import resolve_account_context
+        from app.execution.reconciliation import reconcile_account
+
+        user_id = _int(payload.get("user_id"), 0)
+        venue = str(payload.get("venue", ""))
+        environment = str(payload.get("environment", "live"))
+        label = payload.get("label")
+        if not user_id or not venue:
+            return HandlerResult(status="skipped", detail={"reason": "payload needs user_id and venue"})
+        try:
+            scoped = resolve_account_context(
+                session,
+                user_id=user_id,
+                venue=venue,
+                environment=environment,
+                strategy_key="reconciliation",
+                label=str(label) if label else None,
+            )
+        except Exception as error:  # noqa: BLE001 - a refused account is a skipped job, never a match
+            return HandlerResult(status="skipped", detail={"reason": f"{type(error).__name__}: {error}"})
+        outcome = reconcile_account(session, scoped=scoped)
+        return HandlerResult(
+            status="succeeded" if outcome.status != "failed" else "failed",
+            detail=outcome.as_dict(),
+        )

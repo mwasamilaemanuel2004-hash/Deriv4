@@ -149,6 +149,7 @@ class ExecutionGateway:
         builder: OrderBuilder | None = None,
         duplicate_window: timedelta = timedelta(seconds=60),
         authorizer: object | None = None,
+        require_approval: bool = False,
     ) -> None:
         self.router = ExecutionRouter(adapters)
         self.risk = risk or RiskGuardian()
@@ -160,6 +161,8 @@ class ExecutionGateway:
         # Optional standing authorization. When present, a refusal is raised before an order
         # row exists, so a failed screen has nothing to reach a venue with.
         self.authorizer = authorizer
+        #: Set on the gateway that serves live traffic: a live intent without a bound approval is refused outright.
+        self.require_approval = require_approval
 
     # -- submission ---------------------------------------------------------
 
@@ -170,11 +173,20 @@ class ExecutionGateway:
         user_id: int,
         intent: OrderIntent,
         risk_context: RiskContext,
+        account: object | None = None,
         actor: str = "execution.gateway",
         now: datetime | None = None,
+        approval: object | None = None,
     ) -> GatewayOutcome:
+        """Place an order.
+
+        ``account`` is an :class:`~app.execution.context.AccountContext` plus its adapter. A live or sandbox intent
+        without one is refused, because a process-scoped adapter cannot know whose credential it is holding. Paper mode
+        continues to use the registered simulator.
+        """
         moment = now or datetime.now(UTC)
         self._check_mode(intent)
+        context, adapter = self._account_scope(user_id=user_id, intent=intent, account=account)
 
         existing = self._by_key(session, intent.idempotency_key)
         if existing is not None:
@@ -186,6 +198,15 @@ class ExecutionGateway:
             decision = self.authorizer.from_intent(intent, risk_context)  # type: ignore[attr-defined]
             if not decision.allowed:
                 raise GatewayError("authorization_denied", ",".join(decision.codes))
+
+        self._check_approval(
+            approval,
+            session=session,
+            intent=intent,
+            user_id=user_id,
+            connection_id=getattr(context, "connection_id", None),
+            moment=moment,
+        )
 
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
         session.add(order)
@@ -199,6 +220,20 @@ class ExecutionGateway:
                 raise
             return self._replay(session, raced)
         session.refresh(order)
+        if approval is not None:
+            claim = getattr(approval, "consume", None)
+            if callable(claim) and not claim(session, order_id=order.id, now=moment):
+                self._reject(
+                    session,
+                    order,
+                    "approval_consumed",
+                    "that risk approval was already used for another order",
+                    actor=actor,
+                    now=moment,
+                )
+                raise GatewayError(
+                    "approval_consumed", "that risk approval was already used for another order"
+                )
         self._move(session, order, OrderState.VALIDATING, actor=actor, reason="request accepted", now=moment)
 
         duplicate = self._duplicate(session, order, moment)
@@ -265,8 +300,14 @@ class ExecutionGateway:
         )
 
         self._move(session, order, OrderState.ROUTING, actor=actor, reason="selecting venue", now=moment)
+        if adapter is not None:
+            order.connection_id = context.connection_id  # type: ignore[union-attr]
+            order.connection_label = context.connection_label  # type: ignore[union-attr]
+            order.connection_method = context.method  # type: ignore[union-attr]
+            session.commit()
+        router = self.router if adapter is None else ExecutionRouter((adapter,))
         try:
-            routing = self.router.route(intent, health=self._health())
+            routing = router.route(intent, health=self._health())
         except NoEligibleVenue as exc:
             return self._reject(
                 session,
@@ -471,6 +512,30 @@ class ExecutionGateway:
         session.commit()
         return GatewayOutcome(order=order, state=self._state(order), fills=fills)
 
+    def _check_approval(
+        self,
+        approval: object | None,
+        *,
+        session: Session,
+        intent: OrderIntent,
+        user_id: int,
+        connection_id: int | None,
+        moment: datetime,
+    ) -> None:
+        """A supplied approval must be for this exact order. A missing one is refused when the gateway demands it."""
+        if approval is None:
+            if self.require_approval and intent.mode is ExecutionMode.LIVE:
+                raise GatewayError("risk_approval_required", "live execution requires a bound risk approval")
+            return
+        if getattr(approval, "veto", False):
+            codes = ",".join(getattr(approval, "reason_codes", ()))
+            raise GatewayError("risk_veto", codes or "hard risk blocked this order")
+        matches = getattr(approval, "matches", None)
+        if not callable(matches) or not matches(
+            intent, user_id=user_id, connection_id=connection_id, now=moment
+        ):
+            raise GatewayError("approval_binding_mismatch", "that approval was not issued for this order")
+
     # -- reconciliation -----------------------------------------------------
 
     def reconcile(
@@ -480,9 +545,10 @@ class ExecutionGateway:
         provider: str,
         account_id: int | None = None,
         now: datetime | None = None,
+        adapter: ExecutionAdapter | None = None,
     ) -> ReconciliationReport:
         moment = now or datetime.now(UTC)
-        adapter = self._adapter(provider)
+        adapter = adapter or self._adapter(provider)
         if adapter is None:
             raise GatewayError("venue_unknown", f"no adapter for {provider}")
 
@@ -496,7 +562,7 @@ class ExecutionGateway:
         for order in orders:
             assert order.provider_order_id is not None
             try:
-                venue_fills = adapter.fills(order.provider_order_id)
+                venue_fills = adapter.fills(order.provider_order_id, symbol=order.symbol)
             except VenueError as exc:
                 discrepancies.append(
                     Discrepancy("unknown_order", f"{order.provider_order_id}: {exc}", "critical")
@@ -561,6 +627,30 @@ class ExecutionGateway:
         return report
 
     # -- internals ----------------------------------------------------------
+
+    def _account_scope(
+        self, *, user_id: int, intent: OrderIntent, account: object | None
+    ) -> tuple[object | None, ExecutionAdapter | None]:
+        """Validate the account context. Refuses rather than guessing, before an order row exists."""
+        if account is None:
+            if intent.mode is ExecutionMode.LIVE:
+                raise GatewayError(
+                    "account_context_required",
+                    "live execution needs an account context; a process-scoped adapter cannot know whose "
+                    "credential it holds",
+                )
+            return None, None
+        context = getattr(account, "context", account)
+        adapter = getattr(account, "adapter", None)
+        if adapter is None:
+            raise GatewayError("account_context_invalid", "the account context carries no adapter")
+        if int(getattr(context, "user_id", -1)) != int(user_id):
+            raise GatewayError("account_owner_mismatch", "that account belongs to another user")
+        if intent.provider is not None and intent.provider != getattr(context, "venue", None):
+            raise GatewayError("venue_mismatch", "the intent's provider is not the account's venue")
+        if getattr(context, "strategy_key", None) != intent.strategy_key:
+            raise GatewayError("strategy_mismatch", "the account context was resolved for another strategy")
+        return context, adapter
 
     def _check_mode(self, intent: OrderIntent) -> None:
         if intent.mode not in EXECUTING_MODES:
