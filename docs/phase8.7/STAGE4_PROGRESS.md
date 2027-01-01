@@ -108,3 +108,32 @@ and refusal behaviour; it cannot prove a real provider accepts or fills an order
 6. Close Stage 4 only after all code gates pass; retain external gates as DATA_REQUIRED
    where credentials or provider-hosted infrastructure are unavailable.
 
+
+
+## SA Grade continuation — provider response integrity and Stage 5 handoff (2027-01-01)
+
+### Additional implementation
+- `4cf33bd` — fixed objective decomposition so the registered `backtesting_supervisor` is actually included in the generated plans. Previously it was detected and listed in `selected`, but omitted by the plan-construction loop; the existing backtest-routing tests would have failed.
+- `440cb5e` — cancellation and refresh now validate provider status quantities and require the returned provider order ID to match the exact persisted order. Invalid or cross-order responses cannot mark a foreign order as filled/cancelled; cancel remains pending and refresh preserves the last known state.
+- `440cb5e` — position-read exceptions during reconciliation now create a critical `provider_position_read_failed` discrepancy. A failed position endpoint is not treated as an empty portfolio or a clean reconciliation.
+- `5bffc8b`, `c27be1f` — regression tests for cross-order status/cancel responses and verified-position-read failure.
+
+### Current acceptance state
+| Gate | State | Evidence / remaining requirement |
+|---|---|---|
+| Account-scoped follow-up | IMPLEMENTED / TESTS_ADDED | exact connection adapter resolution; exact-head test run outstanding |
+| Provider response binding | IMPLEMENTED / TESTS_ADDED | foreign provider order IDs rejected on refresh/cancel |
+| Reconciliation failure visibility | IMPLEMENTED / TESTS_ADDED | failed position read is critical discrepancy |
+| Objective coordination | IMPLEMENTED / TESTS_ADDED | market/quant/risk/backtest chain selection, shared durable trace and owner isolation |
+| Frontend coordination | IMPLEMENTED / TESTS_ADDED | existing AgentsPanel; frontend tests not re-run on latest head |
+| Full CI | BLOCKED / UNVERIFIED | connector-authored commits and a temporary verification PR did not produce a new Actions run |
+| Provider sandbox proof | DATA_REQUIRED | owner-controlled sandbox credentials and authenticated lifecycle evidence absent |
+| MT5 production terminal | DATA_REQUIRED / UNAVAILABLE_HOST | Windows host and broker-demo acceptance absent |
+| MCP / OAuth2 / FIX / browser / cTrader | NOT_IMPLEMENTED or DATA_REQUIRED per provider matrix | do not mark implemented from a method label alone |
+
+### Exact CI evidence
+The latest available workflow run is still an older PR merge snapshot (`53114124403`, merge checkout `e5d9f76` based on source `5a9b016`), not the current code head. It passed frontend quality/tests and secret scan; backend compile passed; backend Ruff failed on the then-present undefined `CATALOGUED_ONLY` symbol. Type-check, Bandit, dependency audit, backend tests and Docker/API contract were skipped. The current `provider_matrix.py` no longer contains that symbol, but this is not a current-head pass.
+
+A temporary same-tree CI verification PR #17 was opened and closed after GitHub Actions still produced no run. It was not merged. PR #16 remains the canonical draft; `main` remains untouched.
+
+**Stage 4 is not marked VERIFIED or closed.** The code integration for the currently available provider paths has been hardened, but exact-head CI and provider-hosted acceptance remain outstanding. Stage 5 may proceed only as a separately gated integration task; it must not inherit an unverified Stage 4 claim.
