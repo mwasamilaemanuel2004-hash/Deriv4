@@ -26,6 +26,7 @@ from app.models import (
     Order,
     PortfolioSnapshot,
     RiskDecisionRecord,
+    TradingAccount,
 )
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian, RiskLimits
 from app.orchestration.risk_profiles import EffectiveProfile, effective_profile, limits_from
@@ -116,6 +117,12 @@ class RiskApproval:
         account_id = int(str(self.detail.get("account_id", 0)))
         if account_id <= 0:
             raise RiskGateError("account_state_unavailable", "the approval has no TradingAccount binding")
+        account = session.get(TradingAccount, account_id)
+        if account is None or account.connection_id != connection_id:
+            raise RiskGateError(
+                "account_connection_mismatch",
+                "the approved TradingAccount is no longer bound to the selected BrokerConnection",
+            )
         state = account_state(session, account_id=account_id, venue=venue, now=moment)
         rules = instrument_state(session, venue=venue, symbol=symbol, now=moment)
         if rules["missing"]:
@@ -333,6 +340,12 @@ def evaluate_order(
 ) -> RiskApproval:
     """Resolve, check and decide. Returns a bound approval, including refusals, so every attempt is auditable."""
     moment = now or datetime.now(UTC)
+    account = session.get(TradingAccount, account_id)
+    if account is None or account.user_id != user_id or account.connection_id != connection_id:
+        raise RiskGateError(
+            "account_connection_mismatch",
+            "the selected TradingAccount must belong to this user and exact BrokerConnection",
+        )
     hard = hard_limits or RiskLimits()
     profile = effective_profile(
         session,
