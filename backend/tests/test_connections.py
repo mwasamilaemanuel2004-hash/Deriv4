@@ -27,8 +27,9 @@ import support  # noqa: F401  (must be imported before app modules)
 from sqlalchemy import select
 
 from app.accounts import connections, venues
+from app.accounts.venues import VenueAccount
 from app.database import SessionLocal
-from app.models import AuditEvent, BrokerConnection, User
+from app.models import AuditEvent, BrokerConnection, TradingAccount, User
 
 NOW = datetime(2026, 12, 21, 9, 0, tzinfo=UTC)
 SECRET = "binance-secret-value-that-must-never-leak"
@@ -229,6 +230,51 @@ class StoreTests(ConnectionCase):
         with SessionLocal() as db:
             rows = list(db.scalars(select(BrokerConnection)))
         self.assertEqual(len(rows), 1)
+
+    def test_verification_cannot_rebind_a_connection_to_another_account(self) -> None:
+        class FakeClient:
+            def __init__(self, account_id: str):
+                self.account_id = account_id
+
+            def fetch_account(self, _credentials):
+                return VenueAccount(
+                    venue="binance",
+                    account_id=self.account_id,
+                    currency="USD",
+                    balances=(),
+                    can_trade=True,
+                    is_virtual=False,
+                )
+
+        self.connect()
+        with SessionLocal() as db, patch(
+            "app.accounts.connections.venues.client_for", return_value=FakeClient("account-A")
+        ):
+            first = connections.verify(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                base_url=self.binance_url,
+                now=NOW,
+            )
+        self.assertTrue(first.verified)
+        with SessionLocal() as db, patch(
+            "app.accounts.connections.venues.client_for", return_value=FakeClient("account-B")
+        ):
+            second = connections.verify(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                base_url=self.binance_url,
+                now=NOW + timedelta(minutes=1),
+            )
+        self.assertEqual(second.status, connections.STATUS_DEGRADED)
+        self.assertIn("account identity changed", second.last_error or "")
+        with SessionLocal() as db:
+            account = db.scalars(select(TradingAccount)).one()
+        self.assertEqual(account.login_id, "account-A")
 
     def test_connecting_is_audited_without_the_secret(self) -> None:
         self.connect()
