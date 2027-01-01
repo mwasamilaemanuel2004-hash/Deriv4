@@ -82,3 +82,13 @@ This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mot
 ### No synthetic risk context
 - `185587f` makes the Mother Brain risk context optional only when an authoritative RiskDecision is supplied. If neither exists, the decision fails closed instead of inventing a placeholder risk context.
 - `b52f614` tests reuse of the exact authoritative approval with no second context and refusal when both sources are absent.
+
+
+### Stage 5 decision trace increment — 2027-01-01
+
+- `154ecb0` adds a per-evaluation correlation ID to the existing Mother Brain advisory endpoint. The same ID is stored in the existing `RiskAssessment.inputs` and actor-attributed audit event; no second trace store or orchestration registry was introduced.
+- The read-only `GET /api/system/mother-brain/traces/{correlation_id}` endpoint returns only the requesting user's own Mother Brain audit event, with strict correlation-ID validation and a bounded lookup.
+- `e24a39d` adds regression tests for successful trace retrieval, cross-user 404 isolation and malformed IDs.
+- This trace records the advisory decision and its provenance label. It does not yet contain trusted provider snapshots, selected account/connection, the Risk Gate's persisted decision ID, or a gateway outcome.
+
+**Current Stage 5 state:** `PARTIAL / IMPLEMENTED + TESTS_ADDED / CI_UNVERIFIED`. The remaining critical blocker is still trusted account-scoped context plus exact RiskApproval-to-MotherBrain-to-gateway integration. No live authority is enabled.
