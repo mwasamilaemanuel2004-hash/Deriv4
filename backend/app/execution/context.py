@@ -9,6 +9,7 @@ own encrypted credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -125,6 +126,16 @@ def resolve_account_context(
             "provider_trading_disabled",
             "the selected provider account has not reported trading permission; verify the connection first",
         )
+    verified_at = connection.last_verified_at
+    if verified_at is None:
+        raise GatewayError("connection_not_verified", "verify the selected broker connection before live execution")
+    if verified_at.tzinfo is None:
+        verified_at = verified_at.replace(tzinfo=UTC)
+    age = datetime.now(UTC) - verified_at
+    if age < -timedelta(seconds=60) or age > connection_health.FRESH_FOR:
+        raise GatewayError("connection_stale", "the selected broker connection verification is stale")
+    if connection.status != "connected":
+        raise GatewayError("connection_not_verified", "the selected broker connection is not in connected state")
 
     context = AccountContext(
         user_id=user_id,
