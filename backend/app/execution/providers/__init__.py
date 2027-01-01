@@ -216,7 +216,12 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             if intent.order_type is OrderType.MARKET:
                 payload = asyncio.run(
                     mt5_place_market_order(
-                        intent.symbol, intent.side.value, intent.quantity, self.credentials, self.mode
+                        intent.symbol,
+                        intent.side.value,
+                        intent.quantity,
+                        self.credentials,
+                        self.mode,
+                        intent.idempotency_key,
                     )
                 )
             elif intent.order_type in (OrderType.LIMIT, OrderType.STOP):
@@ -226,7 +231,14 @@ class Mt5AccountAdapter(LiveVenueAdapter):
                 kind = f"{intent.side.value.upper()}_{'LIMIT' if intent.order_type is OrderType.LIMIT else 'STOP'}"
                 payload = asyncio.run(
                     mt5_place_pending_order(
-                        intent.symbol, intent.side.value, kind, intent.quantity, price, self.credentials, self.mode
+                        intent.symbol,
+                        intent.side.value,
+                        kind,
+                        intent.quantity,
+                        price,
+                        self.credentials,
+                        self.mode,
+                        intent.idempotency_key,
                     )
                 )
             else:
