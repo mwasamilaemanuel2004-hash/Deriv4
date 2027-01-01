@@ -20,6 +20,7 @@ from app.config import settings
 from app.database import SessionLocal
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType, RiskVerdict
 from app.execution import exposure as exposure_module
+from app.execution import readiness as live_readiness
 from app.execution.contracts import OrderIntent
 from app.execution.context import resolve_account_context
 from app.execution.gateway import ExecutionGateway, GatewayError
@@ -310,6 +311,22 @@ class LiveApprovalTests(unittest.TestCase):
         self.assertEqual(selected.status_code, 200, selected.text)
         self.assertTrue(selected.json()["gates"]["connection_selection_unambiguous"]["passed"])
         self.assertFalse(selected.json()["activation"]["active"])
+
+    def test_mt5_readiness_requires_environment_bridge_configuration(self):
+        old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
+        settings.__dict__["mt5_demo_bridge_url"] = ""
+        settings.__dict__["mt5_bridge_secret"] = ""
+        try:
+            with SessionLocal() as db:
+                result = live_readiness.evaluate(
+                    db, user_id=self.user_id, venue="mt5", environment="demo"
+                )
+            self.assertFalse(result["gates"]["terminal_bridge_configured"]["passed"])
+            self.assertIn("terminal_bridge_configured", result["blocking_gates"])
+            self.assertEqual(result["state"], live_readiness.LIVE_BLOCKED)
+        finally:
+            settings.__dict__["mt5_demo_bridge_url"] = old_url
+            settings.__dict__["mt5_bridge_secret"] = old_secret
 
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
