@@ -693,7 +693,7 @@ class RiskProfileApiTests(unittest.TestCase):
                 db,
                 user_id=self.user_id,
                 account_id=self.account_id,
-                connection_id=self.connection_id,
+                connection_id=self.account_id,
                 venue="binance",
                 environment="live",
                 strategy_key="breakout",
