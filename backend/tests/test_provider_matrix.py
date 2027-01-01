@@ -267,3 +267,14 @@ def test_fake_server_test_status_requires_a_provider_specific_fixture():
     for provider_id in ("mt5", "deriv", "kucoin", "xm", "fxcm"):
         rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
         assert rows["fake_server_tests"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
+
+
+
+def test_declared_streaming_methods_are_not_claimed_until_stream_clients_exist():
+    for venue in ("binance", "okx", "bybit", "coinbase", "mexc", "kraken"):
+        methods = provider_matrix.connection_methods(VENUES[venue])
+        assert methods["API"]["status"] == provider_matrix.IMPLEMENTED, venue
+        assert methods["WEBSOCKET"]["status"] == provider_matrix.NOT_IMPLEMENTED, venue
+    oanda = provider_matrix.connection_methods(VENUES["oanda"])
+    assert oanda["API"]["status"] == provider_matrix.IMPLEMENTED
+    assert oanda["STREAM"]["status"] == provider_matrix.NOT_IMPLEMENTED
