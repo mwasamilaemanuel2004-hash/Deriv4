@@ -68,6 +68,8 @@ ACCESS_GROUPS: dict[Scope, str] = {
 
 class ConnectionMethod(StrEnum):
     API = "API"
+    OAUTH2 = "OAUTH2"
+    SDK = "SDK"
     MCP = "MCP"
     BROWSER = "BROWSER"
     TERMINAL = "TERMINAL"
