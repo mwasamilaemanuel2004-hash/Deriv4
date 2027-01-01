@@ -28,19 +28,17 @@ from app.execution.contracts import (
 )
 from app.execution.credentials import trading_credential
 from app.execution.providers import binance as binance_client
-from app.mt5_bridge import (
-    Mt5BridgeError,
-    account as mt5_account,
-    cancel_order as mt5_cancel_order,
-    close_position as mt5_close_position,
-    history as mt5_history,
-    modify_position as mt5_modify_position,
-    orders as mt5_orders,
-    positions as mt5_positions,
-    place_market_order as mt5_place_market_order,
-    place_pending_order as mt5_place_pending_order,
-    symbols as mt5_symbols,
-)
+from app.mt5_bridge import Mt5BridgeError
+from app.mt5_bridge import account as mt5_account
+from app.mt5_bridge import cancel_order as mt5_cancel_order
+from app.mt5_bridge import close_position as mt5_close_position
+from app.mt5_bridge import history as mt5_history
+from app.mt5_bridge import modify_position as mt5_modify_position
+from app.mt5_bridge import orders as mt5_orders
+from app.mt5_bridge import place_market_order as mt5_place_market_order
+from app.mt5_bridge import place_pending_order as mt5_place_pending_order
+from app.mt5_bridge import positions as mt5_positions
+from app.mt5_bridge import symbols as mt5_symbols
 
 
 def _rules_for(venue: str):
