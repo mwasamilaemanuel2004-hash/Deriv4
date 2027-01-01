@@ -197,6 +197,25 @@ class AccountSyncTests(unittest.TestCase):
                 self.assertTrue(state.risk_snapshot_complete)
                 self.assertEqual(state.risk_snapshot_reason, "cash_only_quote_asset_no_open_orders")
 
+    def test_crypto_locked_quote_balance_blocks_cash_only_snapshot(self):
+        connection_id = self._seed_binance_account()
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=connection_id),
+            adapter=_Adapter(balances={"USDT": (Decimal("990"), Decimal("10"))}),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                state = sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="test",
+                )
+                self.assertFalse(state.risk_snapshot_complete)
+                self.assertEqual(state.risk_snapshot_reason, "quote_balance_locked_funds_require_reconciliation")
+                self.assertEqual(db.query(PortfolioSnapshot).count(), 0)
+
     def test_crypto_open_orders_block_cash_only_risk_snapshot_until_valued(self):
         connection_id = self._seed_binance_account()
         scoped = SimpleNamespace(
