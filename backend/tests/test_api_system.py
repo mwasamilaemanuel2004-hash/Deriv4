@@ -264,10 +264,29 @@ class SystemApiTests(unittest.TestCase):
         self.assertEqual(body["command"], "WAIT")
         self.assertFalse(body["execution_permitted"])
         self.assertTrue(body["advisory_only"])
+        self.assertEqual(body["context_source"], "caller_supplied_advisory")
+        self.assertEqual(body["risk_authority"], "mother_brain_process_singleton")
         stages = {stage["stage"]: stage["passed"] for stage in body["stages"]}
         self.assertTrue(stages["hard_risk"])
         self.assertFalse(stages["execution"])
         self.assertIn("gateway", body["reason"].lower())
+
+    def test_request_policy_cannot_weaken_the_process_risk_guardian(self) -> None:
+        token = str(self.register("brain-policy-boundary@example.com")["access_token"])
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(token),
+            json=self.evaluation_payload(
+                risk={"equity": 1000, "proposed_size": 100},
+                policy={"environment": "demo", "max_position_size_pct": 100},
+            ),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["command"], "REDUCE")
+        self.assertEqual(body["risk_verdict"], "reduce")
+        self.assertTrue(body["advisory_only"])
+        self.assertFalse(body["execution_permitted"])
 
     def test_mother_brain_emergency_mode_on_kill_switch(self) -> None:
         token = str(self.register("brain-kill@example.com")["access_token"])
