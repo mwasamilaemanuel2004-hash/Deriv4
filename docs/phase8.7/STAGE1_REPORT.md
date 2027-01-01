@@ -169,3 +169,25 @@ The next safe increment is a schema/API migration making `ConnectionHealth` and 
 including a conservative migration for legacy rows, then an explicit `connection_id` selection on readiness,
 health probe, activation and execution. Until that migration is tested, same-provider multi-account live execution
 stays blocked by design.
+
+
+### Stage 3.2 follow-up — connection-scoped schema and API
+
+The conservative guard has now been extended into the schema and API, rather than leaving multi-account trading permanently
+blocked:
+
+- Migration `0031_connection_scoped_live_state.py` adds `connection_id` foreign keys to `connection_health` and
+  `live_activations`, replaces provider-only uniqueness with connection-scoped uniqueness, and adds indexes.
+- Legacy rows are backfilled only when exactly one matching owned `BrokerConnection` exists. Ambiguous health rows
+  are reset to `UNKNOWN`; ambiguous/orphaned active activations are deactivated. No old activation is assigned to
+  an arbitrary account.
+- `health.probe/current` and readiness now resolve one exact connection. Provider-only health probes return a
+  selection-required conflict when more than one connection exists.
+- Readiness and live-activation APIs accept `connection_id`; the gateway verifies ownership/provider/environment
+  and requires an active activation for that exact connection.
+- Existing single-connection clients retain automatic selection; multiple connections require an explicit ID.
+
+The new regression coverage checks that an activation on a secondary connection cannot authorize an order from the
+primary connection, and that readiness requires an explicit selection when two same-provider accounts exist.
+CI is being rerun against the latest branch head; the final status is pending until all backend migration/unit tests
+and frontend checks complete.
