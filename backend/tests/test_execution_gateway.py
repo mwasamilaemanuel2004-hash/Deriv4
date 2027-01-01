@@ -26,6 +26,7 @@ from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_e
 from app.execution import modes
 from app.execution.contracts import (
     ExecutionCapability,
+    ExecutionContractError,
     InstrumentRules,
     OrderIntent,
     VenueHealth,
@@ -556,6 +557,62 @@ class CancelTests(GatewayTestCase):
         with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
             self.gateway.cancel(db, order_id=outcome.order.id, user_id=other_user, now=NOW)
         self.assertEqual(caught.exception.code, "order_not_found")
+
+
+class ProviderFailureSafetyTests(GatewayTestCase):
+    def _acknowledged_order(self):
+        venue = SimulatedVenue(SimulatedVenueConfig(fill_behaviour=FillBehaviour.ACK_ONLY), now=NOW)
+        venue.add_instrument(default_simulated_venue(now=NOW).instrument_rules("BTC-USD"))  # type: ignore[arg-type]
+        self.gateway = ExecutionGateway(adapters=(venue,), risk=self.gateway.risk)
+        outcome = self.submit()
+        self.assertEqual(outcome.state, OrderState.ACKNOWLEDGED)
+        return outcome
+
+    @staticmethod
+    def _failing_adapter(*, status=False, cancel=False, fills=False):
+        def unavailable(operation: str):
+            raise ExecutionContractError(f"provider {operation} temporarily unavailable")
+
+        return LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            status_lookup=(lambda order_id: unavailable("status")) if status else None,
+            cancel_lookup=(lambda order_id: unavailable("cancel")) if cancel else None,
+            fills_lookup=(lambda order_id, symbol=None: unavailable("fills")) if fills else (lambda *_: ()),
+        )
+
+    def test_fill_capture_contract_error_is_recorded_not_raised(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = self._failing_adapter(fills=True)
+        with SessionLocal() as db:
+            order = db.get(Order, outcome.order.id)
+            captured = self.gateway._capture(db, order, adapter)  # type: ignore[arg-type]
+            self.assertEqual(captured, ())
+            self.assertIn("fill_capture_unavailable", order.last_error)  # type: ignore[union-attr]
+
+    def test_status_read_failure_preserves_last_known_order_state(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = self._failing_adapter(status=True)
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                refreshed = self.gateway.refresh(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
+        self.assertIn("status_unavailable", refreshed.order.last_error)
+
+    def test_uncertain_cancel_remains_cancel_pending_until_status_is_verified(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = self._failing_adapter(cancel=True)
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                cancelled = self.gateway.cancel(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(cancelled.state, OrderState.CANCEL_PENDING)
+        self.assertIn("cancel_outcome_unknown", cancelled.order.last_error)
+        self.assertIn("refresh provider status", cancelled.reasons[1])
 
 
 class ReconciliationTests(GatewayTestCase):
