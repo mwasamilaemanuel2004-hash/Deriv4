@@ -123,11 +123,20 @@ def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_a
     mt5 = VENUES["mt5"]
     spec = mt5.as_dict()
     assert mt5.implemented is True
-    assert mt5.supports_orders is False
+    assert mt5.supports_orders is True
+    assert mt5.execution_adapter is True
     assert spec["credential_mode"] == "mt5_login_password_server"
     assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
     assert "Windows" in mt5.blocker
     assert "MetaTrader5 Python package" in mt5.required_method
+
+
+def test_mt5_execution_adapter_is_wired_but_never_claims_unverified_live_submission():
+    mt5 = {row.capability: row for row in provider_matrix.matrix("mt5")}
+    assert mt5["adapter_code"].status == provider_matrix.IMPLEMENTED
+    assert mt5["submit"].status == provider_matrix.NOT_IMPLEMENTED
+    assert mt5["order_lookup"].status == provider_matrix.NOT_IMPLEMENTED
+    assert mt5["cancel"].status == provider_matrix.NOT_IMPLEMENTED
 
 
 def test_mt4_is_explicitly_out_of_scope():
