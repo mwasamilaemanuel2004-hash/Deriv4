@@ -296,3 +296,45 @@ Commits for this increment:
 
 **Latest code/test commit inspected before this report amendment:** `76e30f1877533355b48819c6d95afeb978e2240d`. The report amendment is the current branch tip.  
 **Exact-head CI:** the inspected code/test SHA had no GitHub Actions run or combined status for either `pull_request` or `push`; validation remains `CI_UNVERIFIED`.
+
+
+## 12. SA Grade implementation increment — durable coordination and traceability
+
+Additional code changes now exist on `phase-8.7`:
+
+### Durable parent correlation
+- Added migration `0033` and nullable `agent_task_runs.correlation_id` with correlation/time indexes. Legacy rows remain valid and unmodified.
+- Propagated the parent correlation ID through `AgentTask`, `TaskReport`, the persisted task row and task-start/task-finish audit details.
+- Coordinated HMACA delegation now attaches the authenticated requesting user to every child task. This closes the previous gap where coordinated task rows could be persisted without actor attribution.
+- Added owner-scoped `GET /api/hmaca/traces/{correlation_id}`; a user can read only their own trace. Invalid IDs are rejected, and trace reads are bounded to 100 task records.
+
+### Wider existing-team coordination
+- Objective routing now selects the existing `backtesting_supervisor` / `backtest_analyst` chain when backtest, walk-forward, out-of-sample or validation evidence is requested.
+- Objective matching now uses token boundaries and supports core Swahili market/risk terms; this avoids substring false positives such as treating “golden” as “gold”.
+- Updated the existing HMACA team inventory to include the registered backtesting roles and to replace stale “fixed plans only” weaknesses with the actual remaining limits.
+- The backtesting chain reads stored research evidence and produces proposals. It does not claim to run a new backtest through the agent runtime. Hard Risk remains independent and authoritative for order approval.
+
+### Regression coverage added (not yet executed on the latest head)
+- Durable correlation schema and composite index.
+- Shared correlation persisted across coordinated task rows.
+- Requesting-user attribution for child tasks.
+- Owner-only trace retrieval and malformed trace-ID rejection.
+- Objective routing into the existing backtesting chain.
+- Swahili intent recognition and token-boundary matching.
+- CI OpenAPI contract checks for the new HMACA objective and trace routes.
+
+Commits for this increment:
+- `e4b4c24` — migration `0033` and model field.
+- `e65eed6` — AgentRuntime correlation and audit propagation.
+- `4d0d4bc` — actor and correlation propagation through supervisors.
+- `f5ee7e0` — authenticated actor attached at the HMACA API boundary.
+- `c61c533`, `b9ab7e3` — API and migration tests.
+- `4458a93`, `0c9f959` — owner-scoped trace endpoint and tests.
+- `77c67f7` — CI API route contract.
+- `425cad7`, `5312399`, `791d829`, `ba9985e`, `9e095d9` — backtesting-chain selection, multilingual/token-boundary routing and tests.
+- `0a16f37` — HMACA registry reconciled with the implemented chains.
+
+### CI evidence and limitation
+The last available PR workflow run (`53114124403`) checked an older synthetic merge commit based on code SHA `5a9b016`, not the current branch tip. Frontend quality/tests and secret scan passed. Backend lint failed on an undefined `CATALOGUED_ONLY` reference in `app/accounts/provider_matrix.py`; type-check, security scan, dependency audit, backend tests and Docker contract were skipped. The current branch version of that file no longer contains the undefined reference (it reports `catalogued_only: 0`), but this is **not** proof that the latest branch passes CI. GitHub Actions has not supplied a run for the latest connector-created commits, and no local execution has been claimed.
+
+**Current state:** `IMPLEMENTED / TESTS_ADDED / CI_UNVERIFIED`. PR #16 remains draft and unmerged. `main` remains untouched.
