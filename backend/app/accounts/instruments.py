@@ -225,7 +225,9 @@ def load(session: Session, venue: str) -> Snapshot | None:
     if not fetched_times:
         return None
     fetched = max(fetched_times)
-    generation = [row for row in rows if row.rules_fetched_at == fetched]
+    if fetched.tzinfo is None:
+        fetched = fetched.replace(tzinfo=UTC)
+    generation = [row for row in rows if row.rules_fetched_at == max(fetched_times)]
     rules: dict[str, SymbolRules] = {}
     for row in generation:
         if row.tick_size is None or row.step_size is None:
@@ -249,6 +251,8 @@ def load(session: Session, venue: str) -> Snapshot | None:
         return None
     expiries = [row.rules_expires_at for row in generation if row.rules_expires_at is not None]
     expires_at = min(expiries) if expiries else None
+    if expires_at is not None and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
     return Snapshot(venue=venue, fetched_at=fetched, rules=rules, expires_at=expires_at)
 
 
