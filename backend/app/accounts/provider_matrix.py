@@ -114,7 +114,11 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
             detail = "platform MCP client/server integration is not implemented"
         elif method not in supported:
             status = UNAVAILABLE
-            detail = "no provider-specific route for this method is declared in the authoritative catalogue"
+            detail = (
+                "no provider-approved no-API route is declared for this provider"
+                if method is scopes.ConnectionMethod.NO_API
+                else "no provider-specific route for this method is declared in the authoritative catalogue"
+            )
         elif implemented.get(method, False):
             status = IMPLEMENTED
             detail = (
