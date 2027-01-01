@@ -135,6 +135,7 @@ def test_mt5_catalogue_declares_its_terminal_credentials_and_separates_execution
 def test_mt5_execution_adapter_is_wired_but_never_claims_unverified_live_submission():
     mt5 = {row.capability: row for row in provider_matrix.matrix("mt5")}
     assert mt5["adapter_code"].status == provider_matrix.IMPLEMENTED
+    assert mt5["instruments"].status == provider_matrix.IMPLEMENTED
     assert mt5["submit"].status == provider_matrix.IMPLEMENTED
     assert mt5["order_lookup"].status == provider_matrix.IMPLEMENTED
     assert mt5["cancel"].status == provider_matrix.IMPLEMENTED
