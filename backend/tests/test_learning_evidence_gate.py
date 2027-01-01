@@ -25,8 +25,8 @@ class DatasetEvidenceGateTests(unittest.TestCase):
             symbol="BTCUSD",
             division="crypto",
             source="fixture.provider",
-            prices=(100.0, 101.0, 102.0),
-            timestamps=(1.0, 2.0, 3.0),
+            prices=tuple(float(value) for value in range(100, 132)),
+            timestamps=tuple(float(value) for value in range(1, 33)),
         )
         self.row.content_hash = datasets.content_hash(self.series)
 
