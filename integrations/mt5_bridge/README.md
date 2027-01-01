@@ -26,7 +26,7 @@ py bridge.py
 ```
 
 Do not put broker login/password/server in environment variables. The API sends the selected account's encrypted
-credentials to this bridge in each signed request. The bridge verifies the HMAC before it touches the terminal,
+credentials to this bridge in each signed request. The bridge verifies an HMAC over the timestamp, one-time nonce and raw request body before it touches the terminal. It rejects stale requests and persists consumed nonces in a small SQLite database (`BRIDGE_NONCE_DB`, default `bridge_nonces.sqlite3`) so a service restart does not reopen the replay window.
 re-authenticates to that exact login and server, checks the resulting account identity, and serializes terminal
 access so two users cannot race one shared terminal session.
 
