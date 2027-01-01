@@ -667,6 +667,16 @@ export interface BuddyDomainSkill {
   route_enabled: boolean;
   requires_approval: boolean;
   permissions: string[];
+  execution_mode: string;
+  dependencies: string[];
+  input_contract: string[];
+  output_contract: string[];
+  data_scope: string[];
+  approval_policy: string;
+  audit_required: boolean;
+  failure_policy: string;
+  probe_passed: boolean;
+  version: string;
   detail: string;
 }
 
