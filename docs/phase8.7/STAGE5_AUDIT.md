@@ -50,3 +50,11 @@ The Stage 5 implementation must use this order:
 5. Test missing/stale data, provider disconnect, market gaps, news shocks, strategy disagreement, stale risk profile, kill switch, duplicate intent, cross-account attempts and provider timeout. Keep live routing disabled until the provider-specific gates pass.
 
 No Stage 5 live authority is enabled by this handoff. The current `/mother-brain/evaluate` endpoint remains advisory/read-only and accepts caller-supplied context; it must not be represented as a trusted execution decision.
+
+
+### Stage 5 implementation started — single-risk-decision seam
+
+- `d1c10c1` — `BrainContext` can now receive an already-evaluated authoritative `RiskDecision`. Mother Brain reuses that exact object for the Hard Risk stage and does not instantiate/evaluate a second guardian when the decision is supplied.
+- `76c2055` — tests assert both approved and vetoed account-bound risk decisions are reused unchanged, and fail if Mother Brain attempts a second risk evaluation.
+
+This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mother Brain on the order path or make the current caller-supplied `/mother-brain/evaluate` endpoint trusted. The next integration must resolve trusted market/strategy context and pass `RiskApproval.decision` from the existing account-scoped Risk Gate into Mother Brain before the existing gateway. The gateway remains the only order submitter.
