@@ -114,7 +114,9 @@ class HmacaApiTests(unittest.TestCase):
         self.assertEqual(body["refusals"], [])
         self.assertFalse(body["executed"])
         with SessionLocal() as db:
-            self.assertEqual(db.query(AgentTaskRun).count(), 1)
+            runs = db.query(AgentTaskRun).all()
+            self.assertEqual(len(runs), 1)
+            self.assertIsNotNone(runs[0].user_id)
 
     def test_a_trader_can_request_a_coordinated_objective_review(self) -> None:
         token = self.register("hmaca-objective@example.com", "trader")
