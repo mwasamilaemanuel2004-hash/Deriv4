@@ -77,7 +77,7 @@ class MotherBrainTests(unittest.TestCase):
         )
         with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
             decision = self.brain.decide(
-                context(authoritative_risk=approved, risk_decision_id=42)
+                context(authoritative_risk=approved, risk=None, risk_decision_id=42)
             )
         self.assertIs(decision.risk, approved)
         self.assertEqual(decision.risk_decision_id, 42)
@@ -92,10 +92,14 @@ class MotherBrainTests(unittest.TestCase):
             reasons=("account-bound risk gate veto",),
         )
         with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
-            decision = self.brain.decide(context(authoritative_risk=veto))
+            decision = self.brain.decide(context(authoritative_risk=veto, risk=None))
         self.assertIs(decision.risk, veto)
         self.assertIs(decision.command, DecisionCommand.BLOCK)
         self.assertFalse(decision.execution_permitted)
+
+    def test_mother_brain_refuses_to_decide_without_any_risk_authority(self) -> None:
+        with self.assertRaises(RiskOverrideError):
+            self.brain.decide(context(risk=None, authoritative_risk=None))
 
     def test_happy_path_produces_trade(self) -> None:
         decision = self.brain.decide(context())
@@ -119,6 +123,7 @@ class MotherBrainTests(unittest.TestCase):
                 context(
                     operator_command=DecisionCommand.PAUSE,
                     authoritative_risk=emergency,
+                    risk=None,
                 )
             )
         self.assertIs(decision.risk, emergency)
