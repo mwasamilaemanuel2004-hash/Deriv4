@@ -45,7 +45,7 @@ def _url(mode: str) -> str:
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise Mt5BridgeError("MT5 bridge URL must not contain credentials, query parameters or fragments.")
     try:
-        parsed.port
+        _ = parsed.port
     except ValueError as exc:
         raise Mt5BridgeError("MT5 bridge URL has an invalid port.") from exc
     if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
@@ -182,85 +182,6 @@ async def notional(symbol: str, size: Decimal, credentials: Mapping[str, str], m
     book = await quote(symbol, credentials, mode)
     mid = (book["bid"] + book["ask"]) / Decimal(2)
     return (abs(volume(size)) * book["contract_size"] * mid).quantize(Decimal("0.01"))
-
-
-async def place_pending_order(
-    symbol: str,
-    side: str,
-    order_kind: str,
-    size: Decimal | str,
-    price: Decimal | str,
-    credentials: Mapping[str, str],
-    mode: str = "demo",
-    client_order_id: str = "",
-) -> dict:
-    """Submit a broker-supported pending order; mutating requests are never transport-retried."""
-    side, order_kind = side.upper(), order_kind.upper()
-    if side not in {"BUY", "SELL"}:
-        raise Mt5BridgeError("side must be BUY or SELL.")
-    if not client_order_id or len(client_order_id) > 128:
-        raise Mt5BridgeError("a bounded client_order_id is required for MT5 idempotency.")
-    lots, limit_price = volume(size), money(price, "price")
-    if limit_price <= 0:
-        raise Mt5DataError("price must be positive")
-    payload = await asyncio.to_thread(
-        _post,
-        mode,
-        "pending-order",
-        {
-            "symbol": symbol.upper(),
-            "side": side,
-            "order_kind": order_kind,
-            "volume": str(lots),
-            "price": str(limit_price),
-            "client_order_id": client_order_id,
-        },
-        credentials,
-    )
-    return {
-        "venue": "mt5",
-        "mode": mode,
-        "symbol": symbol.upper(),
-        "side": side,
-        "order_kind": order_kind,
-        "ticket": str(payload.get("ticket", "")),
-        "price": money(payload.get("price", limit_price), "price"),
-        "volume": money(payload.get("volume", lots), "volume"),
-    }
-
-
-async def cancel_order(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
-    """Cancel one exact pending-order ticket on the selected MT5 account."""
-    if not str(ticket).isdigit() or int(ticket) <= 0:
-        raise Mt5BridgeError("ticket must be a positive integer")
-    payload = await asyncio.to_thread(_post, mode, "cancel-order", {"ticket": str(ticket)}, credentials)
-    return {"venue": "mt5", "mode": mode, "ticket": str(payload.get("ticket", ticket))}
-
-
-async def close_position(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
-    """Close one exact position ticket on the selected MT5 account."""
-    if not str(ticket).isdigit() or int(ticket) <= 0:
-        raise Mt5BridgeError("ticket must be a positive integer")
-    payload = await asyncio.to_thread(_post, mode, "close-position", {"ticket": str(ticket)}, credentials)
-    return {
-        "venue": "mt5",
-        "mode": mode,
-        "position_ticket": str(payload.get("position_ticket", ticket)),
-        "order_ticket": str(payload.get("order_ticket", "")),
-        "deal_ticket": str(payload.get("deal_ticket", "")),
-    }
-
-
-async def history(date_from: int, date_to: int, credentials: Mapping[str, str], mode: str = "demo") -> dict:
-    """Fetch provider order/deal history for a bounded reconciliation window."""
-    if date_from <= 0 or date_to <= date_from:
-        raise Mt5BridgeError("history requires a positive start before end")
-    payload = await asyncio.to_thread(
-        _post, mode, "history", {"date_from": date_from, "date_to": date_to}, credentials
-    )
-    if not isinstance(payload.get("orders"), list) or not isinstance(payload.get("deals"), list):
-        raise Mt5DataError("history: bridge returned incomplete order/deal data")
-    return {"venue": "mt5", "mode": mode, "orders": payload["orders"], "deals": payload["deals"]}
 
 
 async def place_market_order(
