@@ -149,9 +149,9 @@ Changes on `phase-8.7`:
 - `backend/app/accounts/provider_matrix.py`: corrected the terminal-method detail to describe MT5's Windows
   terminal + official Python package requirement, not a combined MT4/MT5 bridge.
 
-This is a conservative fail-closed guard, not full multi-account live support. Multiple same-provider accounts
-remain blocked until health and activation are migrated to connection-specific keys and the API exposes explicit
-connection selection end-to-end. Existing health/activation rows are not silently reassigned.
+This was the initial conservative guard. The follow-up below implements connection-specific health and activation
+with explicit API selection, so multiple same-provider accounts can be isolated rather than permanently blocked.
+Existing health/activation rows are not silently reassigned.
 
 ### Evidence status
 
@@ -165,10 +165,10 @@ connection selection end-to-end. Existing health/activation rows are not silentl
 | MCP / FIX / OAuth2 / WebSocket / browser / desktop bridges | NOT_IMPLEMENTED unless a provider-specific adapter says otherwise | catalogue metadata is not a connection or execution proof |
 | Provider sandbox/live verification | DATA_REQUIRED | no owner-provided provider credentials or terminal host; no live claims made |
 
-The next safe increment is a schema/API migration making `ConnectionHealth` and `LiveActivation` connection-specific,
-including a conservative migration for legacy rows, then an explicit `connection_id` selection on readiness,
-health probe, activation and execution. Until that migration is tested, same-provider multi-account live execution
-stays blocked by design.
+The schema/API migration now makes `ConnectionHealth` and `LiveActivation` connection-specific, including a
+conservative migration for legacy rows, with explicit `connection_id` selection on readiness, health probe,
+activation and execution. Same-provider multi-account live use is permitted only when the selected connection has
+its own verified health, activation and execution evidence.
 
 
 ### Stage 3.2 follow-up — connection-scoped schema and API
