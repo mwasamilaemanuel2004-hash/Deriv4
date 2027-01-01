@@ -120,6 +120,7 @@ class ConnectionApiTests(unittest.TestCase):
         token, _ = self.register("method-catalogue@example.com")
         response = self.client.get("/api/connections/catalogue", headers=self.headers(token))
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertNotIn("mt4", {row["venue"] for row in response.json()})
         mt5 = next(row for row in response.json() if row["venue"] == "mt5")
         self.assertEqual(mt5["connection_methods"]["TERMINAL"]["status"], "IMPLEMENTED")
         self.assertEqual(mt5["connection_methods"]["NO_API"]["status"], "IMPLEMENTED")
