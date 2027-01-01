@@ -359,6 +359,10 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         ORDER_TIME_GTC = 0
         ORDER_FILLING_IOC = 1
         ORDER_FILLING_RETURN = 2
+        ORDER_FILLING_FOK = 0
+        SYMBOL_FILLING_FOK = 1
+        SYMBOL_FILLING_IOC = 2
+        SYMBOL_TRADE_EXECUTION_MARKET = 2
         TRADE_RETCODE_DONE = 10009
         TRADE_RETCODE_DONE_PARTIAL = 10010
         TRADE_RETCODE_PLACED = 10008
@@ -400,7 +404,14 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         def symbol_info(self, symbol):
             from types import SimpleNamespace
 
-            return SimpleNamespace(volume_min=0.01, volume_max=100.0, volume_step=0.01, trade_tick_size=0.01)
+            return SimpleNamespace(
+                volume_min=0.01,
+                volume_max=100.0,
+                volume_step=0.01,
+                trade_tick_size=0.01,
+                filling_mode=2,
+                trade_exemode=2,
+            )
 
         def symbol_info_tick(self, symbol):
             from types import SimpleNamespace
@@ -474,6 +485,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertEqual(result["ticket"], 789)
         self.assertEqual(len(self.bridge.mt5.checked), 1)
         self.assertEqual(len(self.bridge.mt5.sent), 1)
+        self.assertEqual(self.bridge.mt5.sent[0]["type_filling"], self.bridge.mt5.ORDER_FILLING_IOC)
 
     def test_market_order_reuses_prior_order_for_the_same_client_id(self):
         magic, comment = self.bridge._client_order_identity("same-idempotency-key")
