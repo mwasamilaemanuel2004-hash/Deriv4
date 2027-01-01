@@ -110,6 +110,7 @@ class BrainContext:
     #: An already-evaluated account-bound decision from the authoritative Risk Gate.
     #: When present, Mother Brain must reuse it rather than evaluate a second policy.
     authoritative_risk: RiskDecision | None = None
+    risk_decision_id: int | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +128,7 @@ class BrainDecision:
     risk: RiskDecision
     approved_size: Decimal
     execution_permitted: bool
+    risk_decision_id: int | None = None
 
     def __post_init__(self) -> None:
         if not self.stages:
@@ -147,6 +149,7 @@ class BrainDecision:
             "execution_permitted": self.execution_permitted,
             "approved_size": str(self.approved_size),
             "risk_verdict": self.risk.verdict.value,
+            "risk_decision_id": self.risk_decision_id,
             "stages": [
                 {"stage": stage.stage.value, "passed": stage.passed, "detail": stage.detail}
                 for stage in self.stages
@@ -401,6 +404,7 @@ class MotherBrain:
             risk=risk or context.authoritative_risk or self.guardian.evaluate(context.risk),
             approved_size=approved_size,
             execution_permitted=execution_permitted,
+            risk_decision_id=context.risk_decision_id,
         )
 
 
