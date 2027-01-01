@@ -161,17 +161,13 @@ def _venue_rows(spec) -> list[Capability]:
     adapter_evidence = (
         f"app/accounts/venues.py VenueSpec({venue})" if spec.implemented else (spec.blocker or "no client")
     )
-    # VenueSpec.supports_orders describes provider capability, not shipped execution code.
-    # Execution capabilities below are derived from the gateway's evidence-backed claims.
-    # Catalogue order support is not an execution adapter. Derive execution capabilities
-    # from the exact gateway that would receive an order, not from VenueSpec.supports_orders.
-    from app.execution.contracts import ExecutionCapability
-    from app.execution.factory import describe_gateway
-
-    gateway = describe_gateway()
-    claims = set(gateway.get("capabilities", {}).get(venue, []))
-    sandbox_submit = ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION.value in claims
-    live_submit = ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in claims
+    # Catalogue order support is separate from a shipped account-scoped adapter.
+    execution_adapter = bool(spec.execution_adapter)
+    execution_evidence = (
+        "app/execution/providers/__init__.py BinanceAccountAdapter"
+        if execution_adapter
+        else "no provider-specific account-scoped execution adapter is wired"
+    )
     statuses: dict[str, tuple[str, str]] = {
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
@@ -186,33 +182,28 @@ def _venue_rows(spec) -> list[Capability]:
             if instruments.cached(venue)
             else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
         ),
-        "submit": (
-            (VERIFIED, "gateway adapter claims verified_order_submission")
-            if live_submit
-            else (TESTED, "gateway adapter claims verified_sandbox_submission; live submission is not claimed")
-            if sandbox_submit
-            else (
-                NOT_IMPLEMENTED,
-                "catalogue order support is not proof; no provider gateway adapter currently claims verified submission",
-            )
+        "submit": (IMPLEMENTED, execution_evidence) if execution_adapter else (
+            NOT_IMPLEMENTED, "no provider-specific account-scoped execution adapter is wired"
         ),
-        "order_lookup": (VERIFIED, "gateway adapter claims verified_order_status")
-        if ExecutionCapability.VERIFIED_ORDER_STATUS.value in claims
-        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified order-status access"),
-        "cancel": (NOT_IMPLEMENTED, "no provider-specific cancellation capability is registered in the execution gateway"),
+        "order_lookup": (IMPLEMENTED, execution_evidence) if execution_adapter else (
+            NOT_IMPLEMENTED, "no provider-specific order-status adapter is wired"
+        ),
+        "cancel": (IMPLEMENTED, execution_evidence) if execution_adapter else (
+            NOT_IMPLEMENTED, "no provider-specific cancellation adapter is wired"
+        ),
         "balance": (IMPLEMENTED, "VenueClient balance")
         if spec.implemented
         else (NOT_IMPLEMENTED, "no client"),
-        "executions": (VERIFIED, "gateway adapter claims verified_fill_capture")
-        if ExecutionCapability.VERIFIED_FILL_CAPTURE.value in claims
-        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified fill capture"),
-        "positions": (VERIFIED, "gateway adapter claims verified_position_access")
-        if ExecutionCapability.VERIFIED_POSITION_ACCESS.value in claims
-        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified position access"),
-        "reconciliation": (VERIFIED, "gateway adapter claims verified_reconciliation")
-        if ExecutionCapability.VERIFIED_RECONCILIATION.value in claims
-        else (NOT_IMPLEMENTED, "no provider gateway adapter claims verified reconciliation"),
-        "fees": (NOT_IMPLEMENTED, "provider fill fee/commission parsing is not integrated"),
+        "executions": (IMPLEMENTED, execution_evidence) if execution_adapter else (
+            NOT_IMPLEMENTED, "no provider-specific fills adapter is wired"
+        ),
+        "positions": (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
+        "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
+        if execution_adapter
+        else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
+        "fees": (IMPLEMENTED, execution_evidence) if execution_adapter else (
+            NOT_IMPLEMENTED, "provider fee/fill adapter is not wired"
+        ),
         "funding": (NOT_IMPLEMENTED, "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled"),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
