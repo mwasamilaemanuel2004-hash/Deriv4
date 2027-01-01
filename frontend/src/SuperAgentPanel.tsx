@@ -139,6 +139,36 @@ export function SuperAgentPanel() {
 
           <div className="system-state">{catalog.financial_note}</div>
 
+          <h3 className="system-subtitle">Buddy domain skills</h3>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Domain</th>
+                  <th>Implementation</th>
+                  <th>Route</th>
+                  <th>Permission boundary</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {catalog.skills.map((skill) => (
+                  <tr key={skill.domain}>
+                    <td><strong>{skill.label}</strong></td>
+                    <td>{STATUS_LABELS[skill.status] ?? skill.status}</td>
+                    <td>
+                      <span className={`system-badge ${skill.route_enabled ? "ok" : "neutral"}`}>
+                        {skill.route_enabled ? "available" : "not available"}
+                      </span>
+                    </td>
+                    <td>{skill.requires_approval ? "explicit approval required" : "no external action granted"}</td>
+                    <td>{skill.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
           <h3 className="system-subtitle">Modes</h3>
           <div className="table-wrap">
             <table>
