@@ -384,3 +384,12 @@ These tests are added but not executed on the latest branch head. Exact-head CI 
 - `d1c10c1` introduces the explicit `BrainContext.authoritative_risk` seam.
 - `76c2055`, `a057f6a` add regression coverage for approved TRADE, vetoed BLOCK and operator EMERGENCY paths. When a trusted RiskDecision is supplied, Mother Brain reuses the exact object and does not evaluate a second policy.
 - This is an integration seam only. The trusted context resolver and Mother Brain-to-gateway order path remain NOT_IMPLEMENTED; the existing evaluation endpoint remains read-only and caller-context based.
+
+
+## 17. Non-finite provider data is rejected
+
+- `d6dd1ce` adds finite-Decimal validation to provider fills, status quantities, positions and balances.
+- `da284f0` ensures malformed provider positions become critical reconciliation discrepancies rather than contaminating position comparison.
+- `164a3a8` adds NaN/infinity regression tests for fill capture, order refresh and position reconciliation.
+
+The code and tests are committed; no test execution is claimed on the latest head. CI remains UNVERIFIED.
