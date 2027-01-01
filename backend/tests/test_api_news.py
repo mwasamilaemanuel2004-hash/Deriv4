@@ -161,6 +161,26 @@ class NewsApiTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].source, "sec_edgar")
 
+    def test_sec_rate_limit_is_exposed_as_provider_unavailable(self) -> None:
+        token = self.admin_token()
+        with (
+            patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
+            patch("app.api.news.settings.sec_company_cik", "123456"),
+            patch(
+                "app.api.news.fetch_company_submissions",
+                side_effect=SecEdgarError("SEC_HTTP_429"),
+            ),
+        ):
+            response = self.client.post("/api/news/collect/sec", headers=auth(token))
+            source_status = self.client.get("/api/news/sources", headers=auth(token)).json()
+
+        self.assertEqual(response.status_code, 502)
+        self.assertEqual(response.json()["detail"], "SEC_HTTP_429")
+        sec = next(source for source in source_status["sources"] if source["key"] == "company_disclosures")
+        self.assertEqual(sec["state"], "unavailable")
+        self.assertEqual(sec["last_error"], "SEC_HTTP_429")
+        self.assertFalse(sec["connected"])
+
     def test_sec_source_becomes_stale_after_24_hours(self) -> None:
         token = self.admin_token()
         with SessionLocal() as db:
