@@ -45,11 +45,13 @@ def _connections(session: Session, user_id: int, venue: str, environment: str) -
     """Return every matching connection; never silently choose the first of several accounts."""
     return list(
         session.scalars(
-            select(BrokerConnection).where(
+            select(BrokerConnection)
+            .where(
                 BrokerConnection.user_id == user_id,
                 BrokerConnection.provider == venue,
                 BrokerConnection.environment == environment,
-            ).order_by(BrokerConnection.id)
+            )
+            .order_by(BrokerConnection.id)
         )
     )
 
@@ -84,13 +86,11 @@ def evaluate(
     row = (
         next((item for item in matching_connections if item.id == connection_id), None)
         if connection_id is not None
-        else matching_connections[0] if len(matching_connections) == 1 else None
+        else matching_connections[0]
+        if len(matching_connections) == 1
+        else None
     )
-    selection_valid = (
-        row is not None
-        if connection_id is not None
-        else len(matching_connections) <= 1
-    )
+    selection_valid = row is not None if connection_id is not None else len(matching_connections) <= 1
     permission = "READ_ONLY"
     if row is not None and row.metadata_json:
         permission = str(row.metadata_json.get("permission") or "READ_ONLY")
