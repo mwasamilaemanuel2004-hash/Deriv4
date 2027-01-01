@@ -33,6 +33,7 @@ from app.news.pipeline import (
     EventPipeline,
     assess_records,
 )
+from app.news.ecb_rss import EcbFeedError, fetch_press_releases
 from app.news.sec_edgar import SecEdgarError, fetch_company_submissions
 from app.news.sources import news_sources
 from app.security.rbac import require_permission
@@ -77,18 +78,19 @@ def _item(body: AnalyzeIn) -> RawItem:
     )
 
 
-def _sec_audit_query():
+def _source_audit_query(source_key: str):
     return select(AuditEvent).where(
         AuditEvent.action == "news_source_collect",
         AuditEvent.resource_type == "news_source",
-        AuditEvent.resource_id == "sec_edgar",
+        AuditEvent.resource_id == source_key,
     )
 
 
-def _record_sec_attempt(
+def _record_source_attempt(
     db: Session,
     *,
     actor_user_id: int,
+    source_key: str = "sec_edgar",
     outcome: str,
     detail: dict[str, object],
 ) -> None:
@@ -97,7 +99,7 @@ def _record_sec_attempt(
             actor_user_id=actor_user_id,
             action="news_source_collect",
             resource_type="news_source",
-            resource_id="sec_edgar",
+            resource_id=source_key,
             outcome=outcome,
             detail=detail,
         )
@@ -108,36 +110,44 @@ def _record_sec_attempt(
 @router.get("/sources")
 def list_sources(db: Annotated[Session, Depends(get_db)], _: Reader) -> dict[str, object]:
     sources = news_sources.describe()
-    latest_attempt = db.execute(
-        _sec_audit_query().order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
-    ).scalar_one_or_none()
-    latest_success = db.execute(
-        _sec_audit_query()
-        .where(AuditEvent.outcome == "success")
-        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    sec_configured = bool(settings.sec_user_agent.strip() and settings.sec_company_cik.strip())
+    source_keys = {"company_disclosures": "sec_edgar", "macro_official": "ecb_press"}
     now = datetime.now(UTC)
-    success_at = latest_success.created_at if latest_success else None
-    if success_at is not None:
-        success_at = (
-            success_at.replace(tzinfo=UTC) if success_at.tzinfo is None else success_at.astimezone(UTC)
-        )
-    success_fresh = success_at is not None and now - success_at <= timedelta(hours=24)
     for source in sources:
-        if source["key"] != "company_disclosures":
+        source_key = source_keys.get(str(source["key"]))
+        if source_key is None:
             continue
-        if not sec_configured:
+        latest_attempt = db.execute(
+            _source_audit_query(source_key)
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        latest_success = db.execute(
+            _source_audit_query(source_key)
+            .where(AuditEvent.outcome == "success")
+            .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        configured = (
+            bool(settings.sec_user_agent.strip() and settings.sec_company_cik.strip())
+            if source_key == "sec_edgar"
+            else True
+        )
+        success_at = latest_success.created_at if latest_success else None
+        if success_at is not None:
+            success_at = (
+                success_at.replace(tzinfo=UTC) if success_at.tzinfo is None else success_at.astimezone(UTC)
+            )
+        success_fresh = success_at is not None and now - success_at <= timedelta(hours=24)
+        if not configured:
             source["state"] = "credentials_missing"
             source["notes"] = "SEC_USER_AGENT and SEC_COMPANY_CIK are required."
         elif success_fresh and latest_attempt is not None and latest_attempt.outcome == "success":
             source["state"] = "connected"
-            source["notes"] = "SEC EDGAR fetch succeeded within the last 24 hours."
+            source["notes"] = "Official source fetch succeeded within the last 24 hours."
         else:
             source["state"] = "unavailable"
             source["notes"] = (
-                "SEC EDGAR is configured but not currently verified; latest successful fetch "
+                "Source adapter is implemented but not currently verified; latest successful fetch "
                 "is absent, stale, or followed by a failed attempt."
             )
         source["connected"] = source["state"] == "connected"
@@ -171,7 +181,7 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
     not accept URLs or CIKs from the request and never grants execution authority.
     """
     if not settings.sec_user_agent.strip() or not settings.sec_company_cik.strip():
-        _record_sec_attempt(
+        _record_source_attempt(
             db,
             actor_user_id=actor.id,
             outcome="failure",
@@ -227,6 +237,58 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
         "events_created": created,
         "duplicates": duplicates,
         "note": "Official filings are evidence, not trading instructions.",
+    }
+
+
+@router.post("/collect/ecb")
+def collect_ecb_press_releases(
+    db: Annotated[Session, Depends(get_db)], actor: Operator
+) -> dict[str, object]:
+    """Collect the fixed official ECB RSS feed; callers cannot supply a URL."""
+    try:
+        items = fetch_press_releases()
+    except ValueError as exc:
+        _record_source_attempt(
+            db,
+            actor_user_id=actor.id,
+            source_key="ecb_press",
+            outcome="failure",
+            detail={"error_code": "ECB_CONFIGURATION_INVALID"},
+        )
+        raise HTTPException(status_code=503, detail="ECB_CONFIGURATION_INVALID") from exc
+    except EcbFeedError as exc:
+        _record_source_attempt(
+            db,
+            actor_user_id=actor.id,
+            source_key="ecb_press",
+            outcome="failure",
+            detail={"error_code": str(exc)},
+        )
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    created = 0
+    duplicates = 0
+    now = datetime.now(UTC)
+    for item in items:
+        result = EventPipeline().ingest(item, now=now)
+        _, was_created = store.record_event(db, result.record)
+        created += int(was_created)
+        duplicates += int(not was_created)
+    db.commit()
+    _record_source_attempt(
+        db,
+        actor_user_id=actor.id,
+        source_key="ecb_press",
+        outcome="success",
+        detail={"items_received": len(items), "events_created": created, "duplicates": duplicates},
+    )
+    return {
+        "source": "ecb_press",
+        "fetch_status": "success",
+        "items_received": len(items),
+        "events_created": created,
+        "duplicates": duplicates,
+        "note": "Official ECB releases are macroeconomic evidence, not trading instructions.",
     }
 
 
