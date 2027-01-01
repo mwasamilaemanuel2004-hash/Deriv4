@@ -2,8 +2,8 @@
 
 Every endpoint here is scoped to the calling user: an order belonging to someone
 else is reported as missing, not as forbidden, so the API never confirms that
-another account's order exists. Live submission is refused by the gateway before
-any venue is consulted.
+another account's order exists. Live submission resolves an owned BrokerConnection and a separate
+TradingAccount before the gateway can reach a venue.
 """
 
 from datetime import datetime
@@ -304,36 +304,83 @@ def submit_order(
         if not settings.live_trading_enabled:
             raise HTTPException(status_code=409, detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"})
         if body.provider is None or body.account_id is None or body.connection_id is None:
-            raise HTTPException(status_code=422, detail={"code": "live_account_scope_required", "message": "live orders require provider, TradingAccount account_id and owned BrokerConnection connection_id"})
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "live_account_scope_required",
+                    "message": (
+                        "live orders require provider, TradingAccount account_id and "
+                        "owned BrokerConnection connection_id"
+                    ),
+                },
+            )
         account = db.get(TradingAccount, body.account_id)
         if account is None or account.user_id != user.id:
-            raise HTTPException(status_code=404, detail={"code": "account_not_found", "message": "no such account"})
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "account_not_found", "message": "no such account"},
+            )
         if account.account_type.strip().lower() not in {"live", "real"}:
-            raise HTTPException(status_code=409, detail={"code": "account_environment_mismatch", "message": "a demo TradingAccount cannot back a live order"})
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "account_environment_mismatch",
+                    "message": "a demo TradingAccount cannot back a live order",
+                },
+            )
         from app.execution.context import resolve_account_context
+
         try:
             scoped_account = resolve_account_context(
-                db, user_id=user.id, venue=body.provider, environment="live",
-                strategy_key=body.strategy_key, connection_id=body.connection_id, mode=ExecutionMode.LIVE,
+                db,
+                user_id=user.id,
+                venue=body.provider,
+                environment="live",
+                strategy_key=body.strategy_key,
+                connection_id=body.connection_id,
+                mode=ExecutionMode.LIVE,
             )
         except GatewayError as exc:
-            raise HTTPException(status_code=409, detail={"code": exc.code, "message": exc.message}) from exc
+            raise HTTPException(
+                status_code=409, detail={"code": exc.code, "message": exc.message}
+            ) from exc
         price = body.price if body.price is not None else body.reference_price
         if price is None:
-            raise HTTPException(status_code=422, detail={"code": "risk_price_unavailable", "message": "live orders need a price or reference price; notional is never guessed"})
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "risk_price_unavailable",
+                    "message": "live orders need a price or reference price; notional is never guessed",
+                },
+            )
         try:
             approval = risk_gate.evaluate_order(
-                db, user_id=user.id, account_id=body.account_id, connection_id=body.connection_id,
-                venue=body.provider, environment="live", strategy_key=body.strategy_key,
-                symbol=body.symbol, side=body.side.value, quantity=body.quantity, price=price,
+                db,
+                user_id=user.id,
+                account_id=body.account_id,
+                connection_id=body.connection_id,
+                venue=body.provider,
+                environment="live",
+                strategy_key=body.strategy_key,
+                symbol=body.symbol,
+                side=body.side.value,
+                quantity=body.quantity,
+                price=price,
             )
         except risk_gate.RiskGateError as exc:
-            raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.detail}) from exc
+            raise HTTPException(
+                status_code=422, detail={"code": exc.code, "message": exc.detail}
+            ) from exc
         if approval.veto:
-            raise HTTPException(status_code=400, detail={
-                "code": "risk_veto", "message": ", ".join(approval.reason_codes),
-                "reasons": list(approval.reason_codes), "risk_decision_id": approval.record_id,
-            })
+            raise HTTPException(
+                status_code=400,
+                detail={
+                    "code": "risk_veto",
+                    "message": ", ".join(approval.reason_codes),
+                    "reasons": list(approval.reason_codes),
+                    "risk_decision_id": approval.record_id,
+                },
+            )
 
     intent = OrderIntent(
         division=body.division,
