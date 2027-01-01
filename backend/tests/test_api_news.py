@@ -16,6 +16,7 @@ from app.database import SessionLocal
 from app.main import app
 from app.models import MarketEvent, User
 from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
+from app.news.sec_edgar import SecEdgarError
 from app.security import assign_role
 
 
@@ -165,7 +166,7 @@ class NewsApiTests(unittest.TestCase):
         with (
             patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
             patch("app.api.news.settings.sec_company_cik", "123456"),
-            patch("app.api.news.fetch_company_submissions", side_effect=RuntimeError("SEC_NETWORK_ERROR")),
+            patch("app.api.news.fetch_company_submissions", side_effect=SecEdgarError("SEC_NETWORK_ERROR")),
         ):
             response = self.client.post("/api/news/collect/sec", headers=auth(token))
             source_status = self.client.get("/api/news/sources", headers=auth(token)).json()
