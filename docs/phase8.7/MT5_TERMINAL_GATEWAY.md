@@ -7,8 +7,10 @@
 - Catalogue entry: present as `mt5`.
 - Credential fields: broker server, numeric account login, trading password.
 - Connection method: terminal / provider-approved no-API bridge.
-- Adapter and Windows terminal host: `NOT_IMPLEMENTED` / `UNAVAILABLE` in this deployment.
-- Sandbox authentication, order submission, fills and reconciliation: `DATA_REQUIRED`.
+- API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
+- Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
+- Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions and pending-order reads have bridge request handlers; only account verification is wired into the existing connection service.
+- Order submission/cancellation, deals/fills, durable ticket mapping and reconciliation: `NOT_IMPLEMENTED` as an integrated execution adapter.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
 ## Required host
@@ -53,16 +55,19 @@ Until those gates have provider evidence, MT5 must remain non-routable for live 
 
 ## Existing bridge code reviewed
 
-The repository already contains a reference bridge prototype:
+The repository now contains an account-verification bridge implementation:
 
-- `backend/app/mt5_bridge.py` signs requests and exposes account, quote and market-order client calls.
-- `integrations/mt5_bridge/bridge.py` runs beside an installed MT5 terminal and implements signed `/account`, `/quote` and `/order` handlers.
+- `backend/app/mt5_bridge.py` sends the selected connection's login/password/server in every HMAC-signed request, rejects missing credentials, requires HTTPS for remote hosts, and parses monetary values as finite Decimals.
+- `integrations/mt5_bridge/bridge.py` verifies the request signature before any terminal call, initializes the terminal with the request's login/password/server, verifies the returned login/server, and serializes access to the process-global MT5 terminal with a lock.
+- The bridge has handlers for account state, quotes, symbols, positions, pending-order reads and market orders.
+- `app/accounts/venues.py` wires the read-only `Mt5Client` into the existing connection verification service. This can verify account identity and read account data when deployed with a real Windows terminal.
+- `app/execution/providers/__init__.py` does not expose an MT5 execution adapter; MT5 is not routable for orders.
 
-This is useful groundwork, but it is **not yet a production multi-account adapter**:
+This is **not yet a production multi-account execution adapter**:
 
-- The reference bridge reads one login/password/server from process environment variables; it does not yet bind a request to an independently owned `BrokerConnection.id`.
-- It does not implement positions, pending-order lifecycle, cancellation, historical deals/fills, or reconciliation.
-- It is not wired into `app/accounts/venues.py` or `app/execution/providers/__init__.py`.
-- The API-side bridge URL/secret settings are environment-scoped, not per-connection. Reusing one worker across multiple owners would therefore violate account isolation.
+- The bridge re-authenticates each request and serializes the terminal singleton, but it is still one process-global terminal instance. Production multi-account deployment must use isolated workers/session routing per `BrokerConnection.id` or prove an equivalent isolation boundary.
+- The bridge does not yet implement pending-order submission, order modification/cancellation, historical deals/fills, fee/swap capture, durable ticket mapping or reconciliation.
+- The market-order handler is reference code only and is not connected to the execution gateway or risk approval lifecycle.
+- A mocked bridge test proves request signing and refusal logic only; it does not prove a Windows host, broker login or provider sandbox.
 
-The prototype must be upgraded to isolated per-connection workers and the complete lifecycle above before the catalogue can advertise MT5 as connectable or routable. Do not set `implemented=True` or `supports_orders=True` based only on the prototype.
+The catalogue may therefore report the MT5 account-verification connection path as implemented while keeping order execution NOT_IMPLEMENTED and provider authentication DATA_REQUIRED until the owner deploys a Windows host and completes broker demo acceptance. Do not set `supports_orders=True` or mark MT5 VERIFIED based only on the reference bridge.
