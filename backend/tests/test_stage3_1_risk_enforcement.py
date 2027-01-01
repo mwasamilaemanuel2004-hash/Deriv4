@@ -395,6 +395,9 @@ class LiveApprovalTests(unittest.TestCase):
             ("", ""),
             ("http://remote.example:8787", "bridge-secret-that-is-long-enough-012345"),
             ("https://mt5.example.test", "too-short"),
+            ("https://user:pass@mt5.example.test", "bridge-secret-that-is-long-enough-012345"),
+            ("https://mt5.example.test:bad", "bridge-secret-that-is-long-enough-012345"),
+            ("https://mt5.example.test?token=secret", "bridge-secret-that-is-long-enough-012345"),
         )
         try:
             for url, secret in cases:
