@@ -212,6 +212,20 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
         self.assertFalse(adapter.health().connected)
 
+    def test_mt5_active_pending_order_reports_partial_fill_from_remaining_lots(self):
+        adapter = Mt5AccountAdapter(
+            {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+            environment="demo",
+        )
+        with patch(
+            "app.execution.providers.mt5_orders",
+            return_value=[{"ticket": "789", "volume_initial": "0.10", "volume_current": "0.04"}],
+        ):
+            status = adapter._status("789")
+        self.assertEqual(status.state.value, "partially_filled")
+        self.assertEqual(status.filled_quantity, money("0.06", "filled"))
+        self.assertEqual(status.remaining_quantity, money("0.04", "remaining"))
+
     def test_mt5_cancelled_order_without_deals_is_not_reported_as_filled(self):
         adapter = Mt5AccountAdapter(
             {"login": "123456", "password": "secret", "server": "Broker-Demo"},
