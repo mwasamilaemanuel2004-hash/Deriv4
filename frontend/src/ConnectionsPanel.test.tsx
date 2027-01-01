@@ -35,7 +35,6 @@ const provider = (overrides: Record<string, unknown>) => ({
     MCP: { status: "NOT_IMPLEMENTED", detail: "MCP client not implemented" },
     MANUAL: { status: "UNAVAILABLE", detail: "not declared" },
     STREAM: { status: "UNAVAILABLE", detail: "not declared" },
-    ...overrides.connection_methods,
   },
   ...overrides,
 });
