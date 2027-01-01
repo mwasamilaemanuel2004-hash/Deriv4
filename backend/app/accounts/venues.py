@@ -146,7 +146,7 @@ class VenueSpec:
     #: ``crypto``, ``forex``, ``terminal`` or ``derivative``. A terminal is a program
     #: running somewhere, not an endpoint, so it is grouped apart from the brokers.
     category: str = ""
-    #: Whether an order can be placed through the client in this repository today.
+    #: Whether the provider offers order placement in principle, independent of this repository's adapter state.
     supports_orders: bool = False
     #: Whether an account-scoped execution adapter is wired for this provider.
     execution_adapter: bool = False
@@ -1343,6 +1343,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="official FIX, Java SDK and ForexConnect API",
+        documentation="https://www.fxcm.com/markets/algorithmic-trading/api-trading/",
         blocker="Provider-specific authentication, account scope, order lifecycle and sandbox evidence are not implemented.",
         notes="Do not assume FIX or terminal access for an account/region without provider confirmation.",
     ),
@@ -1356,6 +1357,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="MT5 terminal account platform offered by XM",
+        documentation="https://www.xm.com/mt5",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="MT5/no-API availability must be confirmed for the user's XM entity and account server.",
     ),
@@ -1369,6 +1371,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="MT5 terminal and cTrader platform; confirm the account platform for the selected entity",
+        documentation="https://www.fpmarkets.com/platforms/mt5/",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
@@ -1382,6 +1385,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="MT5 terminal account platform offered by Tickmill",
+        documentation="https://www.tickmill.com/about/faq/topics/metatrader-5",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
@@ -1408,6 +1412,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="MT5 terminal account platform offered by HFM",
+        documentation="https://www.hfm.com/int/en/platforms/mt5",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
@@ -1434,6 +1439,7 @@ VENUES: dict[str, VenueSpec] = {
         supports_orders=True,
         category="broker",
         required_method="MT5 terminal account platform offered by RoboForex",
+        documentation="https://roboforex.com/forex-trading/platforms/metatrader5-mt5/",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
