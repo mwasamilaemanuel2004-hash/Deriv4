@@ -312,6 +312,21 @@ class LiveApprovalTests(unittest.TestCase):
         self.assertTrue(selected.json()["gates"]["connection_selection_unambiguous"]["passed"])
         self.assertFalse(selected.json()["activation"]["active"])
 
+    def test_readiness_requires_provider_reported_trade_permission(self):
+        with SessionLocal() as db:
+            connection = db.get(BrokerConnection, self.connection_id)
+            self.assertIsNotNone(connection)
+            connection.metadata_json = {**(connection.metadata_json or {}), "permission": "FULL_TRADING", "can_trade": False}
+            db.commit()
+            result = live_readiness.evaluate(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                connection_id=self.connection_id,
+            )
+        self.assertFalse(result["gates"]["trading_permission"]["passed"])
+        self.assertIn("provider reports can_trade=False", result["gates"]["trading_permission"]["detail"])
     def test_mt5_readiness_requires_environment_bridge_configuration(self):
         old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
         settings.__dict__["mt5_demo_bridge_url"] = ""
