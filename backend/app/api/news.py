@@ -195,7 +195,7 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
             timeout_seconds=settings.sec_timeout_seconds,
         )
     except ValueError as exc:
-        _record_sec_attempt(
+        _record_source_attempt(
             db,
             actor_user_id=actor.id,
             outcome="failure",
@@ -203,7 +203,7 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
         )
         raise HTTPException(status_code=503, detail="SEC_EDGAR_CONFIGURATION_INVALID") from exc
     except SecEdgarError as exc:
-        _record_sec_attempt(
+        _record_source_attempt(
             db,
             actor_user_id=actor.id,
             outcome="failure",
@@ -220,7 +220,7 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) 
         created += int(was_created)
         duplicates += int(not was_created)
     db.commit()
-    _record_sec_attempt(
+    _record_source_attempt(
         db,
         actor_user_id=actor.id,
         outcome="success",
