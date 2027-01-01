@@ -111,6 +111,67 @@ def account() -> dict:
     }
 
 
+def symbols() -> dict:
+    terminal = _require_terminal()
+    rows = terminal.symbols_get()
+    if rows is None:
+        return {"ok": False, "error": f"symbols_get failed: {terminal.last_error()}"}
+    return {"ok": True, "symbols": [{
+        "symbol": str(row.name),
+        "visible": bool(row.visible),
+        "trade_mode": int(row.trade_mode),
+        "digits": int(row.digits),
+        "contract_size": str(row.trade_contract_size),
+        "volume_min": str(row.volume_min),
+        "volume_max": str(row.volume_max),
+        "volume_step": str(row.volume_step),
+        "currency_base": str(row.currency_base),
+        "currency_profit": str(row.currency_profit),
+        "currency_margin": str(row.currency_margin),
+        "trade_stops_level": int(row.trade_stops_level),
+        "filling_mode": int(row.filling_mode),
+    } for row in rows]}
+
+
+def positions() -> dict:
+    terminal = _require_terminal()
+    rows = terminal.positions_get()
+    if rows is None:
+        return {"ok": False, "error": f"positions_get failed: {terminal.last_error()}"}
+    return {"ok": True, "positions": [{
+        "ticket": str(row.ticket),
+        "symbol": str(row.symbol),
+        "type": int(row.type),
+        "volume": str(row.volume),
+        "price_open": str(row.price_open),
+        "price_current": str(row.price_current),
+        "sl": str(row.sl),
+        "tp": str(row.tp),
+        "profit": str(row.profit),
+        "swap": str(row.swap),
+        "time_msc": int(row.time_msc),
+    } for row in rows]}
+
+
+def orders() -> dict:
+    terminal = _require_terminal()
+    rows = terminal.orders_get()
+    if rows is None:
+        return {"ok": False, "error": f"orders_get failed: {terminal.last_error()}"}
+    return {"ok": True, "orders": [{
+        "ticket": str(row.ticket),
+        "symbol": str(row.symbol),
+        "type": int(row.type),
+        "volume_initial": str(row.volume_initial),
+        "volume_current": str(row.volume_current),
+        "price_open": str(row.price_open),
+        "sl": str(row.sl),
+        "tp": str(row.tp),
+        "state": int(row.state),
+        "time_setup_msc": int(row.time_setup_msc),
+    } for row in rows]}
+
+
 def order(symbol: str, side: str, volume: str) -> dict:
     """Market order by volume in lots, kept as a decimal string on the way in."""
     terminal = _require_terminal()
@@ -142,7 +203,10 @@ def order(symbol: str, side: str, volume: str) -> dict:
     }
 
 
-HANDLERS: dict[str, Callable[..., dict]] = {"quote": quote, "account": account, "order": order}
+HANDLERS: dict[str, Callable[..., dict]] = {
+    "quote": quote, "account": account, "order": order,
+    "symbols": symbols, "positions": positions, "orders": orders,
+}
 
 
 _TERMINAL_LOCK = threading.RLock()
