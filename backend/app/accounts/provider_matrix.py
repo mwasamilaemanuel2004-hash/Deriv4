@@ -211,7 +211,7 @@ def _venue_rows(spec) -> list[Capability]:
     )
     # VenueSpec.supports_orders describes provider capability, not shipped execution code.
     # Only adapters wired through build_live_adapter may be counted as implemented here.
-    execution_adapter = venue in {"binance"}
+    execution_adapter = bool(spec.execution_adapter)
     execution_evidence = (
         "app/execution/providers/__init__.py BinanceAccountAdapter"
         if execution_adapter
