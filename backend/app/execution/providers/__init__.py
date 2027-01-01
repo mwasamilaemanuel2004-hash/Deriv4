@@ -32,8 +32,6 @@ from app.mt5_bridge import (
     Mt5BridgeError,
     cancel_order as mt5_cancel_order,
     history as mt5_history,
-    place_market_order,
-    place_pending_order,
     symbols as mt5_symbols,
 )
 
@@ -87,7 +85,6 @@ class BinanceAccountAdapter(LiveVenueAdapter):
             "binance",
             divisions=(MarketDivision.CRYPTO,),
             rules_lookup=_rules_for("binance"),
-            submitter=self._submit,
             status_lookup=self._status,
             cancel_lookup=self._cancel,
             fills_lookup=self._venue_fills,
@@ -266,32 +263,6 @@ class Mt5AccountAdapter(LiveVenueAdapter):
                 )
             )
         return tuple(fills)
-
-    def _submit(self, draft: OrderDraft) -> SubmissionAck:
-        intent = draft.intent
-        try:
-            if intent.order_type is OrderType.MARKET:
-                payload = asyncio.run(
-                    place_market_order(intent.symbol, intent.side.value, intent.quantity, self.credentials, self.mode)
-                )
-            elif intent.order_type in (OrderType.LIMIT, OrderType.STOP):
-                price = intent.price if intent.order_type is OrderType.LIMIT else intent.stop_price
-                if price is None:
-                    raise ExecutionContractError("MT5 pending order requires a limit/stop price")
-                kind = f"{intent.side.value.upper()}_{'LIMIT' if intent.order_type is OrderType.LIMIT else 'STOP'}"
-                payload = asyncio.run(
-                    place_pending_order(
-                        intent.symbol, intent.side.value, kind, intent.quantity, price, self.credentials, self.mode
-                    )
-                )
-            else:
-                raise ExecutionContractError(f"MT5 bridge does not support {intent.order_type.value} orders")
-        except Mt5BridgeError as exc:
-            raise ExecutionContractError(f"MT5 submission failed or is uncertain: {exc}") from exc
-        ticket = str(payload.get("ticket", ""))
-        if not ticket:
-            raise ExecutionContractError("MT5 returned no order ticket; submission outcome is unknown")
-        return ack_for(ticket, raw={"mode": self.mode, "symbol": intent.symbol})
 
     def _rules(self, symbol: str) -> InstrumentRules | None:
         try:
