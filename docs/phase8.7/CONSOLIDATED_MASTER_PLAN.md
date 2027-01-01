@@ -234,3 +234,33 @@ Still open: provider verification (no credentials), net exposure across sides, s
 - Still not implemented: trusted market/strategy/news context resolution and Mother Brain routing into the existing ExecutionGateway. The current endpoint remains read-only. No agent or LLM can bypass Hard Risk or submit directly.
 
 **Governance:** PR #16 remains draft/open/unmerged. Temporary verification PR #17 was closed without merge. main remains untouched. Do not mark Stage 4 or Stage 5 VERIFIED until exact-head CI and the stated evidence gates pass.
+
+
+## SA Grade continuation log — 2027-01-01 (latest verified source state)
+
+### Stage 4 — provider and coordination hardening
+- `4cf33bd`: include the registered backtesting supervisor in objective decomposition; previously it could appear in the selected list but was omitted from generated plans.
+- `440cb5e`: validate status/cancel responses against the exact persisted provider order ID and validate provider quantities before state transitions.
+- `440cb5e`: provider position-read exceptions become critical reconciliation discrepancies rather than empty portfolios.
+- `5bffc8b` and `c27be1f`: add regression coverage for foreign order responses and position-read failures.
+- `2dbdd99`: latest recorded branch head before the Mother Brain trace increment. Full CI remains unverified on the exact tip.
+
+### Stage 5 — Mother Brain trace and authority
+- `154ecb0`: add a durable per-evaluation correlation ID to the existing Mother Brain advisory endpoint, existing risk-assessment JSON and actor-attributed audit record.
+- `154ecb0`: add owner-scoped read-only trace retrieval with strict ID validation and bounded lookup.
+- `e24a39d`: add regression tests for trace retrieval, cross-user isolation and malformed IDs.
+- This is an observability increment only. It does not satisfy trusted context resolution or connect Mother Brain to the order gateway. Mother Brain remains advisory/read-only.
+
+### Remaining stage gates — do not mark complete without evidence
+
+| Stage | Current state | Next concrete closure work |
+|---|---|---|
+| 4 — connectivity/execution safety | PARTIAL / CI_UNVERIFIED / DATA_REQUIRED | Exact-head full CI, provider-specific sandbox evidence, MT5 Windows demo host, remaining adapters and external authentication evidence |
+| 5 — Mother Brain authority | PARTIAL / IMPLEMENTED + TESTS_ADDED / CI_UNVERIFIED | Trusted account-scoped context resolver; pass exact RiskApproval and record ID; one L0 trace; gateway-only route; veto, stale-data, duplicate and cross-account tests |
+| 6 — RAG/LLM/UI | PARTIAL | ACL/provenance-safe RAG; configured provider health/failover; frontend E2E and API contract checks |
+| 7 — news | PARTIAL / DATA_REQUIRED | Official authenticated feeds, timestamp/point-in-time handling, source failure and stale-news tests |
+| 8 — learning/evaluation | PARTIAL / PLANNED | Point-in-time replay, leakage/overfit controls, champion/challenger promotion gates, rollback and drift fault tests |
+| 9 — platform packaging | PARTIAL / PLANNED | Reproducible Android/iOS/web/desktop builds, signing, install and physical-device evidence |
+| 10 — Buddy skills | PARTIAL / PLANNED | Extend the existing registry, not duplicate it; least-privilege per skill, sandboxing, timeouts, fault isolation, approval and Mother Brain regression |
+
+**Current governance:** PR #16 remains open/draft/unmerged. No changes to `main`. Exact-head CI has not been observed for the latest connector-authored commits. Tests are added but not claimed as passed. External provider and physical-device evidence remains DATA_REQUIRED.
