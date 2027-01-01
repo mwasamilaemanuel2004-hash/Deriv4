@@ -1113,19 +1113,6 @@ VENUES: dict[str, VenueSpec] = {
             "would come through a licensed broker; until then this venue is UNAVAILABLE."
         ),
     ),
-    "ctrader": VenueSpec(
-        venue="ctrader",
-        title="cTrader",
-        division=MarketDivision.FOREX,
-        base_url="",
-        implemented=False,
-        category="terminal",
-        required_method="cTrader Open API (OAuth2 client credentials)",
-        blocker=(
-            "cTrader uses an OAuth2 application flow with its own authorisation server. "
-            "That flow is not implemented here."
-        ),
-    ),
     # Additional broker and exchange catalogue entries. They are deliberately non-connectable
     # until a provider-specific adapter, account scopes and sandbox evidence are implemented.
     **{
@@ -1232,6 +1219,20 @@ VENUES: dict[str, VenueSpec] = {
             ),
         )
     },
+    "ctrader": VenueSpec(
+        venue="ctrader",
+        title="cTrader",
+        division=MarketDivision.FOREX,
+        base_url="",
+        implemented=False,
+        category="terminal",
+        required_method="cTrader Open API (OAuth2 client credentials)",
+        blocker=(
+            "cTrader uses an OAuth2 application flow with its own authorisation server. "
+            "That flow is not implemented here."
+        ),
+    ),
+
 }
 
 
