@@ -121,3 +121,11 @@ def test_mt4_is_explicitly_out_of_scope():
     mt4 = VENUES["mt4"]
     assert mt4.implemented is False
     assert "OUT_OF_SCOPE" in mt4.required_method
+
+def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
+    mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
+    binance_methods = provider_matrix.connection_methods(VENUES["binance"])
+    assert mt5_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert "Windows host" in mt5_methods["NO_API"]["detail"]
+    assert binance_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
