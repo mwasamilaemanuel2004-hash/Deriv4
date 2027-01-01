@@ -58,12 +58,19 @@ around a gateway path that already persists the canonical run.
   the gateway fails to persist its result.
 - **TESTS ADDED / COMMITTED:** assert one canonical row, owner/connection context,
   and one failed row plus incident on provider failure.
+- **FIXED / COMMITTED:** order refresh now resolves its adapter from the order's
+  original owned broker connection; it no longer falls back to a process-global
+  provider adapter.
+- **TEST ADDED / COMMITTED:** a sandbox follow-up regression test fails if refresh
+  attempts the process-global adapter path.
 - **CI:** UNVERIFIED on the current head. The workflow is active, but no Actions run
   or status check is currently attached to the new commits. Do not infer a pass.
 
 Commits:
 - `b6538b68b76a2dc9ec9126a1e11be90222b07e9e` — account-scoped single-record reconciliation.
-- `b1a9829d20183ba95ef445a09f18cbceecd18b62` — regression assertions.
+- `b1a9829d20183ba95ef445a09f18cbceecd18b62` — reconciliation regression assertions.
+- `7894ab8b2b18085a55de155f7b6a489b3e11f40b` — account-scoped refresh adapter resolution.
+- `9a4dc5a2ab60a92bee168953b560c93d71105b89` — refresh isolation regression test.
 
 ### SA Grade acceptance gates for the remaining Stage 4 work
 
