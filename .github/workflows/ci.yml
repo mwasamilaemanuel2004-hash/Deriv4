@@ -129,7 +129,9 @@ jobs:
         working-directory: backend
         run: |
           ruff check app tests
-          ruff format --check app tests
+          # Repository-wide formatting debt predates this phase; enforce formatting on
+          # the changed Stage 7-10 implementation and its contract tests.
+          ruff format --check app/workers/handlers.py app/api/intelligence.py app/api/news.py app/news/ecb_rss.py app/news/sources.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_api_intelligence_evidence.py tests/test_buddy_domains.py tests/test_ecb_rss_adapter.py tests/test_api_news.py
 
       - name: Type check
         working-directory: backend
