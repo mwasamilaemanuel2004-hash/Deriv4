@@ -556,7 +556,16 @@ class ChampionHandler:
             symbol=symbol,
             dataset_version=row.version,
             dataset_hash=row.content_hash,
-            evidence={"source": series.source, "bars_used": len(series)},
+            evidence={
+                "source": series.source,
+                "bars_used": len(series),
+                "dataset_status": row.status,
+                "dataset_retrieved_at": row.retrieved_at.isoformat(),
+                "dataset_lineage": row.lineage,
+                "dataset_quality": row.quality,
+                "first_timestamp": row.first_timestamp,
+                "last_timestamp": row.last_timestamp,
+            },
         )
         promotion = promote_if_eligible(session, stored)
         detail = {
