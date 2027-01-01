@@ -1152,7 +1152,7 @@ VENUES: dict[str, VenueSpec] = {
             ),
         ),
         required_method=(
-            "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
+            "MT5 Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
         ),
         blocker=(
             "Per-account market and pending-order bridge operations, status, cancel, close and deal-history "
