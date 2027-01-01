@@ -269,7 +269,6 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(strategy="mean_reversion"),
                 user_id=self.user_id,
-                account_id=self.account_id,
                 connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
@@ -281,7 +280,6 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(symbol="ETHUSDT"),
                 user_id=self.user_id,
-                account_id=self.account_id,
                 connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
@@ -293,7 +291,6 @@ class LiveApprovalTests(unittest.TestCase):
             approval.matches(
                 self.intent(quantity="0.0007"),
                 user_id=self.user_id,
-                account_id=self.account_id,
                 connection_id=self.connection_id,
                 now=datetime.now(UTC),
             )
