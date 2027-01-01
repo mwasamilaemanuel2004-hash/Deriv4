@@ -197,3 +197,11 @@ def test_all_catalogued_brokers_and_exchanges_live_in_the_single_venue_registry(
         assert rows["provider_listed"].status == provider_matrix.IMPLEMENTED
         assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
         assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
+
+
+
+def test_provider_matrix_has_no_secondary_catalogue():
+    summary = provider_matrix.summary()
+    assert summary["providers"] == len(VENUES)
+    assert summary["from_venue_registry"] == len(VENUES)
+    assert summary["catalogued_only"] == 0
