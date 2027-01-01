@@ -1,7 +1,7 @@
 # Stage 7 — News and event intelligence progress
 
 **Branch:** `phase-8.7`  
-**State:** `PARTIAL / ADAPTER_IMPLEMENTED / DEPLOYMENT_DATA_REQUIRED / CI_UNVERIFIED`  
+**State:** `PARTIAL / SEC_ADAPTER_IMPLEMENTED / TESTS_ADDED / DEPLOYMENT_DATA_REQUIRED / CI_UNVERIFIED`  
 **Inspection date:** 2027-01-01  
 **Scope:** extend the existing event pipeline. Do not create another news engine, event store or Mother Brain.
 
@@ -28,10 +28,12 @@ Therefore:
 
 ## 3. Implementation delivered in this increment
 
-- `backend/app/news/sec_edgar.py`: fixed-host `data.sec.gov` adapter; operator-configured CIK and SEC User-Agent; bounded response (2 MB), bounded timeout, schema checks, strict filing/document field validation, UTC filing date and source attribution.
+- `backend/app/news/sec_edgar.py`: fixed-host `data.sec.gov` adapter; operator-configured CIK and SEC User-Agent; bounded response (2 MB), bounded timeout, JSON content-type/schema checks, strict accession/document/form validation, future-date rejection, UTC filing date and source attribution.
 - `backend/app/config.py`: `SEC_USER_AGENT`, `SEC_COMPANY_CIK`, and bounded `SEC_TIMEOUT_SECONDS` settings.
 - `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`.
-- `backend/tests/test_sec_edgar_adapter.py`: deterministic fake-response coverage for mapping, CIK/User-Agent validation, invalid schema and oversized response. Tests are added but execution on the current head is not yet evidenced.
+- `backend/tests/test_sec_edgar_adapter.py`: deterministic fake-response coverage for mapping, CIK/User-Agent validation, invalid schema, unexpected content type, future filing dates and oversized response.
+- `backend/tests/test_api_news.py`: authentication/role checks plus unconfigured-source and existing-pipeline/store integration coverage. Tests are added but execution on the current head is not yet evidenced.
+- `/api/news/sources` now distinguishes missing SEC configuration from configured-but-unverified; it never reports CONNECTED without a successful deployment fetch.
 
 ## 4. Remaining implementation sequence
 
@@ -54,11 +56,11 @@ Therefore:
 ## 6. Acceptance gate
 
 Stage 7 can only move beyond PARTIAL after:
-- adapter contract and security tests pass;
+- adapter contract and security tests pass on the exact branch head;
 - exact-head backend/frontend/stack CI is green;
 - a configured official source returns a real, attributable response;
 - event timestamps, deduplication, corrections and stale-feed behaviour are evidenced;
 - source health is surfaced honestly in the UI/API;
 - Mother Brain receives only provenance-preserving event records and retains its existing non-authorising news semantics.
 
-**Current result:** one SEC EDGAR adapter and guarded collection endpoint are IMPLEMENTED; adapter tests are ADDED, not yet TESTED on the current head. SEC credentials/configuration and a real successful deployment fetch remain DATA_REQUIRED. No feed is claimed connected or VERIFIED.
+**Current result:** one SEC EDGAR adapter, guarded operator endpoint, existing-pipeline/store integration, and honest configured-but-unverified source status are IMPLEMENTED. Adapter and API tests are ADDED but not TESTED on the current head. CI reports no workflow runs or status checks for the observed branch head. Durable source-health telemetry, correction linkage, broader market coverage, deployment configuration and a real successful fetch remain OPEN/DATA_REQUIRED. Stage 7 remains PARTIAL; no source is claimed CONNECTED or VERIFIED.
