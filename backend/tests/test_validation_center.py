@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import support  # noqa: F401  (must be imported before app modules)
 
+from app.config import settings
 from app.data import datasets
 from app.database import SessionLocal
 from app.enums import DatasetStatus
@@ -256,6 +257,13 @@ class RiskScenarioTests(unittest.TestCase):
 
 
 class SecurityCheckTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._live_was = settings.live_trading_enabled
+        settings.__dict__["live_trading_enabled"] = False
+
+    def tearDown(self) -> None:
+        settings.__dict__["live_trading_enabled"] = self._live_was
+
     def test_no_check_fails(self) -> None:
         summary = security_checks.summarise(security_checks.run_security_checks())
         self.assertEqual(summary["failed"], 0, summary["findings"])
@@ -270,6 +278,10 @@ class SecurityCheckTests(unittest.TestCase):
         check = security_checks.check_live_trading_disabled()
         self.assertEqual(check.status, "passed")
         self.assertIn("LIVE_TRADING_ENABLED=False", check.evidence)
+        settings.__dict__["live_trading_enabled"] = True
+        enabled = security_checks.check_live_trading_disabled()
+        self.assertEqual(enabled.status, "failed")
+        self.assertIn("LIVE_TRADING_ENABLED=True", enabled.evidence)
 
 
 class HandlerTests(unittest.TestCase):
