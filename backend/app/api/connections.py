@@ -231,6 +231,30 @@ def connection_pending_orders(
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
+@router.get("/{venue}/{environment}/funding-history", response_model=dict[str, object])
+def connection_funding_history(
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int = Query(gt=0),
+) -> dict[str, object]:
+    """Read account funding and balance operations; never initiate transfers or withdrawals."""
+    try:
+        return connections.read_funding_history(
+            db,
+            user_id=reader.id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+        )
+    except connections.ConnectionError as exc:
+        raise HTTPException(
+            status_code=_provider_read_status(exc),
+            detail={"code": exc.code, "message": exc.message},
+        ) from exc
+
+
 @router.post("/{venue}/{environment}/credentials/rotate", response_model=dict[str, object])
 def rotate_credentials(
     venue: str,
