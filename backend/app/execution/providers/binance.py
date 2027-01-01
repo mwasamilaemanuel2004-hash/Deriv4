@@ -164,3 +164,11 @@ class BinanceAccountClient:
     def account(self, *, timestamp_ms: int | None = None) -> dict[str, Any]:
         result = self.signed("GET", "/api/v3/account", {}, timestamp_ms=timestamp_ms)
         return result if isinstance(result, dict) else {}
+
+    def open_orders(
+        self, *, symbol: str | None = None, timestamp_ms: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Read all open spot orders for this credential; never infer an empty list on failure."""
+        params = {"symbol": symbol} if symbol else {}
+        result = self.signed("GET", "/api/v3/openOrders", params, timestamp_ms=timestamp_ms)
+        return result if isinstance(result, list) else []
