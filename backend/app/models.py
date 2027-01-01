@@ -39,24 +39,34 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    account: Mapped["TradingAccount | None"] = relationship(
-        back_populates="user", cascade="all, delete-orphan", uselist=False
+    accounts: Mapped[list["TradingAccount"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
     trades: Mapped[list["Trade"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+
+    @property
+    def account(self) -> "TradingAccount | None":
+        """Legacy single-account view; deliberately returns None when the user has multiple accounts."""
+        return self.accounts[0] if len(self.accounts) == 1 else None
 
 
 class TradingAccount(Base):
     __tablename__ = "trading_accounts"
-    __table_args__ = (UniqueConstraint("user_id", name="uq_trading_accounts_user_id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "connection_id", name="uq_trading_accounts_user_connection"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     account_type: Mapped[str] = mapped_column(String(8))
-    login_id: Mapped[str] = mapped_column(String(32))
+    login_id: Mapped[str] = mapped_column(String(128))
     currency: Mapped[str] = mapped_column(String(16))
     encrypted_token: Mapped[str] = mapped_column(String(1024))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
-    user: Mapped[User] = relationship(back_populates="account")
+    user: Mapped[User] = relationship(back_populates="accounts")
     trades: Mapped[list["Trade"]] = relationship(back_populates="account")
 
 
