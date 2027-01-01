@@ -152,6 +152,8 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
                 detail += "; FIX session, certification and broker credentials are required"
             elif method is scopes.ConnectionMethod.WEBSOCKET:
                 detail += "; provider WebSocket authentication and reconnect lifecycle are required"
+            elif method is scopes.ConnectionMethod.STREAM:
+                detail += "; streaming session, heartbeat and reconnect lifecycle are required"
         methods[method.value] = {"status": status, "detail": detail}
     return methods
 
