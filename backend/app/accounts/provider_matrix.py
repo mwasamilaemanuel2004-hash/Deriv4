@@ -2,9 +2,8 @@
 
 Phase 7/8 carried this idea as `app/capabilities.py` (16 capabilities x 35 providers). Phase 4 already owns two things
 that must not be duplicated: the capability *registry* (`app/capabilities/`, with its activation gate) and the venue
-*catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). So this module adds nothing new to either - it
-derives per-venue rows from the `VenueSpec` itself plus the test suite, and lists the catalogued-only providers that
-neither line can reach.
+*catalogue* (`app/accounts/venues.py`, the authoritative `VENUES`). This module derives per-venue rows from that single
+catalogue and the execution gateway; it does not maintain a second provider list.
 
 Rules kept in code:
   * `VERIFIED` and `ACTIVE` require evidence, and `validate()` refuses them without it.
@@ -163,13 +162,7 @@ def _venue_rows(spec) -> list[Capability]:
         f"app/accounts/venues.py VenueSpec({venue})" if spec.implemented else (spec.blocker or "no client")
     )
     # VenueSpec.supports_orders describes provider capability, not shipped execution code.
-    # Only adapters wired through build_live_adapter may be counted as implemented here.
-    execution_adapter = bool(spec.execution_adapter)
-    execution_evidence = (
-        "app/execution/providers/__init__.py BinanceAccountAdapter"
-        if execution_adapter
-        else "no provider-specific execution adapter is wired in build_live_adapter"
-    )
+    # Execution capabilities below are derived from the gateway's evidence-backed claims.
     # Catalogue order support is not an execution adapter. Derive execution capabilities
     # from the exact gateway that would receive an order, not from VenueSpec.supports_orders.
     from app.execution.contracts import ExecutionCapability
