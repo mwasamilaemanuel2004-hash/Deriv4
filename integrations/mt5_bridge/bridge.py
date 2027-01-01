@@ -93,6 +93,14 @@ def _require_terminal() -> Any:
     return mt5
 
 
+def _require_trade_permission(terminal: Any) -> None:
+    info = terminal.account_info()
+    if info is None:
+        raise RuntimeError("MT5 account_info is unavailable; refusing a trade operation")
+    if not bool(getattr(info, "trade_allowed", False)) or not bool(getattr(info, "trade_expert", False)):
+        raise PermissionError("MT5 account or terminal does not permit automated trading")
+
+
 def connect(credentials: dict, environment: str) -> dict:
     """Authenticate one exact account and reject demo/live environment mismatches."""
     terminal = _require_terminal()
@@ -291,6 +299,7 @@ def _existing_order(
 def order(symbol: str, side: str, volume: str, client_order_id: str) -> dict:
     """Idempotently pre-check and submit one market order without rounding lots."""
     terminal = _require_terminal()
+    _require_trade_permission(terminal)
     side = side.upper()
     if side not in {"BUY", "SELL"}:
         return {"ok": False, "error": "side must be BUY or SELL"}
@@ -355,6 +364,7 @@ def pending_order(
 ) -> dict:
     """Place one supported pending order after broker volume and order pre-checks."""
     terminal = _require_terminal()
+    _require_trade_permission(terminal)
     side, order_kind = side.upper(), order_kind.upper()
     order_types = {
         "BUY_LIMIT": terminal.ORDER_TYPE_BUY_LIMIT,
@@ -418,8 +428,12 @@ def cancel_order(ticket: str) -> dict:
     terminal = _require_terminal()
     if not str(ticket).isdigit():
         return {"ok": False, "error": "ticket must be a positive integer"}
-    rows = terminal.orders_get(ticket=int(ticket))
-    if not rows:
+    _require_trade_permission(terminal)
+    rows = terminal.orders_get()
+    if rows is None:
+        return {"ok": False, "error": f"orders_get failed: {terminal.last_error()}"}
+    order_row = next((row for row in rows if int(row.ticket) == int(ticket)), None)
+    if order_row is None:
         return {"ok": False, "error": "pending order not found"}
     result = terminal.order_send({"action": terminal.TRADE_ACTION_REMOVE, "order": int(ticket)})
     if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
@@ -432,10 +446,13 @@ def close_position(ticket: str) -> dict:
     terminal = _require_terminal()
     if not str(ticket).isdigit():
         return {"ok": False, "error": "ticket must be a positive integer"}
-    rows = terminal.positions_get(ticket=int(ticket))
-    if not rows:
+    _require_trade_permission(terminal)
+    rows = terminal.positions_get()
+    if rows is None:
+        return {"ok": False, "error": f"positions_get failed: {terminal.last_error()}"}
+    position = next((row for row in rows if int(row.ticket) == int(ticket)), None)
+    if position is None:
         return {"ok": False, "error": "position not found"}
-    position = rows[0]
     symbol = str(position.symbol)
     tick = terminal.symbol_info_tick(symbol)
     if tick is None:
@@ -469,10 +486,13 @@ def modify_position(ticket: str, stop_loss: str, take_profit: str) -> dict:
     terminal = _require_terminal()
     if not str(ticket).isdigit():
         return {"ok": False, "error": "position ticket must be a positive integer"}
-    rows = terminal.positions_get(ticket=int(ticket))
-    if not rows:
+    _require_trade_permission(terminal)
+    rows = terminal.positions_get()
+    if rows is None:
+        return {"ok": False, "error": f"positions_get failed: {terminal.last_error()}"}
+    position = next((row for row in rows if int(row.ticket) == int(ticket)), None)
+    if position is None:
         return {"ok": False, "error": "position not found"}
-    position = rows[0]
     info = terminal.symbol_info(str(position.symbol))
     if info is None:
         return {"ok": False, "error": "symbol metadata unavailable"}
