@@ -88,7 +88,7 @@ class AccountSyncTests(unittest.TestCase):
             context=SimpleNamespace(connection_id=self.connection_id),
             adapter=_Adapter(currency_profit="USD"),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 state = sync_account_state(
                     db,
@@ -124,7 +124,7 @@ class AccountSyncTests(unittest.TestCase):
             context=SimpleNamespace(connection_id=self.connection_id),
             adapter=_Adapter(pending_orders=pending),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 sync_account_state(
                     db,
@@ -142,7 +142,7 @@ class AccountSyncTests(unittest.TestCase):
             context=SimpleNamespace(connection_id=self.connection_id),
             adapter=_Adapter(currency_profit="JPY"),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 state = sync_account_state(
                     db,
@@ -185,7 +185,7 @@ class AccountSyncTests(unittest.TestCase):
             context=SimpleNamespace(connection_id=connection_id),
             adapter=_Adapter(balances={"USDT": (Decimal("1000"), Decimal("0"))}),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 state = sync_account_state(
                     db,
@@ -203,7 +203,7 @@ class AccountSyncTests(unittest.TestCase):
             context=SimpleNamespace(connection_id=connection_id),
             adapter=_Adapter(balances={"USDT": (Decimal("990"), Decimal("10"))}),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 state = sync_account_state(
                     db,
@@ -225,7 +225,7 @@ class AccountSyncTests(unittest.TestCase):
                 pending_orders=[{"symbol": "BTCUSDT", "origQty": "0.01", "price": "60000"}],
             ),
         )
-        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 state = sync_account_state(
                     db,
@@ -254,7 +254,7 @@ class AccountSyncTests(unittest.TestCase):
                 context=SimpleNamespace(connection_id=other.id),
                 adapter=_Adapter(currency_profit="USD"),
             )
-            with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with patch("app.accounts.sync.resolve_account_context", return_value=scoped):  # noqa: SIM117 - preserve explicit context lifetime
                 with self.assertRaises(CredentialUnavailable) as caught:
                     sync_account_state(
                         db,
