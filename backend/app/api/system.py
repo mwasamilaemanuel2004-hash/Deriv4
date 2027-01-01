@@ -36,9 +36,9 @@ from app.llm import config as llm_config
 from app.llm.router import LlmRouter
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.readiness import readiness_summary
+from app.markets.registry import division_registry
 from app.news import store as news_store
 from app.news.pipeline import assess_records
-from app.markets.registry import division_registry
 from app.migrations import current_revision
 from app.models import (
     AuditEvent,
