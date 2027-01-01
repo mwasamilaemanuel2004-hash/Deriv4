@@ -224,7 +224,11 @@ def _venue_rows(spec) -> list[Capability]:
         "pending_orders": (
             (IMPLEMENTED, "Mt5Client.fetch_orders + owner-scoped pending-orders read endpoint")
             if venue == "mt5"
-            else (NOT_IMPLEMENTED, "no provider-specific pending-order reader is wired")
+            else (
+                (IMPLEMENTED, "BinanceClient.fetch_orders + signed owner-scoped openOrders read")
+                if venue == "binance"
+                else (NOT_IMPLEMENTED, "no provider-specific pending-order reader is wired")
+            )
         ),
         "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
         if execution_adapter
