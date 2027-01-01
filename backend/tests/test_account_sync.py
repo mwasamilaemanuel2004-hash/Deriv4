@@ -14,9 +14,14 @@ from app.models import BrokerConnection, PortfolioSnapshot, TradingAccount, User
 
 
 class _Adapter:
-    def __init__(self, *, currency_profit: str = "USD", division: str = "mt5") -> None:
+    def __init__(
+        self,
+        *,
+        currency_profit: str = "USD",
+        pending_orders: list[dict[str, object]] | None = None,
+    ) -> None:
         self.currency_profit = currency_profit
-        self.division = division
+        self.pending_orders = pending_orders or []
 
     def account_balances(self):
         return {"USD": (Decimal("1000"), Decimal("0"))}
@@ -43,7 +48,7 @@ class _Adapter:
         ]
 
     def account_orders(self):
-        return []
+        return self.pending_orders
 
 
 class AccountSyncTests(unittest.TestCase):
@@ -101,6 +106,34 @@ class AccountSyncTests(unittest.TestCase):
                 self.assertEqual(snapshot.cash, Decimal("1000"))
                 self.assertEqual(snapshot.gross_exposure, Decimal("11000"))
                 self.assertEqual(snapshot.currency, "USD")
+
+    def test_mt5_pending_order_remaining_volume_is_included_in_gross_exposure(self):
+        pending = [
+            {
+                "ticket": "2001",
+                "symbol": "EURUSD",
+                "volume_current": "0.05",
+                "contract_size": "100000",
+                "price_open": "1.20",
+                "currency_profit": "USD",
+            }
+        ]
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=self.connection_id),
+            adapter=_Adapter(pending_orders=pending),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="live",
+                    strategy_key="test",
+                )
+                account = db.query(TradingAccount).filter_by(connection_id=self.connection_id).one()
+                snapshot = db.query(PortfolioSnapshot).filter_by(account_id=account.id).one()
+                self.assertEqual(snapshot.gross_exposure, Decimal("17000"))
 
     def test_mt5_cross_currency_position_does_not_create_a_false_risk_snapshot(self):
         scoped = SimpleNamespace(
