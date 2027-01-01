@@ -149,6 +149,8 @@ class VenueSpec:
     supports_orders: bool = False
     #: Whether an account-scoped execution adapter is wired for this provider.
     execution_adapter: bool = False
+    #: Whether the execution adapter implements an owner-authorized position-close operation.
+    supports_position_close: bool = False
     #: How the account would be reached, for venues whose adapter is not written.
     required_method: str = ""
     #: What is missing before the venue can be connected. Empty when implemented.
@@ -190,6 +192,7 @@ class VenueSpec:
             "implemented": self.implemented,
             "supports_orders": self.supports_orders,
             "execution_adapter": self.execution_adapter,
+            "supports_position_close": self.supports_position_close,
             "keyless_market_data": self.keyless_market_data,
             "credential_mode": mode.value if mode else None,
             "credential_mode_description": mode.description if mode else "",
@@ -1039,8 +1042,9 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=True,
         category="terminal",
-        supports_orders=False,
-        execution_adapter=False,
+        supports_orders=True,
+        execution_adapter=True,
+        supports_position_close=False,
         credential_fields=(
             CredentialField("login", "MT5 account login", hint="numeric broker account login"),
             CredentialField("password", "MT5 trading password"),
@@ -1052,10 +1056,10 @@ VENUES: dict[str, VenueSpec] = {
             "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
         ),
         blocker=(
-            "Per-account read and market-order bridge calls are wired, but the execution adapter has no verified "
-            "submission claim and lacks complete order status, cancel/modify, fill and reconciliation coverage. "
-            "The router therefore refuses MT5 live orders until the full lifecycle passes broker-demo evidence. "
-            "MT4 is not an alternative."
+            "Per-account market and pending-order bridge operations, status, cancel, close and deal-history "
+            "reads are implemented, but the adapter has no verified submission claim; position modification and "
+            "automated reconciliation still require broker-demo evidence. The router refuses MT5 live orders until "
+            "the complete lifecycle is verified. MT4 is not an alternative."
         ),
     ),
     "ibkr": VenueSpec(
