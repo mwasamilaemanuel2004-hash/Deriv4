@@ -128,7 +128,7 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
         methods.append(ConnectionMethod.OAUTH2)
     if "mt5" in required or spec.group == "terminal":
         methods.extend((ConnectionMethod.TERMINAL, ConnectionMethod.NO_API))
-    if "rest" in required or "api" in required or spec.implemented:
+    if "rest" in required or "api" in required or (spec.implemented and spec.group != "terminal"):
         methods.append(ConnectionMethod.API)
     if "websocket" in required:
         methods.append(ConnectionMethod.WEBSOCKET)
