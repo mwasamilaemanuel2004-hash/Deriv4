@@ -54,43 +54,68 @@ def _connections(session: Session, user_id: int, venue: str, environment: str) -
     )
 
 
-def _activation(session: Session, user_id: int, venue: str, environment: str) -> LiveActivation | None:
+def _activation(
+    session: Session, user_id: int, venue: str, environment: str, connection_id: int
+) -> LiveActivation | None:
     return session.execute(
         select(LiveActivation).where(
             LiveActivation.user_id == user_id,
             LiveActivation.venue == venue,
             LiveActivation.environment == environment,
+            LiveActivation.connection_id == connection_id,
         )
     ).scalar_one_or_none()
 
 
 def evaluate(
-    session: Session, *, user_id: int, venue: str, environment: str = "live", now: datetime | None = None
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str = "live",
+    connection_id: int | None = None,
+    now: datetime | None = None,
 ) -> dict[str, Any]:
     """Resolve the highest state this account has actually earned, with every gate reported."""
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
     gateway = describe_gateway()
     matching_connections = _connections(session, user_id, venue, environment)
-    row = matching_connections[0] if len(matching_connections) == 1 else None
+    row = (
+        next((item for item in matching_connections if item.id == connection_id), None)
+        if connection_id is not None
+        else matching_connections[0] if len(matching_connections) == 1 else None
+    )
+    selection_valid = (
+        row is not None
+        if connection_id is not None
+        else len(matching_connections) <= 1
+    )
     permission = "READ_ONLY"
     if row is not None and row.metadata_json:
         permission = str(row.metadata_json.get("permission") or "READ_ONLY")
 
     health_view = (
-        connection_health.current(session, user_id=user_id, venue=venue, environment=environment) or {}
+        connection_health.current(
+            session,
+            user_id=user_id,
+            venue=venue,
+            environment=environment,
+            connection_id=row.id if row is not None else None,
+        )
+        or {}
     )
-    activation = _activation(session, user_id, venue, environment)
+    activation = _activation(session, user_id, venue, environment, row.id) if row is not None else None
 
     gates: dict[str, dict[str, Any]] = {
         "connection_selection_unambiguous": {
-            "passed": len(matching_connections) <= 1,
+            "passed": selection_valid,
             "detail": (
                 "no connection stored yet"
                 if not matching_connections
                 else "exactly one connection is available"
                 if len(matching_connections) == 1
-                else f"{len(matching_connections)} connections share this provider/environment; select a connection-specific activation and health record before live use"
+                else f"{len(matching_connections)} connections share this provider/environment; supply a valid connection_id"
             ),
         },
         "provider_implemented": {
