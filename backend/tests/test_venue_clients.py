@@ -54,8 +54,8 @@ class BinanceOpenOrderReadTests(unittest.TestCase):
         expected = hmac.new(b"binance-secret", canonical.encode(), hashlib.sha256).hexdigest()
         self.assertEqual(signature, expected)
 
-    def test_open_orders_transport_failure_is_not_an_empty_list(self) -> None:
-        with patch("app.accounts.venues._request", side_effect=OSError("offline")):
+    def test_open_orders_server_failure_is_not_an_empty_list(self) -> None:
+        with patch("app.accounts.venues._request", return_value=(503, {"msg": "offline"})):
             with self.assertRaises(venues.VenueUnavailable):
                 venues.BinanceClient().fetch_orders({"api_key": "key", "api_secret": "secret"})
 
