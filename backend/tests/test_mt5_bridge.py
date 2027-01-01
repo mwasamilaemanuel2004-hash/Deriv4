@@ -407,6 +407,18 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertFalse(
             self.bridge.verify_request_signature(raw, stale_timestamp, stale_nonce, stale_signature)
         )
+    def test_consumed_nonce_survives_process_local_lock_reset(self):
+        import threading
+        from time import time
+
+        self.bridge.SECRET = "bridge-test-secret"
+        raw = b'{"action":"order"}'
+        timestamp = str(int(time()))
+        nonce = "durable-nonce-value-123456789"
+        signature = self.bridge.expected_signature(raw, timestamp, nonce)
+        self.assertTrue(self.bridge.verify_request_signature(raw, timestamp, nonce, signature))
+        self.bridge._NONCE_LOCK = threading.Lock()
+        self.assertFalse(self.bridge.verify_request_signature(raw, timestamp, nonce, signature))
     def test_dispatch_requires_credentials_on_every_request(self):
         result = self.bridge.dispatch("account", {})
         self.assertFalse(result["ok"])
