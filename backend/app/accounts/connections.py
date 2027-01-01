@@ -444,6 +444,23 @@ def verify(
 
     row.status = STATUS_CONNECTED
     row.last_verified_at = moment
+    if account.is_virtual is not None and account.is_virtual != (environment in {"demo", "sandbox"}):
+        row.status = STATUS_DEGRADED
+        metadata["last_error"] = "provider account environment does not match the selected demo/live connection"
+        row.metadata_json = metadata
+        session.commit()
+        record_audit(
+            action="connection.environment_mismatch",
+            actor_user_id=user_id,
+            resource_type="broker_connection",
+            resource_id=row.id,
+            outcome="failure",
+            detail={"venue": venue, "environment": environment},
+            db=session,
+        )
+        session.refresh(row)
+        return _view(row, moment)
+
     trading_account = session.scalar(
         select(TradingAccount).where(
             TradingAccount.user_id == user_id,
