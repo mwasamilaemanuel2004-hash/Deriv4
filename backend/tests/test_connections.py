@@ -318,7 +318,9 @@ class VerifyTests(ConnectionCase):
         self.assertEqual(view.connection_id, stored.connection_id)
         self.assertEqual(view.account_details["equity"], "1260.50")
         self.assertEqual(view.account_details["free_margin"], "1240.50")
-        self.assertEqual(view.as_dict()["account_details"]["equity"], "1260.50")
+        serialized_details = view.as_dict()["account_details"]
+        assert isinstance(serialized_details, dict)
+        self.assertEqual(serialized_details["equity"], "1260.50")
         with SessionLocal() as db:
             row = db.get(BrokerConnection, view.connection_id)
         self.assertIsNotNone(row)
