@@ -180,7 +180,7 @@ def persist(session: Session, snapshot: Snapshot, *, ttl: timedelta = DEFAULT_TT
     """
     from app.models import Instrument
 
-    expires_at = snapshot.fetched_at + ttl
+    expires_at = snapshot.expires_at or snapshot.fetched_at + ttl
     stored = 0
     for symbol, rules in snapshot.rules.items():
         row = session.execute(
@@ -217,14 +217,18 @@ def persist(session: Session, snapshot: Snapshot, *, ttl: timedelta = DEFAULT_TT
 
 
 def load(session: Session, venue: str) -> Snapshot | None:
-    """Rebuild a snapshot from the database. Incomplete rows are skipped, not guessed."""
+    """Rebuild only the newest complete metadata generation from the database."""
     from app.models import Instrument
 
     rows = list(session.execute(select(Instrument).where(Instrument.provider == venue)).scalars())
+    fetched_times = [row.rules_fetched_at for row in rows if row.rules_fetched_at is not None]
+    if not fetched_times:
+        return None
+    fetched = max(fetched_times)
+    generation = [row for row in rows if row.rules_fetched_at == fetched]
     rules: dict[str, SymbolRules] = {}
-    fetched: datetime | None = None
-    for row in rows:
-        if row.tick_size is None or row.step_size is None or row.rules_fetched_at is None:
+    for row in generation:
+        if row.tick_size is None or row.step_size is None:
             continue
         rules[row.symbol] = SymbolRules(
             symbol=row.symbol,
@@ -241,15 +245,9 @@ def load(session: Session, venue: str) -> Snapshot | None:
             market_order_allowed=bool(row.market_order_allowed),
             trading_allowed=bool(row.trading_allowed),
         )
-        if fetched is None or row.rules_fetched_at > fetched:
-            fetched = row.rules_fetched_at
-    if not rules or fetched is None:
+    if not rules:
         return None
-    expiries = [
-        row.rules_expires_at
-        for row in rows
-        if row.rules_fetched_at is not None and row.rules_expires_at is not None
-    ]
+    expiries = [row.rules_expires_at for row in generation if row.rules_expires_at is not None]
     expires_at = min(expiries) if expiries else None
     return Snapshot(venue=venue, fetched_at=fetched, rules=rules, expires_at=expires_at)
 
