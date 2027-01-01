@@ -37,6 +37,12 @@ interface Provider {
   notes: string;
 }
 
+interface LiveReadiness {
+  state: string;
+  blocking_gates: string[];
+  activation: { active: boolean };
+}
+
 interface Connection {
   connection_id: number;
   label: string;
@@ -98,6 +104,8 @@ export function ConnectionsPanel() {
   const [selected, setSelected] = useState<string | null>(null);
   const [selectedConnectionId, setSelectedConnectionId] = useState<number | null>(null);
   const [label, setLabel] = useState("primary");
+  const [liveReadiness, setLiveReadiness] = useState<LiveReadiness | null>(null);
+  const [liveConfirm, setLiveConfirm] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
   const [environment, setEnvironment] = useState("demo");
   const [permission, setPermission] = useState("READ_ONLY");
@@ -139,6 +147,27 @@ export function ConnectionsPanel() {
     storedConnections.find((connection) => connection.connection_id === selectedConnectionId) ??
     storedConnections[0] ??
     null;
+
+  useEffect(() => {
+    if (!active || !stored) {
+      setLiveReadiness(null);
+      setLiveConfirm("");
+      return;
+    }
+    let current = true;
+    api<LiveReadiness>(
+      `/connections/${active.venue}/${environment}/live-readiness?connection_id=${stored.connection_id}`,
+    )
+      .then((result) => {
+        if (current) setLiveReadiness(result);
+      })
+      .catch(() => {
+        if (current) setLiveReadiness(null);
+      });
+    return () => {
+      current = false;
+    };
+  }, [active?.venue, environment, stored?.connection_id]);
 
   function choose(provider: Provider) {
     setSelected(provider.venue);
@@ -227,6 +256,65 @@ export function ConnectionsPanel() {
       setNotice({
         tone: "error",
         text: reason instanceof Error ? reason.message : "Connection health check could not run.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function activateLive() {
+    if (!active || !stored) return;
+    const expected = `LIVE:${active.venue}:${environment}`;
+    if (liveConfirm !== expected) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<LiveReadiness>(
+        `/connections/${active.venue}/${environment}/live-activation?connection_id=${stored.connection_id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            active: true,
+            confirm: liveConfirm,
+            note: "owner activated this exact connection from Connections Centre",
+          }),
+        },
+      );
+      setLiveReadiness(result);
+      setLiveConfirm("");
+      setNotice({ tone: "success", text: `Live activation enabled for connection #${stored.connection_id}.` });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Live activation was refused.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pauseLive() {
+    if (!active || !stored) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<LiveReadiness>(
+        `/connections/${active.venue}/${environment}/live-activation?connection_id=${stored.connection_id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            active: false,
+            note: "owner paused this exact connection from Connections Centre",
+          }),
+        },
+      );
+      setLiveReadiness(result);
+      setLiveConfirm("");
+      setNotice({ tone: "success", text: `Live activation paused for connection #${stored.connection_id}.` });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Live activation could not be paused.",
       });
     } finally {
       setBusy(false);
@@ -465,6 +553,49 @@ export function ConnectionsPanel() {
                       <>
                         <dt>Last error</dt>
                         <dd className="negative">{stored.last_error}</dd>
+                      </>
+                    )}
+                  </div>
+                  <div className="live-readiness">
+                    <h4>Live trading readiness</h4>
+                    <p className="muted">
+                      {liveReadiness
+                        ? `${liveReadiness.state} · connection #${stored.connection_id}`
+                        : "Readiness has not been resolved for this connection yet."}
+                    </p>
+                    {liveReadiness?.blocking_gates.length ? (
+                      <ul className="muted">
+                        {liveReadiness.blocking_gates.map((gate) => (
+                          <li key={gate}>{gate}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                    {liveReadiness?.activation.active ? (
+                      <button className="button danger" disabled={busy} onClick={pauseLive}>
+                        Pause live trading for this account
+                      </button>
+                    ) : (
+                      <>
+                        <label>
+                          Type LIVE:{active.venue}:{environment} to activate this account
+                          <input
+                            value={liveConfirm}
+                            onChange={(event) => setLiveConfirm(event.target.value)}
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </label>
+                        <button
+                          className="button primary"
+                          disabled={
+                            busy ||
+                            liveReadiness?.state !== "LIVE_READY" ||
+                            liveConfirm !== `LIVE:${active.venue}:${environment}`
+                          }
+                          onClick={activateLive}
+                        >
+                          Activate live trading for this account
+                        </button>
                       </>
                     )}
                   </div>
