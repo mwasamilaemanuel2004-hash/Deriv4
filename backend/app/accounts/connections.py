@@ -33,7 +33,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.accounts import venues
-from app.models import BrokerConnection, CredentialAudit
+from app.models import BrokerConnection, CredentialAudit, TradingAccount
 from app.security.audit import record_audit
 from app.security.crypto import decrypt_token, encrypt_token
 
@@ -410,6 +410,29 @@ def verify(
 
     row.status = STATUS_CONNECTED
     row.last_verified_at = moment
+    trading_account = session.scalar(
+        select(TradingAccount).where(
+            TradingAccount.user_id == user_id,
+            TradingAccount.connection_id == row.id,
+        )
+    )
+    account_type = "DEMO" if account.is_virtual is True or environment == "demo" else "LIVE"
+    if trading_account is None:
+        trading_account = TradingAccount(
+            user_id=user_id,
+            connection_id=row.id,
+            account_type=account_type,
+            login_id=str(account.account_id)[:128],
+            currency=str(account.currency or "USD"),
+            encrypted_token="",
+        )
+        session.add(trading_account)
+        session.flush()
+    else:
+        trading_account.account_type = account_type
+        trading_account.login_id = str(account.account_id)[:128]
+        trading_account.currency = str(account.currency or trading_account.currency or "USD")
+    metadata["trading_account_id"] = trading_account.id
     metadata.update(
         {
             "account_id": account.account_id,
