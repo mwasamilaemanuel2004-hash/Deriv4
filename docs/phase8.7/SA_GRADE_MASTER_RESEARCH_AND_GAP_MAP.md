@@ -349,3 +349,21 @@ The last available PR workflow run (`53114124403`) checked an older synthetic me
 - `c8df1a3` — formatting cleanup for the coordinated-review UI.
 
 This integrates the new backend workflow into the existing frontend instead of creating a separate dashboard or duplicate agent registry. The UI has tests added, but they have not been executed on the latest branch head.
+
+
+## 14. Security hardening — agent task privacy boundary
+
+A deeper API audit found that the original agent task history and task-detail routes queried task records without filtering by owner. That could expose another user's objectives, agent outcomes and refusal details to any authenticated agent reader who knew a task key or queried the history.
+
+The gap is now closed:
+- `recent_runs` requires the authenticated `user_id` and filters at the database query.
+- `GET /api/agents/tasks/{task_key}` now filters by both task key and owner; foreign records return 404.
+- The task-history response now includes the durable `correlation_id` so the frontend can join a user's tasks to a coordinated trace.
+- Fixed-plan HMACA delegation now also records the requesting actor, not only objective-based coordination.
+- Regression coverage verifies that one user cannot list or retrieve another user's task, while the owner can still retrieve the task and its correlation metadata.
+
+Commits:
+- `7854194`, `3a4c04e` — actor attribution on the fixed-plan HMACA route and regression.
+- `205d356`, `8c13313`, `f65f307` — owner-scoped agent history/detail APIs, correlation response and cross-user privacy tests.
+
+This is an application-level ownership fix; it does not replace database row-level security in a future multi-tenant deployment. Exact-head CI and test execution remain outstanding.
