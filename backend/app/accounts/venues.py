@@ -136,6 +136,7 @@ class VenueSpec:
     title: str
     division: MarketDivision
     base_url: str
+    divisions: tuple[MarketDivision, ...] = ()
     credential_fields: tuple[CredentialField, ...] = ()
     environments: tuple[str, ...] = ("demo", "live")
     keyless_market_data: bool = False
@@ -155,6 +156,10 @@ class VenueSpec:
     required_method: str = ""
     #: What is missing before the venue can be connected. Empty when implemented.
     blocker: str = ""
+
+    @property
+    def market_divisions(self) -> tuple[MarketDivision, ...]:
+        return self.divisions or (self.division,)
 
     @property
     def group(self) -> str:
@@ -187,6 +192,7 @@ class VenueSpec:
             "venue": self.venue,
             "title": self.title,
             "division": self.division.value,
+            "divisions": [division.value for division in self.market_divisions],
             "category": self.group,
             "environments": list(self.environments),
             "implemented": self.implemented,
@@ -1087,6 +1093,14 @@ VENUES: dict[str, VenueSpec] = {
         venue="mt5",
         title="MetaTrader 5",
         division=MarketDivision.FOREX,
+        divisions=(
+            MarketDivision.FOREX,
+            MarketDivision.CRYPTO,
+            MarketDivision.STOCKS,
+            MarketDivision.COMMODITIES,
+            MarketDivision.INDICES,
+            MarketDivision.METALS,
+        ),
         base_url="",
         implemented=True,
         category="terminal",
