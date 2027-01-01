@@ -1,7 +1,7 @@
 # Stage 7 — News and event intelligence progress
 
 **Branch:** `phase-8.7`  
-**State:** `PARTIAL / SEC_ADAPTER_IMPLEMENTED / SOURCE_HEALTH_IMPLEMENTED / TARGETED_TESTS_VERIFIED / DEPLOYMENT_DATA_REQUIRED / FULL_CI_BLOCKED`  
+**State:** `PARTIAL / SEC_ADAPTER_IMPLEMENTED / CORRECTION_LINKAGE_IMPLEMENTED / MOTHER_BRAIN_NEWS_INTEGRATED / SOURCE_HEALTH_API_UI_IMPLEMENTED / TARGETED_CI_VERIFIED / DEPLOYMENT_DATA_REQUIRED / FULL_CI_BLOCKED`  
 **Inspection date:** 2027-01-01  
 **Scope:** extend the existing event pipeline. Do not create another news engine, event store or Mother Brain.
 
@@ -30,19 +30,22 @@ Therefore:
 
 - `backend/app/news/sec_edgar.py`: fixed-host `data.sec.gov` adapter; operator-configured CIK and SEC User-Agent; bounded response (2 MB), bounded timeout, JSON content-type/schema checks, strict accession/document/form validation, future-date rejection, UTC filing date and source attribution.
 - `backend/app/config.py`: `SEC_USER_AGENT`, `SEC_COMPANY_CIK`, and bounded `SEC_TIMEOUT_SECONDS` settings.
-- `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`.
+- `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`. The generic event-ingest contract accepts `correction_of` only when the referenced original exists; the pipeline excludes superseded originals from active assessments.
 - `backend/tests/test_sec_edgar_adapter.py`: deterministic fake-response coverage for mapping, CIK/User-Agent validation, invalid schema, unexpected content type, future filing dates and oversized response.
 - `backend/tests/test_api_news.py`: authentication/role checks, unconfigured-source behaviour, success/failure audit persistence, health-state transitions and existing-pipeline/store integration.
-- GitHub Actions Stage 7 job: compile + Ruff check/format + 7 SEC adapter tests + 15 News API tests all PASS on the tested source revision. The full backend job still fails at repository-wide Ruff lint before type-check/security/dependency/full test steps; the findings are in pre-existing unrelated modules/tests. Frontend lint/build/tests and secret scan pass on that run.
+- GitHub Actions Stage 7 job on commit `94c4a0e4f6b9515af0b1c017ccf55e849499d031`: compile + Ruff check/format + 7 SEC adapter tests + 16 News API tests + 29 Mother Brain/system API tests all PASS. Frontend lint/type-check/build/tests and secret scan also PASS. Run: `https://github.com/mwasamilaemanuel2004-hash/Deriv4/actions/runs/53135769836`.
+- The full backend job still fails at repository-wide Ruff lint before type-check/security/dependency/full test steps; 38 findings are in existing unrelated modules/tests. The Stage 7 job separately lints every Stage 7-touched backend module and test, including the Mother Brain news integration, and passes.
 - `/api/news/sources` uses the existing `audit_events` table to expose `last_attempt_at`, `last_success_at`, `last_error` and `freshness`. SEC is CONNECTED only after a successful fetch within 24 hours with no later failed attempt; otherwise it remains unavailable/credentials-missing. No second health table was created.
+- `backend/app/api/system.py`: Mother Brain advisory evaluation now loads persisted events from the existing event store and attaches a division/symbol-scoped `NewsAssessment`. News remains non-authorising: it may hold or dampen but cannot approve, size up or route an order.
+- `frontend/src/api.ts`, `SystemPanel.tsx`, `SystemPanel.test.tsx`: source health, freshness and last error are shown in the System Panel; the test asserts an unavailable/unverified SEC feed is not rendered as connected.
 
 ## 4. Remaining implementation sequence
 
 1. Inspect the existing settings, HTTP client conventions, dependency versions, scheduler and worker boundaries before adding a network adapter.
 2. Add one narrow official-source adapter to the existing `app/news` package, with explicit configuration, allowlisted HTTPS destination, bounded request timeout/response size, strict content-type and schema validation, source attribution, UTC timestamp parsing and safe error classification.
 3. Convert validated provider items into the existing `RawItem` contract and pass them through the existing pipeline/store. Do not create a second event store or bypass deduplication.
-4. Expose actual source health and last-success/last-failure timestamps through the existing source status contract. A configured URL alone is not proof of a successful connection.
-5. Add deterministic fake-response tests for valid items, malformed XML/JSON, missing timestamps, duplicate stories, provider timeout, rate limit, HTTP error, oversized response, invalid URL/SSRF attempts and stale-feed handling.
+4. Expose actual source health and last-success/last-failure timestamps through the existing source status contract. A configured URL alone is not proof of a successful connection. **Implemented** through existing audit events and the System Panel.
+5. Add deterministic fake-response tests for valid items, malformed JSON, missing/invalid filing fields, future timestamps, provider error, unexpected content type and oversized response. Correction target validation and supersession are also tested. Additional explicit rate-limit and stale-feed boundary tests remain open.
 6. Keep the source `UNAVAILABLE` or `CREDENTIALS_MISSING` until a real successful response is observed in the configured deployment. External credentials and live feed evidence remain `DATA_REQUIRED` where applicable.
 
 ## 5. Security and decision boundary
@@ -57,11 +60,11 @@ Therefore:
 ## 6. Acceptance gate
 
 Stage 7 can only move beyond PARTIAL after:
-- adapter contract and security tests pass on the exact branch head;
-- exact-head backend/frontend/stack CI is green;
+- adapter contract, correction-linkage, Mother Brain integration and frontend source-health tests pass on the tested branch revision;
+- exact-head full backend/frontend/stack CI is green (currently blocked by 38 repository-wide Ruff findings outside Stage 7);
 - a configured official source returns a real, attributable response;
-- event timestamps, deduplication, corrections and stale-feed behaviour are evidenced;
+- event timestamps, deduplication and correction supersession are evidenced; additional stale-feed boundary tests remain open;
 - source health is surfaced honestly in the UI/API;
 - Mother Brain receives only provenance-preserving event records and retains its existing non-authorising news semantics.
 
-**Current result:** SEC EDGAR adapter, guarded operator endpoint, existing-pipeline/store integration, audit-backed source health/freshness, and deterministic adapter/API tests are IMPLEMENTED. The dedicated Stage 7 CI job passes: compile, Ruff, 7 adapter tests and 15 API tests. Full backend CI remains BLOCKED by repository-wide Ruff debt outside these Stage 7 files; type-check, Bandit, dependency audit and full backend tests are consequently not reached in that job. Deployment CIK/User-Agent, real SEC fetch, correction-to-original linkage and broader macro/FX/crypto/exchange feed coverage remain DATA_REQUIRED/OPEN. Stage 7 remains PARTIAL; no deployment source is claimed CONNECTED until its own successful fetch is observed.
+**Current result:** SEC EDGAR adapter, guarded operator endpoint, existing-pipeline/store integration, audit-backed source health/freshness, correction-to-original linkage, Mother Brain advisory news integration and System Panel source-health display are IMPLEMENTED. Dedicated Stage 7 CI passes compile, Ruff, 7 adapter tests, 16 News API tests and 29 Mother Brain/system API tests; frontend quality/tests and secret scan pass. Full backend CI remains BLOCKED by 38 repository-wide Ruff findings outside Stage 7; type-check, Bandit, dependency audit and full backend tests are consequently not reached. Deployment CIK/User-Agent, real SEC fetch, macro/FX/crypto/exchange feeds and explicit stale-feed/rate-limit boundary tests remain DATA_REQUIRED/OPEN. Stage 7 remains PARTIAL; no deployment source is claimed CONNECTED until its own successful fetch is observed.
