@@ -30,6 +30,7 @@ from app.execution.credentials import trading_credential
 from app.execution.providers import binance as binance_client
 from app.mt5_bridge import (
     Mt5BridgeError,
+    account as mt5_account,
     cancel_order as mt5_cancel_order,
     close_position as mt5_close_position,
     history as mt5_history,
@@ -306,6 +307,22 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         except Mt5BridgeError as exc:
             raise ExecutionContractError(f"MT5 cancel failed: {exc}") from exc
         return self._status(provider_order_id)
+
+    def account_balances(self) -> dict[str, tuple[Decimal, Decimal]]:
+        """Return provider-reported cash balance for this exact MT5 account."""
+        try:
+            payload = asyncio.run(mt5_account(self.credentials, self.mode))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 account balance read failed: {exc}") from exc
+        currency = str(payload.get("currency") or "USD")
+        return {currency: (_decimal(payload.get("balance")), Decimal("0"))}
+
+    def account_summary(self) -> dict:
+        """Return raw account equity/margin fields without converting them into a risk snapshot."""
+        try:
+            return asyncio.run(mt5_account(self.credentials, self.mode))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 account summary read failed: {exc}") from exc
 
     def close_position(self, position_ticket: str) -> dict:
         """Close one exact MT5 position through the selected account's terminal session."""
