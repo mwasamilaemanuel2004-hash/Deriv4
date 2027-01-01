@@ -18,6 +18,19 @@
 - The existing Super Agent catalogue API now exposes domain skills, and the frontend panel displays implementation status, route availability, approval boundary and explanation.
 - Added backend and frontend regression coverage for domain states and approval boundaries.
 
+## Structured skill contract added
+
+Every domain entry now carries a typed, versioned contract in the existing catalogue:
+
+- identity and implementation: `domain`, `label`, `version`, `status`, live probe result and route state;
+- execution boundary: `execution_mode`, `route_enabled`, approval requirement and policy;
+- dependencies and interfaces: declared dependencies, input contract and output contract;
+- governance: permission scopes, data scope, mandatory audit flag and fail-closed policy.
+
+The API exposes the contract through the existing `GET /api/super-agent/catalog` endpoint. The existing Super Agent panel renders execution mode, dependencies, data scope, approval policy, audit and failure policy. No second registry, runtime, database table or financial permission was added.
+
+Trading is explicitly `review_only`; its contract does not grant `trade.write` or `trade.live`. Research and automation remain partial substrate and are not route-enabled. E-commerce is approval-gated but not connected. Betting is blocked. Coding, documents, education, media and gaming are not connected.
+
 ## Domain boundaries
 
 - Trading uses existing intelligence services only; order submission remains behind B4 and Hard Risk.
@@ -31,7 +44,7 @@
 
 - Exact-head focused CI passed 4 Buddy domain routing/catalogue tests; frontend lint, build, typecheck and UI tests also passed.
 - Implement each domain action in separate bounded increments with provider contracts, permission scopes, fault isolation and audit.
-- Add skill configuration/disablement and execution history only when backed by real handlers and persistence.
+- Add owner-scoped skill configuration/disablement and execution history only when backed by real handlers and persistence.
 - Verify Mother Brain trace and Hard Risk veto remain unchanged through any future skill delegation.
 
 **Acceptance:** domain catalogue and UI are implemented; executable non-trading skills are not. Stage 10 remains PARTIAL.
