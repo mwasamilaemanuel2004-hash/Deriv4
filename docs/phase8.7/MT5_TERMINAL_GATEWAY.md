@@ -2,6 +2,13 @@
 
 **Scope:** MetaTrader 5 only. MetaTrader 4 is explicitly out of scope.
 
+## Account and credential isolation
+
+A successful connection verification creates or updates one `TradingAccount` row bound to the exact
+`BrokerConnection.id`. Migration `0032_trading_accounts_connection_scope.py` allows multiple accounts per user while
+leaving legacy unbound rows untouched. Live orders and risk approvals reject a TradingAccount whose connection ID
+does not match the selected connection.
+
 ## Current state
 
 - Catalogue entry: present as `mt5`.
