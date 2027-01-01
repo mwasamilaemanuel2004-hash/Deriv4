@@ -105,3 +105,19 @@ def test_a_viewer_reads_the_matrix_but_cannot_attach_a_credential():
         json={"venue": "binance", "credentials": {"api_key": "k", "api_secret": "s"}},
     )
     assert write.status_code == 403, write.text
+
+def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_availability():
+    mt5 = VENUES["mt5"]
+    spec = mt5.as_dict()
+    assert mt5.implemented is False
+    assert mt5.supports_orders is False
+    assert spec["credential_mode"] == "mt5_login_password_server"
+    assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
+    assert "Windows" in mt5.blocker
+    assert "MetaTrader5 Python package" in mt5.required_method
+
+
+def test_mt4_is_explicitly_out_of_scope():
+    mt4 = VENUES["mt4"]
+    assert mt4.implemented is False
+    assert "OUT_OF_SCOPE" in mt4.required_method
