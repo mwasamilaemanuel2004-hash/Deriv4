@@ -280,16 +280,17 @@ class LiveApprovalTests(unittest.TestCase):
     def test_revalidation_refuses_a_different_broker_connection(self):
         approval = self.approval()
         with SessionLocal() as db, self.assertRaises(RiskGateError) as caught:
-            approval.revalidate(
-                db, connection_id=self.connection_id + 1, venue="binance", symbol="BTCUSDT"
-            )
+            approval.revalidate(db, connection_id=self.connection_id + 1, venue="binance", symbol="BTCUSDT")
         self.assertEqual(caught.exception.code, "approval_binding_mismatch")
 
     def test_an_approval_for_another_account_is_rejected(self):
         approval = self.approval()
         self.assertFalse(
             approval.matches(
-                self.intent(), user_id=self.user_id, connection_id=self.connection_id + 1, now=datetime.now(UTC)
+                self.intent(),
+                user_id=self.user_id,
+                connection_id=self.connection_id + 1,
+                now=datetime.now(UTC),
             )
         )
 
