@@ -95,6 +95,7 @@ The later Stage 3.2 refinements include provider catalogue consolidation, method
 **Provider authentication and live order evidence:** DATA_REQUIRED / UNVERIFIED until owner-supplied sandbox credentials and provider responses exist.  
 **MT5 adapter code:** IMPLEMENTED / TESTED with empty capability claims; **MT5 provider execution:** UNVERIFIED / NOT_ROUTABLE until Windows host deployment, broker-demo lifecycle evidence, per-connection isolation and reconciliation acceptance.  
 **MCP, cTrader OAuth2, FIX and other provider adapters:** NOT_IMPLEMENTED until provider-specific implementations and tests exist.  
+**MT5 live route:** BLOCKED by empty capability claims and disconnected/unverified adapter health until broker-demo evidence is accepted.
 **Live trading:** NOT_ACTIVE by default; no real provider is marked VERIFIED by catalogue presence or historical test results.
 
 The remaining acceptance dependencies are external or require additional provider-specific adapters; they cannot be honestly closed by documentation or mocked tests. PR #16 remains draft and no merge to `main` is authorised.
