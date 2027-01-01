@@ -9,7 +9,18 @@ from unittest.mock import patch
 import support  # noqa: F401
 
 from app.config import settings
-from app.mt5_bridge import Mt5BridgeError, Mt5DataError, _credentials, _post, money, volume
+from app.mt5_bridge import (
+    Mt5BridgeError,
+    Mt5DataError,
+    _credentials,
+    _post,
+    cancel_order,
+    close_position,
+    history,
+    money,
+    place_pending_order,
+    volume,
+)
 from app.accounts.venues import Mt5Client
 from app.execution.providers import Mt5AccountAdapter, VenueUnavailable
 
@@ -109,18 +120,18 @@ class Mt5BridgeContractTests(unittest.TestCase):
 
         with patch("app.mt5_bridge._post", side_effect=fake_post):
             pending = asyncio.run(
-                __import__("app.mt5_bridge", fromlist=["place_pending_order"]).place_pending_order(
+                place_pending_order(
                     "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo"
                 )
             )
             cancelled = asyncio.run(
-                __import__("app.mt5_bridge", fromlist=["cancel_order"]).cancel_order("789", credentials, "demo")
+                cancel_order("789", credentials, "demo")
             )
             closed = asyncio.run(
-                __import__("app.mt5_bridge", fromlist=["close_position"]).close_position("456", credentials, "demo")
+                close_position("456", credentials, "demo")
             )
             history_result = asyncio.run(
-                __import__("app.mt5_bridge", fromlist=["history"]).history(1, 100, credentials, "demo")
+                history(1, 100, credentials, "demo")
             )
 
         self.assertEqual(pending["ticket"], "789")
