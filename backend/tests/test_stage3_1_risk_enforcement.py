@@ -359,6 +359,22 @@ class LiveApprovalTests(unittest.TestCase):
                 connection_id=self.connection_id,
             )
         self.assertEqual(caught.exception.code, "provider_trading_disabled")
+    def test_live_context_rejects_stale_provider_verification(self):
+        with SessionLocal() as db:
+            connection = db.get(BrokerConnection, self.connection_id)
+            self.assertIsNotNone(connection)
+            connection.last_verified_at = datetime.now(UTC) - timedelta(minutes=30)
+            db.commit()
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            resolve_account_context(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                strategy_key="breakout",
+                connection_id=self.connection_id,
+            )
+        self.assertEqual(caught.exception.code, "connection_stale")
     def test_mt5_readiness_requires_environment_bridge_configuration(self):
         old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
         settings.__dict__["mt5_demo_bridge_url"] = ""
