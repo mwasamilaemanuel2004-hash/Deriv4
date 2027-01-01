@@ -422,7 +422,12 @@ def build_live_adapter(
         client = binance_client.BinanceAccountClient(
             api_key=credential.values.get("api_key", ""),
             api_secret=credential.values.get("api_secret", ""),
-            base_url=base_url or binance_client.SPOT_BASE,
+            base_url=base_url
+            or (
+                binance_client.SPOT_TESTNET
+                if environment in {"demo", "sandbox"}
+                else binance_client.SPOT_BASE
+            ),
         )
         return BinanceAccountAdapter(client, environment=environment)
     return LiveVenueAdapter(
