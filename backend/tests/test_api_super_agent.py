@@ -115,6 +115,8 @@ class SuperAgentApiTests(unittest.TestCase):
         self.assertTrue(ecommerce["requires_approval"])
         self.assertIn("publishing", ecommerce["approval_policy"])
         self.assertFalse(ecommerce["route_enabled"])
+        self.assertEqual(ecommerce["probe_state"], "not_configured")
+        self.assertIsNone(ecommerce["probe_passed"])
 
         betting = skills["betting"]
         self.assertEqual(betting["state"], "blocked")
