@@ -83,7 +83,7 @@ def list_sources(_: Reader) -> dict[str, object]:
             "total": len(sources),
             "connected": sum(1 for source in sources if source["connected"]),
             "note": (
-                "No news adapter is authenticated in this deployment. Events can be "
+                "No source is verified connected. SEC EDGAR has an operator-triggered collector, but it remains unverified until configured and successfully fetched. Events can be "
                 "analysed when supplied, but nothing is fetched automatically."
             ),
         },
