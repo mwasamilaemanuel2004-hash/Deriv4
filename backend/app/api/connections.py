@@ -150,6 +150,50 @@ def connection_instruments(
     }
 
 
+@router.get("/{venue}/{environment}/positions", response_model=dict[str, object])
+def connection_positions(
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int = Query(gt=0),
+) -> dict[str, object]:
+    """Read positions from one verified, owner-selected provider connection."""
+    try:
+        return connections.read_positions(
+            db,
+            user_id=reader.id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+        )
+    except connections.ConnectionError as exc:
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
+@router.get("/{venue}/{environment}/pending-orders", response_model=dict[str, object])
+def connection_pending_orders(
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int = Query(gt=0),
+) -> dict[str, object]:
+    """Read provider pending orders without submitting, modifying or cancelling them."""
+    try:
+        return connections.read_pending_orders(
+            db,
+            user_id=reader.id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+        )
+    except connections.ConnectionError as exc:
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
 @router.post("/{venue}/{environment}/credentials/rotate", response_model=dict[str, object])
 def rotate_credentials(
     venue: str,
