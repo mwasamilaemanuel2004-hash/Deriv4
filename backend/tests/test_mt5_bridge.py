@@ -100,6 +100,20 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertTrue(view.can_trade)
         self.assertTrue(view.is_virtual)
 
+    def test_mt5_client_rejects_a_bridge_response_for_a_different_account(self):
+        async def fake_account(credentials, mode):
+            return {
+                "login": "999999", "server": "Other-Broker", "balance": "1",
+                "equity": "1", "margin": "0", "free_margin": "1",
+                "currency": "USD", "trade_allowed": True, "trade_expert": True,
+            }
+
+        with patch("app.mt5_bridge.account", side_effect=fake_account):
+            with self.assertRaisesRegex(Exception, "does not match the selected connection"):
+                Mt5Client(environment="demo").fetch_account(
+                    {"login": "123456", "password": "secret", "server": "Broker-Demo"}
+                )
+
     def test_mt5_client_does_not_claim_trading_when_terminal_disallows_it(self):
         async def fake_account(credentials, mode):
             return {
