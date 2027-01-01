@@ -123,7 +123,9 @@ def sync_account_state(
     selected_quote_asset = quote_asset or (
         "USDT" if venues.spec_for(venue).division is MarketDivision.CRYPTO else account.currency or "USD"
     )
-    quote_free = balances.get(selected_quote_asset, (Decimal("0"), Decimal("0")))[0]
+    quote_free, quote_locked = balances.get(
+        selected_quote_asset, (Decimal("0"), Decimal("0"))
+    )
     non_quote_assets = {
         asset: free + locked
         for asset, (free, locked) in balances.items()
@@ -143,6 +145,8 @@ def sync_account_state(
             snapshot_reason = "crypto_open_orders_unavailable"
         elif orders:
             snapshot_reason = "crypto_open_orders_require_quote_valuation"
+        elif quote_locked > 0:
+            snapshot_reason = "quote_balance_locked_funds_require_reconciliation"
         elif not non_quote_assets and quote_free > 0:
             snapshot_complete = True
             snapshot_reason = "cash_only_quote_asset_no_open_orders"
