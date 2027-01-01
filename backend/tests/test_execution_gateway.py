@@ -452,7 +452,7 @@ class SandboxGatewayTests(GatewayTestCase):
             ),
             fills_lookup=lambda _order_id, _symbol=None: (),
         )
-        with patch.object(gateway, "_adapter_for_order", return_value=follow_up) as scoped_lookup:
+        with patch.object(gateway, "_adapter_for_order", return_value=follow_up) as scoped_lookup:  # noqa: SIM117 - preserve explicit context lifetime
             with patch.object(
                 gateway,
                 "_adapter",
@@ -652,7 +652,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             ),
             fills_lookup=lambda *_: (),
         )
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 refreshed = self.gateway.refresh(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -663,7 +663,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_status_read_failure_preserves_last_known_order_state(self) -> None:
         outcome = self._acknowledged_order()
         adapter = self._failing_adapter(status=True)
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 refreshed = self.gateway.refresh(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -685,7 +685,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             ),
             fills_lookup=lambda *_: (),
         )
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 refreshed = self.gateway.refresh(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -707,7 +707,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             ),
             fills_lookup=lambda *_: (),
         )
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 cancelled = self.gateway.cancel(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -718,7 +718,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_uncertain_cancel_remains_cancel_pending_until_status_is_verified(self) -> None:
         outcome = self._acknowledged_order()
         adapter = self._failing_adapter(cancel=True)
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 cancelled = self.gateway.cancel(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -731,7 +731,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_cancel_pending_refuses_a_second_cancel_until_refresh(self) -> None:
         outcome = self._acknowledged_order()
         adapter = self._failing_adapter(cancel=True)
-        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 pending = self.gateway.cancel(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -745,7 +745,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_non_finite_provider_position_is_a_critical_discrepancy(self) -> None:
         self._acknowledged_order()
         venue = self.gateway.router.adapters[0]
-        with (
+        with (  # noqa: SIM117 - preserve explicit context lifetime
             patch.object(
                 venue,
                 "capability_names",
@@ -779,7 +779,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_position_read_failure_is_a_critical_reconciliation_discrepancy(self) -> None:
         outcome = self._acknowledged_order()
         venue = self.gateway.router.adapters[0]
-        with (
+        with (  # noqa: SIM117 - preserve explicit context lifetime
             patch.object(
                 venue,
                 "capability_names",
@@ -828,7 +828,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_refresh_resolves_cancel_pending_only_after_provider_confirms_order_open(self) -> None:
         outcome = self._acknowledged_order()
         cancel_adapter = self._failing_adapter(cancel=True)
-        with patch.object(self.gateway, "_adapter_for_order", return_value=cancel_adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=cancel_adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 pending = self.gateway.cancel(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
@@ -848,7 +848,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             ),
             fills_lookup=lambda *_: (),
         )
-        with patch.object(self.gateway, "_adapter_for_order", return_value=status_adapter):
+        with patch.object(self.gateway, "_adapter_for_order", return_value=status_adapter):  # noqa: SIM117 - preserve explicit context lifetime
             with SessionLocal() as db:
                 refreshed = self.gateway.refresh(
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
