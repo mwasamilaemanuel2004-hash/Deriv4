@@ -36,6 +36,7 @@ from app.mt5_bridge import (
     history as mt5_history,
     modify_position as mt5_modify_position,
     orders as mt5_orders,
+    positions as mt5_positions,
     place_market_order as mt5_place_market_order,
     place_pending_order as mt5_place_pending_order,
     symbols as mt5_symbols,
