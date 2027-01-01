@@ -259,10 +259,12 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         if active is not None:
             initial = _decimal(active.get("volume_initial"))
             remaining = _decimal(active.get("volume_current"))
+            filled = max(Decimal("0"), initial - remaining)
+            state = OrderState.PARTIALLY_FILLED if filled > 0 else OrderState.SUBMITTED
             return VenueOrderStatus(
                 provider_order_id=provider_order_id,
-                state=OrderState.SUBMITTED,
-                filled_quantity=max(Decimal("0"), initial - remaining),
+                state=state,
+                filled_quantity=filled,
                 remaining_quantity=max(Decimal("0"), remaining),
                 reason="MT5 pending order is active",
             )
