@@ -72,9 +72,11 @@ def test_catalogue_order_support_never_fabricates_execution_gateway_capability()
 
 def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     rows = {row.capability: row for row in provider_matrix.matrix("kucoin")}
+    assert rows["provider_listed"].status == provider_matrix.IMPLEMENTED
     assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["sandbox_connection"].status == provider_matrix.DATA_REQUIRED
+    assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED
     catalogue_row = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "kucoin")
     assert "connection_methods" in catalogue_row
     assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.UNAVAILABLE
@@ -176,3 +178,22 @@ def test_funding_is_not_claimed_unavailable_at_provider_level():
         row = next(item for item in provider_matrix.matrix(provider) if item.capability == "funding")
         assert row.status == provider_matrix.NOT_IMPLEMENTED
         assert "withdrawals remain disabled" in row.evidence
+
+
+
+def test_all_catalogued_brokers_and_exchanges_live_in_the_single_venue_registry():
+    expected = {
+        "kucoin", "gate", "bitget", "htx", "crypto_com", "bingx", "deribit",
+        "bitfinex", "whitebit", "phemex", "fxcm", "xm", "fp_markets",
+        "tickmill", "admirals", "hfm", "avatrade", "roboforex",
+    }
+    assert expected <= set(VENUES)
+    assert set(provider_matrix.provider_ids()) == set(VENUES)
+    assert len(provider_matrix.provider_ids()) == len(VENUES)
+    for provider_id in expected:
+        spec = VENUES[provider_id]
+        rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
+        assert spec.implemented is False
+        assert rows["provider_listed"].status == provider_matrix.IMPLEMENTED
+        assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
+        assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
