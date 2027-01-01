@@ -181,7 +181,7 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText("5 objectives/day · 20 reviews/hour")).toBeInTheDocument();
     expect(screen.getByText(/Super Agent never grants trade\.write or trade\.live/)).toBeInTheDocument();
     // A blocked mode says so rather than looking selectable.
-    expect(screen.getByText("blocked")).toBeInTheDocument();
+    expect(screen.getAllByText("blocked")).toHaveLength(2);
     expect(screen.getByText("degraded")).toBeInTheDocument();
   });
 
