@@ -55,7 +55,7 @@ class NewsApiTests(unittest.TestCase):
         for source in body["sources"]:
             self.assertFalse(source["connected"])
             self.assertIn(source["state"], {"unavailable", "credentials_missing"})
-        self.assertIn("No news adapter is authenticated", body["summary"]["note"])
+        self.assertIn("No source is verified connected", body["summary"]["note"])
 
     def test_categories_are_complete_and_mapped(self) -> None:
         token = self.register()
