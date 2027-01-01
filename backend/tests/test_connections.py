@@ -482,11 +482,28 @@ class CatalogueTests(unittest.TestCase):
                 self.assertTrue(entry["required_method"], entry["venue"])
 
     def test_a_catalogued_venue_without_an_adapter_cannot_be_connected(self) -> None:
-        for venue in ("mt4", "mt5", "ctrader", "exness", "weltrade", "icmarkets", "pepperstone"):
+        for venue in ("mt4", "ctrader", "exness", "weltrade", "icmarkets", "pepperstone"):
             with self.subTest(venue=venue), SessionLocal() as db:
                 with self.assertRaises(connections.ConnectionError) as caught:
                     connections.connect(db, user_id=1, venue=venue, credentials={"api_key": "x"})
                 self.assertEqual(caught.exception.code, "venue_not_available")
+
+    def test_mt5_account_can_be_stored_for_read_only_terminal_verification(self) -> None:
+        with SessionLocal() as db:
+            view = connections.connect(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                permission="READ_ONLY",
+                credentials={"login": "123456", "password": "terminal-secret", "server": "Broker-Demo"},
+                now=NOW,
+            )
+        self.assertEqual(view.status, connections.STATUS_CONFIGURED)
+        self.assertTrue(view.implemented)
+        self.assertFalse(view.supports_orders)
+        self.assertEqual(view.account_id, None)
+        self.assertNotIn("terminal-secret", json.dumps(view.as_dict()))
 
     def test_the_catalogue_groups_providers_by_category(self) -> None:
         groups = {entry["venue"]: entry["category"] for entry in venues.catalogue()}
