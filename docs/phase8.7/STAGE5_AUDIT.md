@@ -58,3 +58,8 @@ No Stage 5 live authority is enabled by this handoff. The current `/mother-brain
 - `76c2055` — tests assert both approved and vetoed account-bound risk decisions are reused unchanged, and fail if Mother Brain attempts a second risk evaluation.
 
 This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mother Brain on the order path or make the current caller-supplied `/mother-brain/evaluate` endpoint trusted. The next integration must resolve trusted market/strategy context and pass `RiskApproval.decision` from the existing account-scoped Risk Gate into Mother Brain before the existing gateway. The gateway remains the only order submitter.
+
+
+### Stage 5 risk-authority regression extension
+- `a057f6a` adds an operator/emergency-path regression proving the same injected authoritative RiskDecision is reused and the kill-switch emergency outcome cannot be replaced by a second guardian evaluation.
+- Stage 5 remains PARTIAL: trusted market/strategy context resolution and actual gateway-path integration are not implemented yet.
