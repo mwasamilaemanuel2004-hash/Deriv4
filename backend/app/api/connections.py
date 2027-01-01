@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.accounts import connections, venues
 from app.database import get_db
-from app.models import User
+from app.models import BrokerConnection, User
 from app.security.rbac import require_permission
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
@@ -64,12 +64,26 @@ def connection_health(
         db, user_id=reader.id, venue=venue, environment=environment, connection_id=connection_id
     )
     if view is None:
+        matching_ids = list(
+            db.scalars(
+                select(BrokerConnection.id).where(
+                    BrokerConnection.user_id == reader.id,
+                    BrokerConnection.provider == venue,
+                    BrokerConnection.environment == environment,
+                ).order_by(BrokerConnection.id)
+            )
+        )
+        if connection_id is not None and connection_id not in matching_ids:
+            raise HTTPException(status_code=404, detail={"code": "connection_not_found"})
         return {
             "venue": venue,
             "environment": environment,
+            "connection_id": connection_id,
             "status": "UNKNOWN",
             "checked": False,
             "stale": True,
+            "selection_required": len(matching_ids) > 1 and connection_id is None,
+            "available_connection_ids": matching_ids,
         }
     return {**view, "checked": True}
 
