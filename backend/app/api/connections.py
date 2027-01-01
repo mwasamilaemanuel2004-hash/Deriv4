@@ -190,10 +190,26 @@ def set_live_activation(
     db: DbSession,
     connection_id: int | None = Query(default=None, gt=0),
 ) -> dict[str, object]:
-    """Turn live trading on or off for one account. Turning it on requires LIVE_READY and a typed confirmation."""
+    """Turn live trading on/off for one exact connection; never share activation across accounts."""
     from app.execution import readiness
     from app.models import LiveActivation
     from app.security.audit import record_audit
+
+    state = readiness.evaluate(
+        db, user_id=writer.id, venue=venue, environment=environment, connection_id=connection_id
+    )
+    selected_connection_id = state.get("connection_id")
+    if selected_connection_id is None:
+        if payload.active or state["matching_connections"]:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "connection_selection_required",
+                    "message": "select one owned connection before changing live activation",
+                    "blocking_gates": state["blocking_gates"],
+                },
+            )
+        return state
 
     now = datetime.now(UTC)
     row = db.execute(
@@ -201,7 +217,7 @@ def set_live_activation(
             LiveActivation.user_id == writer.id,
             LiveActivation.venue == venue,
             LiveActivation.environment == environment,
-            LiveActivation.connection_id == connection_id if connection_id is not None else LiveActivation.connection_id.is_(None),
+            LiveActivation.connection_id == int(selected_connection_id),
         )
     ).scalar_one_or_none()
 
@@ -212,26 +228,17 @@ def set_live_activation(
                 status_code=400,
                 detail={"code": "confirmation_required", "message": f"confirm with {expected}"},
             )
-        state = readiness.evaluate(
-            db, user_id=writer.id, venue=venue, environment=environment, connection_id=connection_id
-        )
         if state["state"] != readiness.LIVE_READY:
             raise HTTPException(
                 status_code=409,
                 detail={
                     "code": "not_live_ready",
-                    "message": "this account has not earned LIVE_READY",
+                    "message": "this connection has not earned LIVE_READY",
                     "state": state["state"],
                     "blocking_gates": state["blocking_gates"],
                 },
             )
-        selected_connection_id = state.get("connection_id")
-        if selected_connection_id is None:
-            raise HTTPException(
-                status_code=409,
-                detail={"code": "connection_selection_required", "message": "select a verified connection"},
-            )
-        if row is None or row.connection_id != selected_connection_id:
+        if row is None:
             row = LiveActivation(
                 user_id=writer.id,
                 venue=venue,
@@ -247,14 +254,15 @@ def set_live_activation(
         row.active = False
         row.deactivated_at = now
         row.note = payload.note[:200]
+
     db.commit()
     record_audit(
         action="live.activation_changed",
         actor_user_id=writer.id,
         resource_type="live_activation",
-        resource_id=f"{venue}:{environment}",
+        resource_id=f"{venue}:{environment}:{selected_connection_id}",
         outcome="success",
-        detail={"active": payload.active, "note": payload.note[:200]},
+        detail={"active": payload.active, "connection_id": selected_connection_id, "note": payload.note[:200]},
         db=db,
     )
     return readiness.evaluate(
@@ -262,7 +270,7 @@ def set_live_activation(
         user_id=writer.id,
         venue=venue,
         environment=environment,
-        connection_id=connection_id or (row.connection_id if row is not None else None),
+        connection_id=int(selected_connection_id),
     )
 
 
