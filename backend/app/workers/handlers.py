@@ -81,6 +81,9 @@ def _dataset_evidence_error(
     status = str(getattr(row, "status", ""))
     if status != "verified":
         return f"dataset status is {status or 'missing'}, expected verified"
+    quality = getattr(row, "quality", None) or {}
+    if quality.get("passed") is not True:
+        return "dataset quality report is missing or did not pass"
     digest = str(getattr(row, "content_hash", ""))
     if len(digest) != 64:
         return "dataset content hash is missing or malformed"
