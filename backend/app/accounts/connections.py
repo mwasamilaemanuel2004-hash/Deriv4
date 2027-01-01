@@ -720,6 +720,25 @@ def read_quote(
     )
 
 
+def read_funding_history(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int,
+) -> dict[str, object]:
+    return _read_provider_rows(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id,
+        reader_name="fetch_funding_history",
+        result_key="funding_history",
+    )
+
+
 def read_pending_orders(
     session: Session,
     *,
