@@ -99,3 +99,22 @@ The later Stage 3.2 refinements include provider catalogue consolidation, method
 **Live trading:** NOT_ACTIVE by default; no real provider is marked VERIFIED by catalogue presence or historical test results.
 
 The remaining acceptance dependencies are external or require additional provider-specific adapters; they cannot be honestly closed by documentation or mocked tests. PR #16 remains draft and no merge to `main` is authorised.
+
+
+## 9. Follow-up hardening after the earlier green run
+
+The following follow-up commits were added after the previously cited green CI run. They are part of the current branch and must be included in the next full CI run; the earlier green run does not validate them:
+
+- `08e4227` — enforce provider-reported trading permission before live context is accepted.
+- `e9a4cd1` — expose MT5 position-close support as a distinct capability rather than implying it is a normal order lifecycle operation.
+- `7965257` — add a regression test for the MT5 position-close capability boundary.
+- `55aecd8` — test that live accounts without provider-reported trade permission are blocked.
+- `148d669` — seed fresh provider health in account-scoped context fixtures.
+- `4987fca` — reconcile Binance and MT5 adapter readiness claims and remove the stale catalogue-only summary reference.
+- `0f848bd` — readiness now rejects a missing connection as an invalid selection, including when no matching connection exists.
+- `6d3abe0` — add the missing-connection readiness regression test.
+- `48f0ff4` — require a fresh, verified provider connection before live context is accepted.
+
+These changes improve fail-closed behaviour and test coverage. They do not provide external provider verification, a deployed MT5 host, or production connector evidence. No status above is promoted to VERIFIED by these code changes alone.
+
+**Validation status:** a CI run on the exact current branch head is required before this stage can be closed. The earlier failed run was caused by a stale `CATALOGUED_ONLY` reference in `provider_matrix.py`; that reference has since been removed, but the fix is not considered validated until CI passes on the updated head.
