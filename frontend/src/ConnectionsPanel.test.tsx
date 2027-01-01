@@ -10,6 +10,8 @@ const provider = (overrides: Record<string, unknown>) => ({
   environments: ["demo", "live"],
   implemented: true,
   supports_orders: true,
+  execution_adapter: true,
+  supports_position_close: false,
   keyless_market_data: true,
   credential_mode: "key_and_secret",
   credential_mode_description: "an API key and an API secret, both required",
@@ -41,13 +43,31 @@ const catalogue = [
     venue: "mt5",
     title: "MetaTrader 5",
     category: "terminal",
+    implemented: true,
+    supports_orders: true,
+    execution_adapter: true,
+    credential_mode: "mt5_login_password_server",
+    credential_mode_description: "a numeric MT5 login, trading password and exact broker server",
+    credential_fields: [
+      { name: "login", label: "MT5 login", secret: false, hint: "Numeric account login" },
+      { name: "password", label: "Trading password", secret: true, hint: "Never use an investor password for trading" },
+      { name: "server", label: "Broker server", secret: false, hint: "Exact server name shown in MT5" },
+    ],
+    required_method: "Signed MT5 Windows terminal bridge",
+    blocker: "A Windows terminal host and broker demo verification are still required.",
+  }),
+  provider({
+    venue: "kucoin",
+    title: "KuCoin",
+    category: "crypto",
     implemented: false,
-    supports_orders: false,
+    supports_orders: true,
+    execution_adapter: false,
     credential_mode: null,
     credential_mode_description: "",
     credential_fields: [],
-    required_method: "MetaTrader5 Python package on a hardened terminal gateway host",
-    blocker: "This deployment has no terminal gateway.",
+    required_method: "Official REST/WebSocket API",
+    blocker: "No provider-specific adapter is implemented.",
   }),
 ];
 
@@ -61,6 +81,7 @@ const connected = {
   account_id: "binance:1234",
   currency: null,
   balances: [{ asset: "BTC", free: "0.5", locked: "0" }],
+  account_details: { balance: "1250.25", equity: "1260.50", margin: "20", free_margin: "1240.50" },
   can_trade: true,
   can_withdraw: false,
   permission: "READ_TRADE",
@@ -99,11 +120,20 @@ describe("ConnectionsPanel", () => {
 
   it("does not ask for credentials for a venue that has no adapter", async () => {
     render(<ConnectionsPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: /MetaTrader 5/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /KuCoin/ }));
     expect(await screen.findByText(/cannot be connected yet/)).toBeTruthy();
     expect(screen.getByText(/no connection is simulated/)).toBeTruthy();
     expect(screen.queryByLabelText("API key")).toBeNull();
     expect(screen.getByText("Not available")).toBeTruthy();
+  });
+
+  it("allows MT5 account setup without claiming that live execution is verified", async () => {
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /MetaTrader 5/ }));
+    expect(await screen.findByLabelText("MT5 login")).toBeTruthy();
+    expect(screen.getByLabelText("Trading password")).toBeTruthy();
+    expect(screen.getByLabelText("Broker server")).toBeTruthy();
+    expect(screen.getByText(/verified order submission still required/i)).toBeTruthy();
   });
 
   it("builds the form from the provider's own credential fields", async () => {
@@ -157,6 +187,8 @@ describe("ConnectionsPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
     expect(await screen.findByText("BTC")).toBeTruthy();
     expect(screen.getByText("0.5")).toBeTruthy();
+    expect(screen.getByText("1260.50")).toBeTruthy();
+    expect(screen.getByText("1240.50")).toBeTruthy();
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
   });
 
