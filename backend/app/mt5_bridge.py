@@ -40,10 +40,16 @@ def _url(mode: str) -> str:
         names = "MT5_DEMO_BRIDGE_URL" if mode == "demo" else "MT5_LIVE_BRIDGE_URL"
         raise Mt5BridgeError(f"Set {names} to the bridge you run next to the MT5 terminal.")
     parsed = urlsplit(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        raise Mt5BridgeError("MT5 bridge URL must be a valid HTTP(S) URL.")
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise Mt5BridgeError("MT5 bridge URL must not contain credentials, query parameters or fragments.")
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise Mt5BridgeError("MT5 bridge URL has an invalid port.") from exc
     if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1", "::1"}:
         raise Mt5BridgeError("A remote MT5 bridge must use HTTPS; HMAC alone does not encrypt credentials.")
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise Mt5BridgeError("MT5 bridge URL must be a valid HTTP(S) URL.")
     return url.rstrip("/")
 
 
