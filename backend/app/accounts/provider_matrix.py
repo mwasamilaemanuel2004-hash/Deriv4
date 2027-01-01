@@ -195,7 +195,9 @@ def _venue_rows(spec) -> list[Capability]:
         "executions": (IMPLEMENTED, execution_evidence) if execution_adapter else (
             NOT_IMPLEMENTED, "no provider-specific fills adapter is wired"
         ),
-        "positions": (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
+                "positions": (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_positions + owner-scoped GET /api/connections/{venue}/{environment}/positions")
+        if venue == "mt5"
+        else (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
         "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
         if execution_adapter
         else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
