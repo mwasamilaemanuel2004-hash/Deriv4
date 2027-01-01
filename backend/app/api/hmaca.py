@@ -140,10 +140,14 @@ def delegate(body: DelegateIn, _: AgentOperator) -> DelegateOut:
 
 
 @router.post("/delegate/objective", response_model=dict[str, object])
-def delegate_objective(body: ObjectiveDelegateIn, _: AgentOperator) -> dict[str, object]:
+def delegate_objective(body: ObjectiveDelegateIn, actor: AgentOperator) -> dict[str, object]:
     """Decompose one objective across the existing bounded supervisor chains."""
     try:
-        report = delegation.delegate_objective(body.objective, body.symbol)
+        report = delegation.delegate_objective(
+            body.objective,
+            body.symbol,
+            actor_user_id=actor.id,
+        )
     except delegation.DelegationError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     return report.as_dict()
