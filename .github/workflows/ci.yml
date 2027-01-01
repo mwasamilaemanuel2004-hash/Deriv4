@@ -2,7 +2,7 @@ name: CI and API health
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "phase-8.7"]
   pull_request:
   schedule:
     - cron: "0 */6 * * *"
@@ -151,6 +151,12 @@ jobs:
               schema = response.read().decode()
           for route in (
               '"/api/markets"',
+              '"/api/news/sources"',
+              '"/api/news/categories"',
+              '"/api/news/collect/sec"',
+              '"/api/news/analyze"',
+              '"/api/news/events"',
+              '"/api/news/assessment"',
               '"/api/agents/demo-cycle"',
               '"/api/system/health"',
               '"/api/quantum/providers"',
