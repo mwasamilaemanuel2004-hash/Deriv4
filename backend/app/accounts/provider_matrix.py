@@ -147,11 +147,10 @@ def _venue_rows(spec) -> list[Capability]:
     )
     # Catalogue order support is separate from a shipped account-scoped adapter.
     execution_adapter = bool(spec.execution_adapter)
-    execution_evidence = (
-        "app/execution/providers/__init__.py BinanceAccountAdapter"
-        if execution_adapter
-        else "no provider-specific account-scoped execution adapter is wired"
-    )
+    execution_evidence = {
+        "binance": "app/execution/providers/__init__.py BinanceAccountAdapter; provider evidence not yet accepted",
+        "mt5": "app/execution/providers/__init__.py Mt5AccountAdapter; capability claims are empty pending broker-demo acceptance",
+    }.get(venue, "no provider-specific account-scoped execution adapter is wired")
     statuses: dict[str, tuple[str, str]] = {
         "provider_listed": (IMPLEMENTED, "app/accounts/venues.py"),
         "adapter_code": (adapter, adapter_evidence),
