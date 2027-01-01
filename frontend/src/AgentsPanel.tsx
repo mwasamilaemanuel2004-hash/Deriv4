@@ -27,6 +27,7 @@ interface StepRecord {
 
 interface TaskRecord {
   task_key: string;
+  correlation_id?: string | null;
   agent_id: string;
   objective: string;
   status: string;
@@ -42,6 +43,40 @@ interface TaskReport extends TaskRecord {
   pending_approvals: number;
   executed: boolean;
   duration_ms: number;
+}
+
+interface CoordinatedTask extends TaskReport {
+  supervisor: string;
+}
+
+interface CoordinatedReport {
+  supervisor: string;
+  objective: string;
+  symbol: string;
+  correlation_id: string;
+  selected_supervisors: string[];
+  tasks: CoordinatedTask[];
+  refusals: Array<{ supervisor: string; agent_id: string; reason: string }>;
+  note: string;
+  executed: boolean;
+  execution_permitted: boolean;
+}
+
+interface CoordinatedTrace {
+  correlation_id: string;
+  task_count: number;
+  truncated: boolean;
+  tasks: Array<{
+    task_key: string;
+    agent_id: string;
+    objective: string;
+    status: string;
+    step_count: number;
+    steps: StepRecord[];
+    error: string | null;
+    started_at: string;
+    finished_at: string | null;
+  }>;
 }
 
 const STATUS_LABEL: Record<string, string> = {
@@ -62,6 +97,11 @@ export function AgentsPanel() {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<TaskReport | null>(null);
+  const [coordinationObjective, setCoordinationObjective] = useState("");
+  const [coordinationSymbol, setCoordinationSymbol] = useState("R_100");
+  const [coordinationBusy, setCoordinationBusy] = useState(false);
+  const [coordinationReport, setCoordinationReport] = useState<CoordinatedReport | null>(null);
+  const [coordinationTrace, setCoordinationTrace] = useState<CoordinatedTrace | null>(null);
 
   const [agentId, setAgentId] = useState("market_expert");
   const [tool, setTool] = useState("propose_strategy");
@@ -115,6 +155,48 @@ export function AgentsPanel() {
     }
   }
 
+  async function runCoordinated(event: React.FormEvent) {
+    event.preventDefault();
+    setCoordinationBusy(true);
+    setError("");
+    setNotice("");
+    setCoordinationReport(null);
+    setCoordinationTrace(null);
+    try {
+      const result = await api<CoordinatedReport>("/hmaca/delegate/objective", {
+        method: "POST",
+        body: JSON.stringify({
+          objective: coordinationObjective,
+          symbol: coordinationSymbol,
+        }),
+      });
+      setCoordinationReport(result);
+      setNotice(
+        result.executed || result.execution_permitted
+          ? "Unexpected execution authority in a proposal-only coordination response."
+          : result.note,
+      );
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The coordinated review did not run.");
+    } finally {
+      setCoordinationBusy(false);
+    }
+  }
+
+  async function loadCoordinatedTrace() {
+    if (!coordinationReport) return;
+    try {
+      const result = await api<CoordinatedTrace>(
+        `/hmaca/traces/${coordinationReport.correlation_id}`,
+      );
+      setCoordinationTrace(result);
+      setError("");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not read the coordinated trace.");
+    }
+  }
+
   return (
     <section className="panel" aria-labelledby="agents-heading">
       <header className="panel-head">
@@ -134,6 +216,80 @@ export function AgentsPanel() {
         </div>
       )}
       {notice && <div className="notice success">{notice}</div>}
+
+      <div className="stack" data-testid="coordinated-review">
+        <h3>Mother Brain coordinated review</h3>
+        <p className="muted">
+          Route one objective through the existing market, quant, risk and backtesting teams.
+          Agents return audited proposals only; Hard Risk and execution remain separate gates.
+        </p>
+        <form className="stack" onSubmit={runCoordinated}>
+          <label>
+            Review objective
+            <input
+              value={coordinationObjective}
+              onChange={(event) => setCoordinationObjective(event.target.value)}
+              minLength={8}
+              maxLength={500}
+              required
+              placeholder="Review market regime, quant evidence and capital risk"
+            />
+          </label>
+          <label>
+            Instrument
+            <input
+              value={coordinationSymbol}
+              onChange={(event) => setCoordinationSymbol(event.target.value.toUpperCase())}
+              minLength={1}
+              maxLength={64}
+              required
+            />
+          </label>
+          <button className="button primary" disabled={coordinationBusy || coordinationObjective.trim().length < 8 || !coordinationSymbol.trim()}>
+            {coordinationBusy ? "Coordinating..." : "Run coordinated review"}
+          </button>
+        </form>
+        {coordinationReport && (
+          <div className="stack" data-testid="coordinated-report">
+            <dl className="kv">
+              <dt>Correlation ID</dt>
+              <dd>{coordinationReport.correlation_id}</dd>
+              <dt>Teams selected</dt>
+              <dd>{coordinationReport.selected_supervisors.join(", ")}</dd>
+              <dt>Execution</dt>
+              <dd>{coordinationReport.executed || coordinationReport.execution_permitted ? "not safe" : "not permitted"}</dd>
+            </dl>
+            <ul className="role-list">
+              {coordinationReport.tasks.map((task) => (
+                <li key={task.task_key}>
+                  <strong>{task.supervisor}</strong> → {task.agent_id}: {STATUS_LABEL[task.status] ?? task.status}
+                  <div className="muted">{task.objective}</div>
+                </li>
+              ))}
+            </ul>
+            {coordinationReport.refusals.map((refusal) => (
+              <p className="notice error" key={`${refusal.supervisor}-${refusal.agent_id}`}>
+                {refusal.supervisor} refused {refusal.agent_id}: {refusal.reason}
+              </p>
+            ))}
+            <button className="button secondary" type="button" onClick={() => void loadCoordinatedTrace()}>
+              Load durable trace
+            </button>
+          </div>
+        )}
+        {coordinationTrace && (
+          <div className="stack" data-testid="coordinated-trace">
+            <p className="muted">
+              Persisted tasks: {coordinationTrace.task_count}{coordinationTrace.truncated ? " (first 100 shown)" : ""}
+            </p>
+            {coordinationTrace.tasks.map((task) => (
+              <p key={task.task_key}>
+                <strong>{task.agent_id}</strong>: {STATUS_LABEL[task.status] ?? task.status} · {task.step_count} steps
+              </p>
+            ))}
+          </div>
+        )}
+      </div>
 
       <form className="stack" onSubmit={run}>
         <label>
