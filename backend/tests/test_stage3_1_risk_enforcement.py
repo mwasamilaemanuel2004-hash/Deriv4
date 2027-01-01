@@ -172,6 +172,11 @@ class LiveApprovalTests(unittest.TestCase):
         self.assertEqual(stored.status_code, 201, stored.text)
         self.connection_id = int(stored.json()["connection_id"])
         with SessionLocal() as db:
+            account = db.get(TradingAccount, self.account_id)
+            assert account is not None
+            account.connection_id = self.connection_id
+            db.commit()
+        with SessionLocal() as db:
             verified = connection_service.verify(
                 db,
                 user_id=self.user_id,
