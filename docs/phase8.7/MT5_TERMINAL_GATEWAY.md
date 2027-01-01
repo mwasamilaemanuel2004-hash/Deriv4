@@ -20,6 +20,7 @@ does not match the selected connection.
 - Market and pending order, pending cancellation, position close, SL/TP modification and history bridge operations are implemented with broker pre-checks and volume/tick constraints. The account-scoped `Mt5AccountAdapter` wires submit, status, cancel and fill-capture methods, but its capability claims are empty; `LiveVenueAdapter` therefore refuses submission before any order reaches the terminal.
 - The reference bridge currently serializes requests through one process-global MT5 terminal object and re-authenticates the exact login on each request. This is not yet the required one-worker/terminal-per-account deployment isolation. Production multi-account use remains `BLOCKED` until a dedicated worker/terminal is provisioned per account or an equivalent isolated worker supervisor is implemented and tested.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
+- Account sync returns provider-reported cash, equity, margin, positions and pending orders. It writes a risk snapshot only when all open position notionals can be valued in the account currency; cross-currency positions remain `DATA_REQUIRED` rather than being converted with guessed rates.
 
 ## Required host
 
