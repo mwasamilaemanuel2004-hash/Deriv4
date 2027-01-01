@@ -1,9 +1,14 @@
 """Health records must resolve one exact, owner-scoped broker connection."""
 
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import support  # noqa: F401
 from app.accounts import health
+from app.config import settings
+from app.execution import readiness
+from app.execution.contracts import ExecutionCapability
 from app.database import SessionLocal
 from app.models import BrokerConnection, LiveActivation, User
 
@@ -77,6 +82,35 @@ class ConnectionScopedHealthTests(unittest.TestCase):
             db.delete(connection)
             db.commit()
             self.assertIsNone(db.query(LiveActivation).filter_by(connection_id=self.second_id).first())
+
+    def test_readiness_uses_the_selected_connection_adapter_claims(self) -> None:
+        class SelectedAdapter:
+            def capabilities(self):
+                return (SimpleNamespace(capability=ExecutionCapability.VERIFIED_ORDER_SUBMISSION),)
+
+        old_live = settings.live_trading_enabled
+        settings.__dict__["live_trading_enabled"] = True
+        try:
+            with SessionLocal() as db, patch(
+                "app.execution.readiness.live_adapter_available", return_value=True
+            ), patch(
+                "app.execution.readiness.build_live_adapter", return_value=SelectedAdapter()
+            ) as build:
+                result = readiness.evaluate(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=self.second_id,
+                )
+            build.assert_called_once()
+            self.assertEqual(build.call_args.kwargs["connection_id"], self.second_id)
+            self.assertTrue(result["gates"]["order_submission_verified"]["passed"])
+            self.assertEqual(
+                result["capabilities"], [ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value]
+            )
+        finally:
+            settings.__dict__["live_trading_enabled"] = old_live
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
