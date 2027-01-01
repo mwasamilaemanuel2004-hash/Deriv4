@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import unittest
+from decimal import Decimal
 from unittest.mock import patch
 
 import support  # noqa: F401
@@ -22,8 +23,10 @@ from app.mt5_bridge import (
     volume,
 )
 from app.accounts.venues import Mt5Client, VenueUnavailable
-from app.execution.contracts import ExecutionCapability
+from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType
+from app.execution.contracts import ExecutionCapability, NoEligibleVenue, OrderIntent
 from app.execution.providers import Mt5AccountAdapter
+from app.execution.router import ExecutionRouter
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
@@ -210,6 +213,21 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual({item.value for item in rules.time_in_force}, {"gtc"})
         self.assertEqual(adapter.capabilities(), ())
         self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
+        intent = OrderIntent(
+            division=MarketDivision.FOREX,
+            symbol="EURUSD",
+            side=OrderSide.BUY,
+            order_type=OrderType.MARKET,
+            quantity=Decimal("0.02"),
+            mode=ExecutionMode.LIVE,
+            strategy_key="mt5-unverified",
+            agent_id="test",
+            risk_approval_ref="none",
+            idempotency_key="mt5-unverified-order",
+            provider="mt5",
+        )
+        with self.assertRaises(NoEligibleVenue):
+            ExecutionRouter((adapter,)).route(intent)
         self.assertFalse(adapter.health().connected)
 
     def test_mt5_active_pending_order_reports_partial_fill_from_remaining_lots(self):
