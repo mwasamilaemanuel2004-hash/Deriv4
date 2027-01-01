@@ -592,6 +592,18 @@ class DriftHandler:
         if row is None:
             return HandlerResult(status="skipped", detail={"reason": "no dataset version"})
         series = datasets.version_series(row)
+        evidence_error = _dataset_evidence_error(
+            row, series, division=division, symbol=symbol
+        )
+        if evidence_error:
+            return HandlerResult(
+                status="skipped",
+                detail={
+                    "reason": evidence_error,
+                    "dataset_version": row.version,
+                    "dataset_hash": row.content_hash,
+                },
+            )
         spec = strategies_module.build_spec(strategy_key or champion.strategy_key)
         result = evaluate_drift(series, spec, baseline=champion.out_of_sample_return)
         observation = observe_drift(
