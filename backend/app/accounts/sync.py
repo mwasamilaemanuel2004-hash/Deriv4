@@ -1,8 +1,9 @@
 """Account state synchronisation.
 
-One job: read the provider's account, store what it actually said, and never write a placeholder when the provider fails.
-Balances are persisted through the existing `portfolio_snapshots` table with provenance, so a later reconciliation can
-compare like with like.
+One job: read the provider's account, return what it actually said, and never write a placeholder when the provider fails.
+A risk snapshot is persisted only when the returned cash balances can be expressed in one quote currency without
+inventing a conversion or treating unpriced spot holdings as gross exposure. Other balances remain visible to the caller
+but the risk engine stays DATA_REQUIRED until pricing/positions are available.
 
 Spot holdings are balances, not derivative positions. This module therefore writes balances and deliberately does not
 invent `positions` rows for spot: a holding with no average price is not a position, and recording it as one would feed
