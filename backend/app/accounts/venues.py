@@ -993,7 +993,9 @@ VENUES: dict[str, VenueSpec] = {
         credential_fields=(
             CredentialField("login", "MT5 account login", hint="numeric broker account login"),
             CredentialField("password", "MT5 trading password"),
-            CredentialField("server", "Broker server", secret=False, hint="exact server name shown by the broker"),
+            CredentialField(
+                "server", "Broker server", secret=False, hint="exact server name shown by the broker"
+            ),
         ),
         required_method=(
             "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
