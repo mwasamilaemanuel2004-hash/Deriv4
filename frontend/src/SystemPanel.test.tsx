@@ -107,6 +107,7 @@ const getSystemHealth = vi.fn();
 const getIntegrations = vi.fn();
 const getArchitecture = vi.fn();
 const getMotherBrainTrace = vi.fn();
+const getNewsSources = vi.fn();
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -116,6 +117,7 @@ vi.mock("./api", async () => {
     getIntegrations: () => getIntegrations(),
     getArchitecture: () => getArchitecture(),
     getMotherBrainTrace: (correlationId: string) => getMotherBrainTrace(correlationId),
+    getNewsSources: () => getNewsSources(),
   };
 });
 
@@ -125,6 +127,16 @@ describe("SystemPanel", () => {
     getIntegrations.mockReset();
     getArchitecture.mockReset();
     getMotherBrainTrace.mockReset();
+    getNewsSources.mockReset();
+    getNewsSources.mockResolvedValue({
+      sources: [{
+        key: "company_disclosures", display_name: "Company regulatory disclosures", tier: "official",
+        state: "unavailable", kind: "filings", docs_url: "https://www.sec.gov/", credentials: [],
+        notes: "Awaiting deployment fetch.", connected: false, freshness: "unverified",
+        last_attempt_at: null, last_success_at: null, last_error: "SEC_NETWORK_ERROR",
+      }],
+      summary: { total: 5, connected: 0, note: "Only successful recent fetches are connected." },
+    });
   });
 
   it("shows a loading state before data arrives", () => {
@@ -159,6 +171,19 @@ describe("SystemPanel", () => {
     expect(screen.getByText("adapter present")).toBeInTheDocument();
     expect(screen.getByText("no adapter")).toBeInTheDocument();
     expect(screen.getByText("Forex divisions have no provider adapters yet.")).toBeInTheDocument();
+  });
+
+  it("shows news provider state and freshness without inventing a connection", async () => {
+    getSystemHealth.mockResolvedValue(health);
+    getIntegrations.mockResolvedValue(integrations);
+    getArchitecture.mockResolvedValue(architecture);
+
+    render(<SystemPanel />);
+
+    expect(await screen.findByText("News intelligence sources")).toBeInTheDocument();
+    expect(screen.getByText("company disclosures")).toBeInTheDocument();
+    expect(screen.getByText("unverified")).toBeInTheDocument();
+    expect(screen.getByText("SEC_NETWORK_ERROR")).toBeInTheDocument();
   });
 
   it("loads an owner-scoped Mother Brain trace and displays its advisory authority", async () => {
