@@ -122,6 +122,24 @@ class ConnectionScopedHealthTests(unittest.TestCase):
                 connection_id=self.second_id,
             )
 
+    def test_readiness_rejects_a_missing_connection_as_an_invalid_selection(self) -> None:
+        old_live = settings.live_trading_enabled
+        settings.__dict__["live_trading_enabled"] = True
+        try:
+            with SessionLocal() as db:
+                result = readiness.evaluate(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                )
+            self.assertEqual(result["matching_connections"], 0)
+            self.assertFalse(result["gates"]["connection_selection_unambiguous"]["passed"])
+            self.assertIn("connection_selection_unambiguous", result["blocking_gates"])
+            self.assertEqual(result["state"], readiness.LIVE_BLOCKED)
+        finally:
+            settings.__dict__["live_trading_enabled"] = old_live
+
 
 if __name__ == "__main__":
     unittest.main()
