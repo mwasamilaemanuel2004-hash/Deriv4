@@ -140,15 +140,24 @@ def resolve_account_context(
         environment=environment,
         connection_id=credential.connection_id,
     )
-    if observed is not None and hasattr(adapter, "update_health"):
-        connected = observed.get("status") == connection_health.CONNECTED and not observed.get("stale", True)
+    connected = bool(
+        observed
+        and observed.get("status") == connection_health.CONNECTED
+        and not observed.get("stale", True)
+    )
+    if mode in {ExecutionMode.LIVE, ExecutionMode.SANDBOX} and not connected:
+        raise GatewayError(
+            "connection_unverified",
+            "the selected broker connection needs a fresh successful provider health probe before execution",
+        )
+    if hasattr(adapter, "update_health"):
         adapter.update_health(
             VenueHealth(
                 connected=connected,
                 reason=(
                     "selected connection has a fresh successful provider probe"
                     if connected
-                    else str(observed.get("failure_reason") or "selected connection health is stale or not connected")
+                    else str((observed or {}).get("failure_reason") or "selected connection health is stale or not connected")
                 ),
             )
         )
