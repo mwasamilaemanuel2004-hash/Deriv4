@@ -302,7 +302,10 @@ def submit_order(
     if body.mode is ExecutionMode.LIVE:
         step_up.require(db, user, action="live order submission")
         if not settings.live_trading_enabled:
-            raise HTTPException(status_code=409, detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"})
+            raise HTTPException(
+                status_code=409,
+                detail={"code": "live_disabled", "message": "live trading is disabled in this deployment"},
+            )
         if body.provider is None or body.account_id is None or body.connection_id is None:
             raise HTTPException(
                 status_code=422,
@@ -335,9 +338,7 @@ def submit_order(
                 mode=ExecutionMode.LIVE,
             )
         except GatewayError as exc:
-            raise HTTPException(
-                status_code=409, detail={"code": exc.code, "message": exc.message}
-            ) from exc
+            raise HTTPException(status_code=409, detail={"code": exc.code, "message": exc.message}) from exc
         price = body.price if body.price is not None else body.reference_price
         if price is None:
             raise HTTPException(
@@ -362,9 +363,7 @@ def submit_order(
                 price=price,
             )
         except risk_gate.RiskGateError as exc:
-            raise HTTPException(
-                status_code=422, detail={"code": exc.code, "message": exc.detail}
-            ) from exc
+            raise HTTPException(status_code=422, detail={"code": exc.code, "message": exc.detail}) from exc
         if approval.veto:
             raise HTTPException(
                 status_code=400,
@@ -405,7 +404,12 @@ def submit_order(
     risk_context, risk_source = _risk_context(db, body)
     try:
         outcome = gateway.submit(
-            db, user_id=user.id, intent=intent, risk_context=risk_context, approval=approval, account=scoped_account
+            db,
+            user_id=user.id,
+            intent=intent,
+            risk_context=risk_context,
+            approval=approval,
+            account=scoped_account
         )
     except GatewayError as exc:
         status = 409 if exc.code in {"live_disabled", "mode_not_executing"} else 400
