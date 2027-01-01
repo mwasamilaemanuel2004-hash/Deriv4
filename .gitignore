@@ -21,3 +21,6 @@ mwasa_deriv_full_package.zip
 
 # Compiled execution kernel, built locally with backend/native/Makefile
 backend/native/*.so
+
+# Persistent replay-protection nonce store for the Windows MT5 bridge
+integrations/mt5_bridge/bridge_nonces.sqlite3
