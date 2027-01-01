@@ -1,7 +1,7 @@
 # Stage 7 — News and event intelligence progress
 
 **Branch:** `phase-8.7`  
-**State:** `PARTIAL / SEC_ADAPTER_IMPLEMENTED / TESTS_ADDED / DEPLOYMENT_DATA_REQUIRED / CI_UNVERIFIED`  
+**State:** `PARTIAL / SEC_ADAPTER_IMPLEMENTED / SOURCE_HEALTH_IMPLEMENTED / TARGETED_TESTS_VERIFIED / DEPLOYMENT_DATA_REQUIRED / FULL_CI_BLOCKED`  
 **Inspection date:** 2027-01-01  
 **Scope:** extend the existing event pipeline. Do not create another news engine, event store or Mother Brain.
 
@@ -32,8 +32,9 @@ Therefore:
 - `backend/app/config.py`: `SEC_USER_AGENT`, `SEC_COMPANY_CIK`, and bounded `SEC_TIMEOUT_SECONDS` settings.
 - `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`.
 - `backend/tests/test_sec_edgar_adapter.py`: deterministic fake-response coverage for mapping, CIK/User-Agent validation, invalid schema, unexpected content type, future filing dates and oversized response.
-- `backend/tests/test_api_news.py`: authentication/role checks plus unconfigured-source and existing-pipeline/store integration coverage. Tests are added but execution on the current head is not yet evidenced.
-- `/api/news/sources` now distinguishes missing SEC configuration from configured-but-unverified; it never reports CONNECTED without a successful deployment fetch.
+- `backend/tests/test_api_news.py`: authentication/role checks, unconfigured-source behaviour, success/failure audit persistence, health-state transitions and existing-pipeline/store integration.
+- GitHub Actions Stage 7 job: compile + Ruff check/format + 7 SEC adapter tests + 15 News API tests all PASS on the tested source revision. The full backend job still fails at repository-wide Ruff lint before type-check/security/dependency/full test steps; the findings are in pre-existing unrelated modules/tests. Frontend lint/build/tests and secret scan pass on that run.
+- `/api/news/sources` uses the existing `audit_events` table to expose `last_attempt_at`, `last_success_at`, `last_error` and `freshness`. SEC is CONNECTED only after a successful fetch within 24 hours with no later failed attempt; otherwise it remains unavailable/credentials-missing. No second health table was created.
 
 ## 4. Remaining implementation sequence
 
@@ -63,4 +64,4 @@ Stage 7 can only move beyond PARTIAL after:
 - source health is surfaced honestly in the UI/API;
 - Mother Brain receives only provenance-preserving event records and retains its existing non-authorising news semantics.
 
-**Current result:** one SEC EDGAR adapter, guarded operator endpoint, existing-pipeline/store integration, and honest configured-but-unverified source status are IMPLEMENTED. Adapter and API tests are ADDED but not TESTED on the current head. CI reports no workflow runs or status checks for the observed branch head. Durable source-health telemetry, correction linkage, broader market coverage, deployment configuration and a real successful fetch remain OPEN/DATA_REQUIRED. Stage 7 remains PARTIAL; no source is claimed CONNECTED or VERIFIED.
+**Current result:** SEC EDGAR adapter, guarded operator endpoint, existing-pipeline/store integration, audit-backed source health/freshness, and deterministic adapter/API tests are IMPLEMENTED. The dedicated Stage 7 CI job passes: compile, Ruff, 7 adapter tests and 15 API tests. Full backend CI remains BLOCKED by repository-wide Ruff debt outside these Stage 7 files; type-check, Bandit, dependency audit and full backend tests are consequently not reached in that job. Deployment CIK/User-Agent, real SEC fetch, correction-to-original linkage and broader macro/FX/crypto/exchange feed coverage remain DATA_REQUIRED/OPEN. Stage 7 remains PARTIAL; no deployment source is claimed CONNECTED until its own successful fetch is observed.
