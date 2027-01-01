@@ -54,7 +54,10 @@ class SecEdgarAdapterTests(unittest.TestCase):
 
         now = datetime(2027, 1, 1, tzinfo=UTC)
         items = fetch_company_submissions(
-            cik="123456", user_agent="MWASA AI contact ops@example.com", opener=opener, now=now
+            cik="123456",
+            user_agent="MWASA AI contact ops@example.com",
+            opener=opener,
+            now=now,
         )
         self.assertEqual(len(items), 1)
         self.assertEqual(captured["url"], "https://data.sec.gov/submissions/CIK0000123456.json")
@@ -66,10 +69,16 @@ class SecEdgarAdapterTests(unittest.TestCase):
 
     def test_rejects_invalid_cik_and_user_agent_before_network(self) -> None:
         with self.assertRaises(ValueError):
-            fetch_company_submissions(cik="abc", user_agent="MWASA", opener=lambda *_a, **_k: self.fail())
+            fetch_company_submissions(
+                cik="abc",
+                user_agent="MWASA",
+                opener=lambda *_a, **_k: self.fail(),
+            )
         with self.assertRaises(ValueError):
             fetch_company_submissions(
-                cik="123", user_agent="bad\nagent", opener=lambda *_a, **_k: self.fail()
+                cik="123",
+                user_agent="bad\nagent",
+                opener=lambda *_a, **_k: self.fail(),
             )
 
     def test_accepts_amended_sec_filing_form(self) -> None:
@@ -77,7 +86,7 @@ class SecEdgarAdapterTests(unittest.TestCase):
         amended["filings"]["recent"]["form"] = ["8-K/A"]
         items = fetch_company_submissions(
             cik="123",
-                user_agent="MWASA contact ops@example.com",
+            user_agent="MWASA contact ops@example.com",
             opener=lambda *_a, **_k: FakeResponse(json.dumps(amended).encode()),
             now=datetime(2027, 1, 1, tzinfo=UTC),
         )
@@ -87,14 +96,16 @@ class SecEdgarAdapterTests(unittest.TestCase):
     def test_rejects_invalid_provider_schema(self) -> None:
         with self.assertRaises(SecEdgarError):
             fetch_company_submissions(
-                cik="123", user_agent="MWASA contact ops@example.com",
+                cik="123",
+                user_agent="MWASA contact ops@example.com",
                 opener=lambda *_a, **_k: FakeResponse(b'{"filings":{}}'),
             )
 
     def test_rejects_unexpected_content_type(self) -> None:
         with self.assertRaises(SecEdgarError):
             fetch_company_submissions(
-                cik="123", user_agent="MWASA contact ops@example.com",
+                cik="123",
+                user_agent="MWASA contact ops@example.com",
                 opener=lambda *_a, **_k: FakeResponse(payload(), "text/html"),
             )
 
@@ -102,7 +113,8 @@ class SecEdgarAdapterTests(unittest.TestCase):
         future = json.loads(payload())
         future["filings"]["recent"]["filingDate"] = ["2027-01-10"]
         items = fetch_company_submissions(
-            cik="123", user_agent="MWASA contact ops@example.com",
+            cik="123",
+            user_agent="MWASA contact ops@example.com",
             opener=lambda *_a, **_k: FakeResponse(json.dumps(future).encode()),
             now=datetime(2027, 1, 1, tzinfo=UTC),
         )
@@ -111,7 +123,8 @@ class SecEdgarAdapterTests(unittest.TestCase):
     def test_rejects_oversized_response(self) -> None:
         with self.assertRaises(SecEdgarError):
             fetch_company_submissions(
-                cik="123", user_agent="MWASA contact ops@example.com",
+                cik="123",
+                user_agent="MWASA contact ops@example.com",
                 opener=lambda *_a, **_k: FakeResponse(b" " * 2_000_001),
             )
 
