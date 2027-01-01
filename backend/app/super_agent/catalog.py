@@ -540,3 +540,9 @@ def domain_skill_status(domain: str) -> str:
     if spec is None or not spec.route_enabled or not spec.probe():
         return "not_implemented"
     return spec.status.value
+
+
+def domain_skill_contract(domain: str) -> dict[str, object] | None:
+    """Return the canonical structured contract for a Buddy domain."""
+    spec = DOMAIN_SKILLS_BY_KEY.get(domain)
+    return None if spec is None else spec.as_dict()
