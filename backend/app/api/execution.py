@@ -317,7 +317,13 @@ def submit_order(
                     ),
                 },
             )
-        if account.account_type.strip().lower() not in {"live", "real"}:
+        live_account = db.get(TradingAccount, body.account_id)
+        if live_account is None or live_account.user_id != user.id:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "account_not_found", "message": "no such account"},
+            )
+        if live_account.account_type.strip().lower() not in {"live", "real"}:
             raise HTTPException(
                 status_code=409,
                 detail={
