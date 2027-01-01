@@ -165,7 +165,13 @@ export function SuperAgentPanel() {
                     <td>
                       <strong>{skill.execution_mode.replaceAll("_", " ")}</strong>
                       <br />
+                      <small>Version {skill.version}; probe {skill.probe_passed ? "passed" : "failed"}</small>
+                      <br />
                       <small>Dependencies: {skill.dependencies.length ? skill.dependencies.join(", ") : "none registered"}</small>
+                      <br />
+                      <small>Input: {skill.input_contract.join(", ") || "none declared"}</small>
+                      <br />
+                      <small>Output: {skill.output_contract.join(", ") || "none declared"}</small>
                       <br />
                       <small>Data: {skill.data_scope.length ? skill.data_scope.join(", ") : "no external data scope"}</small>
                       <br />
