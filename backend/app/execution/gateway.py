@@ -66,7 +66,7 @@ from app.execution.sizing import SizingOutcome, size_position
 from app.intelligence import temperament as temperament_rules
 from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
-from app.models import Execution, ExecutionReconciliation, Order, OrderEvent, Position
+from app.models import Execution, ExecutionReconciliation, LiveActivation, Order, OrderEvent, Position
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 from app.security.audit import record_audit
 
@@ -207,6 +207,21 @@ class ExecutionGateway:
             connection_id=getattr(context, "connection_id", None),
             moment=moment,
         )
+
+        if intent.mode is ExecutionMode.LIVE:
+            activation = session.execute(
+                select(LiveActivation).where(
+                    LiveActivation.user_id == user_id,
+                    LiveActivation.venue == getattr(context, "venue", ""),
+                    LiveActivation.environment == getattr(context, "environment", "live"),
+                    LiveActivation.active.is_(True),
+                )
+            ).scalar_one_or_none()
+            if activation is None:
+                raise GatewayError(
+                    "live_not_activated",
+                    "the account owner has not activated live trading for this venue and environment",
+                )
 
         order = self._new_order(user_id=user_id, intent=intent, moment=moment)
         if context is not None:
