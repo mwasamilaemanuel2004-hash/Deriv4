@@ -398,6 +398,8 @@ class ReconciliationTests(unittest.TestCase):
             runs = list(db.execute(select(ExecutionReconciliation)).scalars())
         # No local execution rows exist, so "discrepancies" is the correct answer here; "failed" would not be.
         self.assertIn(outcome.status, {"matched", "discrepancies"})
+        self.assertEqual(len(runs), 1, "the gateway and worker must share one canonical run record")
+        self.assertEqual(outcome.run_id, runs[0].id)
         self.assertEqual(runs[0].user_id, self.user_id)
         self.assertEqual(runs[0].environment, "live")
         self.assertIsNotNone(runs[0].connection_id)
@@ -411,7 +413,12 @@ class ReconciliationTests(unittest.TestCase):
             incidents = list(db.execute(select(Incident)).scalars())
         self.assertEqual(outcome.status, "failed")
         self.assertEqual(outcome.error_class, "venue_error")
+        self.assertEqual(outcome.discrepancies[0]["kind"], "reconciliation_failed")
         self.assertEqual(len(incidents), 1)
+        with SessionLocal() as db:
+            runs = list(db.execute(select(ExecutionReconciliation)).scalars())
+        self.assertEqual(len(runs), 1, "a failed provider call must create one failed run, not a phantom match")
+        self.assertEqual(runs[0].status, "failed")
         self.assertEqual(incidents[0].source, "execution.reconciliation")
 
     def test_a_repeat_failure_updates_the_incident_instead_of_duplicating_it(self):
