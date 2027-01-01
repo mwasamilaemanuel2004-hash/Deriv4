@@ -131,8 +131,14 @@ def sync_account_state(
     # Do not sum BTC, ETH, USD and other units into one exposure number. A risk snapshot is
     # written only when the connector has a single quote-currency cash balance and no
     # unpriced holdings; otherwise balances are returned but live risk remains DATA_REQUIRED.
-    snapshot_complete = not non_quote_assets and venues.spec_for(venue).division is MarketDivision.CRYPTO
-    snapshot_reason = "cash_only_quote_asset" if snapshot_complete else "non_quote_assets_require_pricing_or_positions"
+    division = venues.spec_for(venue).division
+    snapshot_complete = not non_quote_assets and division is MarketDivision.CRYPTO
+    if snapshot_complete:
+        snapshot_reason = "cash_only_quote_asset"
+    elif division is not MarketDivision.CRYPTO:
+        snapshot_reason = "derivative_or_margin_account_requires_position_and_margin_model"
+    else:
+        snapshot_reason = "non_quote_assets_require_pricing"
     if snapshot_complete:
         session.add(
             PortfolioSnapshot(
