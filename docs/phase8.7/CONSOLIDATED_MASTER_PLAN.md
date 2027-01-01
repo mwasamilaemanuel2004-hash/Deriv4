@@ -264,3 +264,11 @@ Still open: provider verification (no credentials), net exposure across sides, s
 | 10 — Buddy skills | PARTIAL / PLANNED | Extend the existing registry, not duplicate it; least-privilege per skill, sandboxing, timeouts, fault isolation, approval and Mother Brain regression |
 
 **Current governance:** PR #16 remains open/draft/unmerged. No changes to `main`. Exact-head CI has not been observed for the latest connector-authored commits. Tests are added but not claimed as passed. External provider and physical-device evidence remains DATA_REQUIRED.
+
+
+### Stage 6 — UI trace visibility increment
+- `cf7f81f` adds a typed API client for the owner-scoped Mother Brain trace.
+- `3ff9e69` adds the trace lookup and explicit provenance/authority display to the existing SystemPanel.
+- `29c5690` adds frontend regression tests for trace rendering and malformed correlation IDs.
+- `e048ea0` records the Stage 6 gate and limitations in `STAGE6_PROGRESS.md`.
+- Stage 6 remains PARTIAL: no fresh frontend test/typecheck/build evidence, no RAG ACL/provenance gate, no real LLM provider failover evidence, and no browser E2E.
