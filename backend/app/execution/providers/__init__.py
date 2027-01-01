@@ -221,12 +221,16 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             6: OrderState.EXPIRED,
         }.get(state_code, OrderState.UNKNOWN)
         initial = _decimal(row.get("volume_initial"))
-        remaining = _decimal(row.get("volume_current"))
+        order_deals = [
+            item for item in history.get("deals", []) if str(item.get("order", "")) == provider_order_id
+        ]
+        filled = sum((_decimal(item.get("volume")) for item in order_deals), Decimal("0"))
+        remaining = max(Decimal("0"), initial - filled)
         return VenueOrderStatus(
             provider_order_id=provider_order_id,
             state=state,
-            filled_quantity=max(Decimal("0"), initial - remaining),
-            remaining_quantity=max(Decimal("0"), remaining),
+            filled_quantity=filled,
+            remaining_quantity=remaining,
             reason=f"MT5 order state={state_code}",
         )
 
