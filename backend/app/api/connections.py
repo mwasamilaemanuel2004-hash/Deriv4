@@ -220,6 +220,21 @@ def set_live_activation(
             LiveActivation.connection_id == int(selected_connection_id),
         )
     ).scalar_one_or_none()
+    if row is None and state.get("matching_connections") == 1:
+        # Safely adopt a legacy unbound row only when the owner has exactly one matching
+        # connection. The migration applies the same rule; this covers rows created later
+        # by older clients during a rolling deployment.
+        legacy = db.execute(
+            select(LiveActivation).where(
+                LiveActivation.user_id == writer.id,
+                LiveActivation.venue == venue,
+                LiveActivation.environment == environment,
+                LiveActivation.connection_id.is_(None),
+            )
+        ).scalar_one_or_none()
+        if legacy is not None:
+            legacy.connection_id = int(selected_connection_id)
+            row = legacy
 
     if payload.active:
         expected = f"LIVE:{venue}:{environment}"
