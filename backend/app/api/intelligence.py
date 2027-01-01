@@ -85,6 +85,7 @@ def _evaluation_row(row: StrategyEvaluation) -> dict[str, object]:
         "trades": row.trades,
         "gates": row.gates,
         "reasons": row.reasons,
+        "evidence": row.evidence,
         "created_at": row.created_at.isoformat(),
     }
 
