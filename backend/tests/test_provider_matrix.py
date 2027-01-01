@@ -173,6 +173,10 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
     assert ctrader_methods["OAUTH2"]["status"] == provider_matrix.NOT_IMPLEMENTED
     assert "OAuth2" in ctrader_methods["OAUTH2"]["detail"]
+    assert ctrader_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
+    xm_methods = provider_matrix.connection_methods(VENUES["xm"])
+    assert xm_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert xm_methods["TERMINAL"]["status"] == provider_matrix.NOT_IMPLEMENTED
 
 
 
