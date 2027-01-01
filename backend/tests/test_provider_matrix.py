@@ -136,9 +136,12 @@ def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_a
 def test_mt5_execution_adapter_is_wired_but_never_claims_unverified_live_submission():
     mt5 = {row.capability: row for row in provider_matrix.matrix("mt5")}
     assert mt5["adapter_code"].status == provider_matrix.IMPLEMENTED
-    assert mt5["submit"].status == provider_matrix.NOT_IMPLEMENTED
-    assert mt5["order_lookup"].status == provider_matrix.NOT_IMPLEMENTED
-    assert mt5["cancel"].status == provider_matrix.NOT_IMPLEMENTED
+    assert mt5["submit"].status == provider_matrix.IMPLEMENTED
+    assert mt5["order_lookup"].status == provider_matrix.IMPLEMENTED
+    assert mt5["cancel"].status == provider_matrix.IMPLEMENTED
+    assert "Mt5AccountAdapter" in mt5["submit"].evidence
+    assert "claims are empty" in mt5["submit"].evidence
+    assert "verified_order_submission" not in mt5["submit"].evidence
 
 
 def test_mt4_is_explicitly_out_of_scope():
