@@ -149,7 +149,25 @@ class DelegationTests(unittest.TestCase):
         plan = supervisor.decompose_objective("Provide a comprehensive system review", "R_100")
         self.assertEqual(
             plan.selected_supervisors,
-            ("market_supervisor", "quant_supervisor", "risk_supervisor"),
+            (
+                "market_supervisor",
+                "quant_supervisor",
+                "risk_supervisor",
+                "backtesting_supervisor",
+            ),
+        )
+
+    def test_backtest_objectives_include_the_existing_backtesting_chain(self) -> None:
+        plan = supervisor.decompose_objective(
+            "Run walk-forward backtest and out-of-sample validation", "EURUSD"
+        )
+        self.assertEqual(
+            plan.selected_supervisors,
+            ("quant_supervisor", "risk_supervisor", "backtesting_supervisor"),
+        )
+        self.assertEqual(
+            plan.plans[-1].assignments[0].agent_id,
+            "backtest_analyst",
         )
 
     def test_coordinated_objective_runs_through_existing_policy_enforced_chains(self) -> None:
