@@ -244,8 +244,16 @@ def _client_order_identity(client_order_id: str) -> tuple[int, str]:
     return magic or 1, f"mwasa:{value[:20]}"
 
 
-def _existing_order(terminal: Any, magic: int, comment: str) -> dict | None:
-    """Find a prior submission by deterministic MT5 magic/comment before retrying a request."""
+def _existing_order(
+    terminal: Any,
+    magic: int,
+    comment: str,
+    *,
+    symbol: str,
+    order_type: int,
+    volume: Decimal,
+) -> dict | None:
+    """Find a prior submission and refuse reuse of its idempotency key with changed parameters."""
     now = datetime.now(UTC)
     start = now - timedelta(days=365)
     current = terminal.orders_get()
@@ -256,14 +264,20 @@ def _existing_order(terminal: Any, magic: int, comment: str) -> dict | None:
         if code not in {0, 1}:
             raise RuntimeError(f"cannot prove MT5 idempotency state: {error}")
     for row in tuple(current or ()) + tuple(historical or ()):
-        if int(getattr(row, "magic", 0)) == magic and str(getattr(row, "comment", "")) == comment:
-            return {
-                "ok": True,
-                "ticket": str(row.ticket),
-                "price": str(getattr(row, "price_open", "0")),
-                "volume": str(getattr(row, "volume_initial", getattr(row, "volume_current", "0"))),
-                "duplicate": True,
-            }
+        if int(getattr(row, "magic", 0)) != magic or str(getattr(row, "comment", "")) != comment:
+            continue
+        old_symbol = str(getattr(row, "symbol", ""))
+        old_type = int(getattr(row, "type", -1))
+        old_volume = Decimal(str(getattr(row, "volume_initial", getattr(row, "volume_current", "0"))))
+        if old_symbol != symbol or old_type != order_type or old_volume != volume:
+            raise RuntimeError("client_order_id was already used with different MT5 order parameters")
+        return {
+            "ok": True,
+            "ticket": str(row.ticket),
+            "price": str(getattr(row, "price_open", "0")),
+            "volume": str(old_volume),
+            "duplicate": True,
+        }
     return None
 
 
@@ -292,7 +306,7 @@ def order(symbol: str, side: str, volume: str, client_order_id: str) -> dict:
             "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}",
         }
     magic, comment = _client_order_identity(client_order_id)
-    existing = _existing_order(terminal, magic, comment)
+    existing = _existing_order(terminal, magic, comment, symbol=symbol, order_type=order_type, volume=lots)
     if existing is not None:
         return existing
     order_type = terminal.ORDER_TYPE_BUY if side == "BUY" else terminal.ORDER_TYPE_SELL
@@ -360,7 +374,9 @@ def pending_order(
     if tick_size <= 0 or limit_price % tick_size != 0:
         return {"ok": False, "error": f"price violates broker tick size {tick_size}"}
     magic, comment = _client_order_identity(client_order_id)
-    existing = _existing_order(terminal, magic, comment)
+    existing = _existing_order(
+        terminal, magic, comment, symbol=symbol, order_type=order_types[order_kind], volume=lots
+    )
     if existing is not None:
         return existing
     request = {
