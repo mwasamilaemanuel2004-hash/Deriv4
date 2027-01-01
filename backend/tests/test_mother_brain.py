@@ -76,8 +76,12 @@ class MotherBrainTests(unittest.TestCase):
             reasons=("account-bound risk gate approved",),
         )
         with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
-            decision = self.brain.decide(context(authoritative_risk=approved))
+            decision = self.brain.decide(
+                context(authoritative_risk=approved, risk_decision_id=42)
+            )
         self.assertIs(decision.risk, approved)
+        self.assertEqual(decision.risk_decision_id, 42)
+        self.assertEqual(decision.as_dict()["risk_decision_id"], 42)
         self.assertIs(decision.command, DecisionCommand.TRADE)
         self.assertTrue(decision.execution_permitted)
 
