@@ -213,6 +213,8 @@ def test_theoretical_order_support_does_not_claim_an_unwired_execution_adapter()
     assert binance["submit"].status == provider_matrix.IMPLEMENTED
     assert binance["executions"].status == provider_matrix.IMPLEMENTED
     assert binance["fees"].status == provider_matrix.IMPLEMENTED
+    assert binance["pending_orders"].status == provider_matrix.IMPLEMENTED
+    assert "BinanceClient.fetch_orders" in binance["pending_orders"].evidence
 
 
 def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_adapter():
