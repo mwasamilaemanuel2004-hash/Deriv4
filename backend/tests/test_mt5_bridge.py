@@ -206,6 +206,8 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertIsNotNone(rules)
         self.assertEqual(rules.tick_size, money("0.00001", "tick"))
         self.assertEqual(rules.quantity_step, money("0.01", "step"))
+        self.assertEqual({item.value for item in rules.order_types}, {"market", "limit", "stop"})
+        self.assertEqual({item.value for item in rules.time_in_force}, {"gtc"})
         self.assertEqual(adapter.capabilities(), ())
         self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
         self.assertFalse(adapter.health().connected)
