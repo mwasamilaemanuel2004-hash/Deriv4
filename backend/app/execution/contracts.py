@@ -298,11 +298,21 @@ class VenueFill:
     raw: dict[str, object] = field(default_factory=dict)
 
     def validate(self) -> None:
+        numeric = {
+            "quantity": self.quantity,
+            "price": self.price,
+            "fee": self.fee,
+            "commission": self.commission,
+            "funding": self.funding,
+        }
+        for name, value in numeric.items():
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ExecutionContractError(f"fill {name} must be a finite Decimal")
         if self.quantity <= ZERO:
             raise ExecutionContractError("a fill needs a positive quantity")
         if self.price <= ZERO:
             raise ExecutionContractError("a fill needs a positive price")
-        if not self.provider_execution_id:
+        if not self.provider_execution_id.strip():
             raise ExecutionContractError("a fill needs a provider execution id")
 
     @property
@@ -319,8 +329,16 @@ class VenueOrderStatus:
     reason: str = ""
 
     def validate(self) -> None:
-        if self.filled_quantity < ZERO or self.remaining_quantity < ZERO:
-            raise ExecutionContractError("quantities cannot be negative")
+        if not self.provider_order_id.strip():
+            raise ExecutionContractError("a provider status needs an order id")
+        for name, value in (
+            ("filled_quantity", self.filled_quantity),
+            ("remaining_quantity", self.remaining_quantity),
+        ):
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ExecutionContractError(f"provider status {name} must be a finite Decimal")
+            if value < ZERO:
+                raise ExecutionContractError("quantities cannot be negative")
 
 
 @dataclass(frozen=True)
@@ -329,12 +347,26 @@ class VenuePosition:
     quantity: Decimal
     average_price: Decimal
 
+    def validate(self) -> None:
+        if not self.symbol.strip():
+            raise ExecutionContractError("a provider position needs a symbol")
+        for name, value in (("quantity", self.quantity), ("average_price", self.average_price)):
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ExecutionContractError(f"provider position {name} must be a finite Decimal")
+
 
 @dataclass(frozen=True)
 class VenueBalance:
     currency: str
     available: Decimal
     total: Decimal
+
+    def validate(self) -> None:
+        if not self.currency.strip():
+            raise ExecutionContractError("a provider balance needs a currency")
+        for name, value in (("available", self.available), ("total", self.total)):
+            if not isinstance(value, Decimal) or not value.is_finite():
+                raise ExecutionContractError(f"provider balance {name} must be a finite Decimal")
 
 
 @dataclass(frozen=True)
