@@ -16,6 +16,7 @@ from app.config import settings
 from app.execution.contracts import ExecutionCapability
 from app.execution.factory import describe_gateway
 from app.execution.providers import live_adapter_available
+from app.execution.providers import live_adapter_available
 from app.models import BrokerConnection, LiveActivation
 
 LIVE_CAPABLE = "LIVE_CAPABLE"
