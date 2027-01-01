@@ -89,7 +89,9 @@ def _test_evidence(venue: str) -> str:
             body = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if f'"{venue}"' in body or f"'{venue}'" in body:
+        names_provider = f'"{venue}"' in body or f"'{venue}'" in body
+        has_fake_server = any(marker in body for marker in ("ThreadingHTTPServer", "FakeVenue", "FakeServer"))
+        if names_provider and has_fake_server:
             return f"tests/{path.name}"
     return ""
 
