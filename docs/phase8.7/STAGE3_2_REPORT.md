@@ -134,4 +134,18 @@ The following follow-up commits were added after the previously cited green CI r
 
 These changes improve fail-closed behaviour and test coverage. They do not provide external provider verification, a deployed MT5 host, or production connector evidence. No status above is promoted to VERIFIED by these code changes alone.
 
+Additional current-head refinements that must also be included in the next CI run:
+
+- The single \`VENUES\` registry now contains all 35 named providers (16 crypto exchanges, 13 forex/CFD brokers and 6 platform/other routes); the former secondary catalogue is removed. Unimplemented providers have no accepted credential schema and are not presented as connected.
+- Connection-method inference now distinguishes REST, WebSocket, OAuth2, SDK, FIX, terminal, MCP, browser, manual and provider-approved NO_API. NO_API is not inferred from a generic "terminal" category; it is advertised only when the provider requirement explicitly documents MT5. cTrader OAuth2 is not incorrectly treated as NO_API.
+- MT5 account reads now include quote, positions and pending-order endpoints. Each requires an exact owner-selected \`connection_id\` and provider verification no older than 15 minutes. Providers without their own reader return \`capability_not_implemented\`.
+- The provider matrix now separates MT5 \`funding_costs\` (deal swap captured in fills) from account deposits/transfers/withdrawals, which remain NOT_IMPLEMENTED and prohibited for withdrawal execution.
+- MT5 catalogues six broker-listed market divisions (Forex, Crypto, Stocks, Commodities, Indices and Metals); only symbols returned by the selected terminal with valid symbol metadata can pass preflight.
+- MT5 instrument preflight now reads \`trade_mode\` and \`order_mode\`; disabled/close-only symbols are rejected, and long-only/short-only restrictions are enforced by \`OrderBuilder\` through \`InstrumentRules.allowed_sides\`.
+- The Windows bridge enforces a strong HMAC secret, timestamp window, durable one-time nonce, bounded request body, exact login/server/environment checks and deterministic client-order identity for market/pending submissions. It never automatically retries uncertain mutating requests.
+- The MT5 bridge package now declares its official Windows-only MetaTrader5 dependency in \`integrations/mt5_bridge/requirements.txt\`; the deployment contract specifies Python 3.11 x64, clock synchronization and durable nonce-store permissions.
+
+These are implementation and fixture-test changes only. The current head still has no CI check-run, so no new test, lint, type-check or migration result is claimed as passed.
+
+
 **Validation status:** a CI run on the exact current branch head is required before this stage can be closed. The earlier failed run was caused by a stale `CATALOGUED_ONLY` reference in `provider_matrix.py`; that reference has since been removed, but the fix is not considered validated until CI passes on the updated head.
