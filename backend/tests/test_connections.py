@@ -27,7 +27,7 @@ import support  # noqa: F401  (must be imported before app modules)
 from sqlalchemy import select
 
 from app.accounts import connections, venues
-from app.accounts.venues import VenueAccount
+from app.accounts.venues import VenueAccount, VenueUnavailable
 from app.database import SessionLocal
 from app.models import AuditEvent, BrokerConnection, TradingAccount, User
 
