@@ -252,8 +252,9 @@ class LiveApprovalTests(unittest.TestCase):
                 account=scoped,
                 approval=approval,
             )
-            self.assertEqual(db.query(Order).count(), 0)
         self.assertEqual(caught.exception.code, "live_not_activated")
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Order).count(), 0)
 
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
