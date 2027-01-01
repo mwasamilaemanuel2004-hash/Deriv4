@@ -74,6 +74,7 @@ class ConnectionView:
     connection_id: int
     status: str
     credential_hint: str
+    divisions: tuple[str, ...] = ()
     account_id: str | None = None
     trading_account_id: int | None = None
     currency: str | None = None
@@ -101,6 +102,7 @@ class ConnectionView:
             "venue": self.venue,
             "title": self.title,
             "division": self.division,
+            "divisions": list(self.divisions),
             "environment": self.environment,
             "label": self.label,
             "connection_id": self.connection_id,
@@ -274,6 +276,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         connection_id=row.id,
         status=_derive(row, now),
         credential_hint=str(metadata.get("credential_hint") or ""),
+        divisions=tuple(item.value for item in spec.market_divisions) if spec else (),
         account_id=_optional_str(metadata.get("account_id")),
         trading_account_id=_optional_int(metadata.get("trading_account_id")),
         currency=_optional_str(metadata.get("currency")),
