@@ -74,6 +74,7 @@ class ConnectionMethod(StrEnum):
     FIX = "FIX"
     WEBSOCKET = "WEBSOCKET"
     MANUAL = "MANUAL"
+    NO_API = "NO_API"
 
 
 @dataclass(frozen=True)
@@ -115,8 +116,8 @@ class Grant:
 def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
     if not spec.implemented:
         return (ConnectionMethod.MANUAL,)
-    if spec.group == "terminal":
-        return (ConnectionMethod.TERMINAL,)
+    if spec.group == "terminal" or "MT5" in spec.required_method:
+        return (ConnectionMethod.TERMINAL, ConnectionMethod.NO_API)
     return (ConnectionMethod.API,)
 
 
