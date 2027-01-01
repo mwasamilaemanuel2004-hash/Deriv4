@@ -1425,7 +1425,7 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         supports_orders=True,
         category="broker",
-        required_method="provider-specific API or terminal route must be confirmed for the selected AvaTrade entity",
+        required_method="provider-specific API route must be confirmed for the selected AvaTrade entity",
         blocker="Provider-specific authentication, account scope, order lifecycle and sandbox evidence are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
