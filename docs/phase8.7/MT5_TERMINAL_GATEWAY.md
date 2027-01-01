@@ -17,7 +17,8 @@ does not match the selected connection.
 - API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
 - Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
 - Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers. Account verification plus owner-scoped quote, positions and pending-order read endpoints are wired into the existing connection service.
-- Market and pending order, pending cancellation, position close, SL/TP modification and history bridge operations are implemented with broker pre-checks and volume/tick constraints. The account-scoped `Mt5AccountAdapter` wires submit, status, cancel and fill-capture methods, but its capability claims are empty and health is unverified; `LiveVenueAdapter` therefore refuses submission before any order reaches the terminal.
+- Market and pending order, pending cancellation, position close, SL/TP modification and history bridge operations are implemented with broker pre-checks and volume/tick constraints. The account-scoped `Mt5AccountAdapter` wires submit, status, cancel and fill-capture methods, but its capability claims are empty; `LiveVenueAdapter` therefore refuses submission before any order reaches the terminal.
+- The reference bridge currently serializes requests through one process-global MT5 terminal object and re-authenticates the exact login on each request. This is not yet the required one-worker/terminal-per-account deployment isolation. Production multi-account use remains `BLOCKED` until a dedicated worker/terminal is provisioned per account or an equivalent isolated worker supervisor is implemented and tested.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
 ## Required host
@@ -28,7 +29,7 @@ The official `MetaTrader5` Python package controls a running MetaTrader 5 termin
 2. The exact broker server name and a broker-issued demo account login and trading password.
 3. Python 3.11 x64 with the official MetaTrader5 package installed on that same Windows host (`pip install -r integrations/mt5_bridge/requirements.txt`).
 4. A dedicated OS service identity, encrypted secret storage, restricted outbound network access, host monitoring and controlled terminal updates.
-5. One isolated terminal session / gateway worker per broker account. A worker must not reuse another user's terminal session or credentials.
+5. One isolated terminal session / gateway worker per broker account. A worker must not reuse another user's terminal session or credentials. The current reference bridge is serialized but process-global, so it does not yet satisfy this production isolation gate.
 6. An authenticated, encrypted application-to-gateway channel. Do not expose the terminal or an unauthenticated bridge directly to the public internet.
 
 ## Required adapter lifecycle
