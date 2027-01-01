@@ -7,17 +7,18 @@ category, materiality and scenarios, and an unclassified item says so.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
 from app.enums import MarketDivision
-from app.models import User
+from app.models import AuditEvent, User
 from app.news import store
 from app.news.classify import default_divisions
 from app.news.contracts import (
@@ -74,24 +75,85 @@ def _item(body: AnalyzeIn) -> RawItem:
     )
 
 
+def _sec_audit_query():
+    return select(AuditEvent).where(
+        AuditEvent.action == "news_source_collect",
+        AuditEvent.resource_type == "news_source",
+        AuditEvent.resource_id == "sec_edgar",
+    )
+
+
+def _record_sec_attempt(
+    db: Session,
+    *,
+    actor_user_id: int,
+    outcome: str,
+    detail: dict[str, object],
+) -> None:
+    db.add(
+        AuditEvent(
+            actor_user_id=actor_user_id,
+            action="news_source_collect",
+            resource_type="news_source",
+            resource_id="sec_edgar",
+            outcome=outcome,
+            detail=detail,
+        )
+    )
+    db.commit()
+
+
 @router.get("/sources")
-def list_sources(_: Reader) -> dict[str, object]:
+def list_sources(db: Annotated[Session, Depends(get_db)], _: Reader) -> dict[str, object]:
     sources = news_sources.describe()
+    latest_attempt = db.execute(
+        _sec_audit_query().order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(1)
+    ).scalar_one_or_none()
+    latest_success = db.execute(
+        _sec_audit_query()
+        .where(AuditEvent.outcome == "success")
+        .order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
     sec_configured = bool(settings.sec_user_agent.strip() and settings.sec_company_cik.strip())
+    now = datetime.now(UTC)
+    success_at = latest_success.created_at if latest_success else None
+    if success_at is not None:
+        success_at = success_at.replace(tzinfo=UTC) if success_at.tzinfo is None else success_at.astimezone(UTC)
+    success_fresh = success_at is not None and now - success_at <= timedelta(hours=24)
     for source in sources:
-        if source["key"] == "company_disclosures" and sec_configured:
+        if source["key"] != "company_disclosures":
+            continue
+        if not sec_configured:
+            source["state"] = "credentials_missing"
+            source["notes"] = "SEC_USER_AGENT and SEC_COMPANY_CIK are required."
+        elif success_fresh and latest_attempt is not None and latest_attempt.outcome == "success":
+            source["state"] = "connected"
+            source["notes"] = "SEC EDGAR fetch succeeded within the last 24 hours."
+        else:
             source["state"] = "unavailable"
             source["notes"] = (
-                "SEC EDGAR is configured for operator-triggered collection; no successful deployment fetch has been verified."
+                "SEC EDGAR is configured but not currently verified; latest successful fetch "
+                "is absent, stale, or followed by a failed attempt."
             )
+        source["connected"] = source["state"] == "connected"
+        source["last_attempt_at"] = latest_attempt.created_at.isoformat() if latest_attempt else None
+        source["last_success_at"] = success_at.isoformat() if success_at else None
+        source["freshness"] = "unverified" if success_at is None else "fresh" if success_fresh else "stale"
+        source["last_error"] = (
+            latest_attempt.detail.get("error_code")
+            if latest_attempt is not None and latest_attempt.outcome != "success"
+            else None
+        )
+    connected = sum(1 for source in sources if source["connected"])
     return {
         "sources": sources,
         "summary": {
             "total": len(sources),
-            "connected": sum(1 for source in sources if source["connected"]),
+            "connected": connected,
             "note": (
-                "No source is verified connected. SEC EDGAR has an operator-triggered collector, but it remains unverified until configured and successfully fetched. Events can be "
-                "analysed when supplied, but nothing is fetched automatically."
+                "Only a successful, recent provider fetch is marked connected. "
+                "A missing or stale feed is never represented as a quiet market."
             ),
         },
     }
