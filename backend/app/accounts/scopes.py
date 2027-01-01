@@ -141,6 +141,8 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
         methods.append(ConnectionMethod.WEBSOCKET)
     if "stream" in required:
         methods.append(ConnectionMethod.STREAM)
+    if "sdk" in required:
+        methods.append(ConnectionMethod.SDK)
     if "fix" in required:
         methods.append(ConnectionMethod.FIX)
     return tuple(dict.fromkeys(methods)) or (ConnectionMethod.MANUAL,)
