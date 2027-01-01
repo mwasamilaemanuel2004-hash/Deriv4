@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import support  # noqa: F401
 
+import re
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -32,8 +33,10 @@ def test_no_api_module_reaches_a_venue_adapter():
 
 
 def test_no_api_module_calls_the_venue_gateway():
+    # Imports and attribute access only: a JSON key such as "live_gateways" is not a call.
+    pattern = re.compile(r"(?:from|import)\s+[\w.]*live_gateway\b|\blive_gateway\.")
     offenders = [
-        str(path.relative_to(BACKEND)) for path, text in _sources(API).items() if "live_gateway" in text
+        str(path.relative_to(BACKEND)) for path, text in _sources(API).items() if pattern.search(text)
     ]
     assert offenders == [], f"API modules call the venue gateway directly: {offenders}"
 
