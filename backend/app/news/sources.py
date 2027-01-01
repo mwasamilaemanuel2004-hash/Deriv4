@@ -70,6 +70,15 @@ _SOURCES: tuple[NewsSource, ...] = (
         notes="Read-only SEC EDGAR adapter is implemented; operator User-Agent and company CIK are required.",
     ),
     NewsSource(
+        key="macro_official",
+        display_name="European Central Bank official press releases",
+        tier=SourceTier.OFFICIAL,
+        state=SourceState.UNAVAILABLE,
+        kind="macro",
+        docs_url="https://www.ecb.europa.eu/home/html/rss.en.html",
+        notes="Official ECB RSS adapter is implemented; source remains unavailable until a recent successful deployment fetch is recorded.",
+    ),
+    NewsSource(
         key="market_news",
         display_name="Financial news wire",
         tier=SourceTier.PRIMARY_NEWS,
