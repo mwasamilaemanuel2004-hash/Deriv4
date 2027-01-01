@@ -217,6 +217,10 @@ def test_all_catalogued_brokers_and_exchanges_live_in_the_single_venue_registry(
     assert expected <= set(VENUES)
     assert len(VENUES) >= 35
     assert set(provider_matrix.provider_ids()) == set(VENUES)
+    for provider_id in expected:
+        spec = VENUES[provider_id]
+        assert spec.supports_orders is True, provider_id
+        assert spec.execution_adapter is False, provider_id
     assert len(provider_matrix.provider_ids()) == len(VENUES)
     for provider_id in expected:
         spec = VENUES[provider_id]
