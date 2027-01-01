@@ -596,6 +596,48 @@ class ReconciliationTests(GatewayTestCase):
             self.gateway.reconcile(db, provider="deriv", now=NOW)
         self.assertEqual(caught.exception.code, "venue_unknown")
 
+    def test_provider_reconciliation_requires_the_exact_connection(self) -> None:
+        adapter = LiveVenueAdapter(
+            "fake-provider",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: InstrumentRules(
+                symbol=symbol,
+                tick_size=Decimal("0.01"),
+                quantity_step=Decimal("0.0001"),
+                min_quantity=Decimal("0.0001"),
+                min_notional=Decimal("1"),
+            ),
+            health=VenueHealth(connected=True, reason="fixture"),
+        )
+        gateway = ExecutionGateway(adapters=(adapter,))
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            gateway.reconcile(
+                db,
+                provider="fake-provider",
+                user_id=self.user_id,
+                adapter=adapter,
+                now=NOW,
+            )
+        self.assertEqual(caught.exception.code, "connection_selection_required")
+
+    def test_provider_reconciliation_requires_owner_scope(self) -> None:
+        adapter = LiveVenueAdapter(
+            "fake-provider",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: InstrumentRules(
+                symbol=symbol,
+                tick_size=Decimal("0.01"),
+                quantity_step=Decimal("0.0001"),
+                min_quantity=Decimal("0.0001"),
+                min_notional=Decimal("1"),
+            ),
+            health=VenueHealth(connected=True, reason="fixture"),
+        )
+        gateway = ExecutionGateway(adapters=(adapter,))
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            gateway.reconcile(db, provider="fake-provider", adapter=adapter, now=NOW)
+        self.assertEqual(caught.exception.code, "user_scope_required")
+
     def test_the_report_is_persisted(self) -> None:
         self.submit()
         with SessionLocal() as db:
