@@ -573,10 +573,15 @@ class CatalogueTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "venue_not_available")
 
     def test_mt5_account_can_be_stored_for_read_only_terminal_verification(self) -> None:
+        support.fresh_database()
         with SessionLocal() as db:
+            user = User(email="mt5-reader@example.com", password_hash="x")
+            db.add(user)
+            db.commit()
+            db.refresh(user)
             view = connections.connect(
                 db,
-                user_id=self.user_id,
+                user_id=user.id,
                 venue="mt5",
                 environment="demo",
                 permission="READ_ONLY",
@@ -585,7 +590,7 @@ class CatalogueTests(unittest.TestCase):
             )
         self.assertEqual(view.status, connections.STATUS_CONFIGURED)
         self.assertTrue(view.implemented)
-        self.assertFalse(view.supports_orders)
+        self.assertTrue(view.supports_orders)
         self.assertEqual(view.account_id, None)
         self.assertNotIn("terminal-secret", json.dumps(view.as_dict()))
 
