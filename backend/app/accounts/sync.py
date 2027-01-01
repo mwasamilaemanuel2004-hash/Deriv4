@@ -1,9 +1,10 @@
 """Account state synchronisation.
 
 One job: read the provider's account, return what it actually said, and never write a placeholder when the provider fails.
-A risk snapshot is persisted only when the returned cash balances can be expressed in one quote currency without
-inventing a conversion or treating unpriced spot holdings as gross exposure. Other balances remain visible to the caller
-but the risk engine stays DATA_REQUIRED until pricing/positions are available.
+A risk snapshot is persisted only when cash, provider equity and gross exposure can be expressed in one quote currency
+without inventing a conversion. Crypto spot snapshots require quote-currency cash only; MT5 margin snapshots require
+provider equity plus complete positions whose profit currency matches the account currency. Other balances remain
+visible to the caller but the risk engine stays DATA_REQUIRED until pricing/positions are available.
 
 Spot holdings are balances, not derivative positions. This module therefore writes balances and deliberately does not
 invent `positions` rows for spot: a holding with no average price is not a position, and recording it as one would feed
@@ -14,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
