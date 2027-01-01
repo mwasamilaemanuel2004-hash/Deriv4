@@ -192,16 +192,30 @@ def _clean_label(label: str) -> str:
 
 
 def _row(
-    session: Session, user_id: int, venue: str, environment: str, label: str = ""
+    session: Session,
+    user_id: int,
+    venue: str,
+    environment: str,
+    label: str = "",
+    *,
+    connection_id: int | None = None,
 ) -> BrokerConnection | None:
-    return session.scalars(
-        select(BrokerConnection).where(
-            BrokerConnection.user_id == user_id,
-            BrokerConnection.provider == venue,
-            BrokerConnection.environment == environment,
-            BrokerConnection.label == label,
+    query = select(BrokerConnection).where(
+        BrokerConnection.user_id == user_id,
+        BrokerConnection.provider == venue,
+        BrokerConnection.environment == environment,
+    )
+    if connection_id is not None:
+        query = query.where(BrokerConnection.id == connection_id)
+    else:
+        query = query.where(BrokerConnection.label == label)
+    rows = list(session.scalars(query.order_by(BrokerConnection.id)))
+    if len(rows) > 1:
+        raise ConnectionError(
+            "connection_selection_required",
+            "multiple owned connections match this label; select one by connection_id",
         )
-    ).first()
+    return rows[0] if rows else None
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -334,6 +348,7 @@ def verify(
     venue: str,
     environment: str = "live",
     label: str = "",
+    connection_id: int | None = None,
     base_url: str | None = None,
     actor: str = "accounts.connections",
     now: datetime | None = None,
@@ -346,7 +361,9 @@ def verify(
     """
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
-    row = _row(session, user_id, venue, environment, _clean_label(label))
+    row = _row(
+        session, user_id, venue, environment, _clean_label(label), connection_id=connection_id
+    )
     if row is None or not row.encrypted_credentials:
         raise ConnectionError("connection_missing", f"no {venue} credentials are stored")
 
@@ -472,12 +489,15 @@ def disconnect(
     venue: str,
     environment: str = "live",
     label: str = "",
+    connection_id: int | None = None,
     actor: str = "accounts.connections",
     now: datetime | None = None,
 ) -> ConnectionView:
     """Forget a credential. The ciphertext is removed, not just hidden."""
     moment = now or datetime.now(UTC)
-    row = _row(session, user_id, venue, environment, _clean_label(label))
+    row = _row(
+        session, user_id, venue, environment, _clean_label(label), connection_id=connection_id
+    )
     if row is None:
         raise ConnectionError("connection_missing", f"no {venue} connection exists")
     row.encrypted_credentials = None
@@ -603,6 +623,7 @@ def rotate(
     environment: str = "live",
     label: str = "",
     credentials: Mapping[str, str],
+    connection_id: int | None = None,
 ) -> ConnectionView:
     """Replace a stored credential with a new one, through the same encryption service.
 
@@ -614,7 +635,9 @@ def rotate(
     missing = [field.name for field in spec.credential_fields if field.name not in cleaned]
     if missing:
         raise ConnectionError("credentials_incomplete", f"missing {', '.join(missing)}")
-    row = _row(session, user_id, venue, environment, _clean_label(label))
+    row = _row(
+        session, user_id, venue, environment, _clean_label(label), connection_id=connection_id
+    )
     if row is None:
         raise ConnectionError("connection_missing", f"no {venue} connection is stored")
     row.encrypted_credentials = encrypt_token(json.dumps(cleaned, sort_keys=True))
