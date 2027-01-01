@@ -18,6 +18,7 @@ const catalog = {
   skills: [
     { domain: "trading", label: "Trading intelligence", status: "implemented", state: "available", route_enabled: true, requires_approval: false, permissions: [], detail: "Orders remain behind Hard Risk." },
     { domain: "betting", label: "Betting", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: false, permissions: [], detail: "Blocked pending jurisdiction/legal review." },
+    { domain: "ecommerce", label: "E-commerce and dropshipping", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: true, permissions: [], detail: "No product or store workflow is registered." },
   ],
   modes: [
     {
