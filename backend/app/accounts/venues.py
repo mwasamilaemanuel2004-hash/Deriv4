@@ -956,6 +956,7 @@ VENUES: dict[str, VenueSpec] = {
     "okx": VenueSpec(
         venue="okx",
         title="OKX",
+        supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://www.okx.com",
         credential_fields=(
@@ -970,6 +971,7 @@ VENUES: dict[str, VenueSpec] = {
     "bybit": VenueSpec(
         venue="bybit",
         title="Bybit",
+        supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.bybit.com",
         credential_fields=(
@@ -983,6 +985,7 @@ VENUES: dict[str, VenueSpec] = {
     "coinbase": VenueSpec(
         venue="coinbase",
         title="Coinbase Advanced Trade",
+        supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.coinbase.com",
         credential_fields=(
@@ -996,6 +999,7 @@ VENUES: dict[str, VenueSpec] = {
     "mexc": VenueSpec(
         venue="mexc",
         title="MEXC",
+        supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.mexc.com",
         credential_fields=(
@@ -1009,6 +1013,7 @@ VENUES: dict[str, VenueSpec] = {
     "kraken": VenueSpec(
         venue="kraken",
         title="Kraken",
+        supports_orders=True,
         division=MarketDivision.CRYPTO,
         base_url="https://api.kraken.com",
         credential_fields=(
@@ -1025,6 +1030,7 @@ VENUES: dict[str, VenueSpec] = {
     "oanda": VenueSpec(
         venue="oanda",
         title="OANDA",
+        supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="https://api-fxtrade.oanda.com",
         credential_fields=(CredentialField("token", "Account token"),),
@@ -1042,11 +1048,12 @@ VENUES: dict[str, VenueSpec] = {
     "exness": VenueSpec(
         venue="exness",
         title="Exness",
+        supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="",
         implemented=False,
         category="forex",
-        required_method="Exness Trading API (account id, API key, secret, gateway discovery)",
+        required_method="Broker-approved MT5 terminal bridge or provider-documented API where offered",
         blocker=(
             "Exness publishes a Trading API with request signing and gateway/access-point "
             "resolution that is not implemented here, and no credentials have been "
@@ -1057,11 +1064,12 @@ VENUES: dict[str, VenueSpec] = {
     "weltrade": VenueSpec(
         venue="weltrade",
         title="Weltrade",
+        supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="",
         implemented=False,
         category="forex",
-        required_method="broker-approved API or MT4/MT5 bridge",
+        required_method="broker-approved MT5 terminal bridge or provider-documented API; MT4 is out of scope",
         blocker=(
             "No public retail API is documented for Weltrade. Connecting it needs either a "
             "broker-approved API agreement or the terminal bridge below."
@@ -1070,11 +1078,12 @@ VENUES: dict[str, VenueSpec] = {
     "icmarkets": VenueSpec(
         venue="icmarkets",
         title="IC Markets",
+        supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="",
         implemented=False,
         category="forex",
-        required_method="cTrader Open API (OAuth2) or MT4/MT5 bridge",
+        required_method="cTrader Open API (OAuth2) or broker-approved MT5 terminal bridge",
         blocker=(
             "IC Markets is reached through cTrader or MT5, both of which need a terminal "
             "gateway. No retail REST API is documented for direct use."
@@ -1083,6 +1092,7 @@ VENUES: dict[str, VenueSpec] = {
     "pepperstone": VenueSpec(
         venue="pepperstone",
         title="Pepperstone",
+        supports_orders=True,
         division=MarketDivision.FOREX,
         base_url="",
         implemented=False,
@@ -1144,6 +1154,7 @@ VENUES: dict[str, VenueSpec] = {
     "ibkr": VenueSpec(
         venue="ibkr",
         title="Interactive Brokers",
+        supports_orders=True,
         division=MarketDivision.STOCKS,
         base_url="",
         implemented=False,
