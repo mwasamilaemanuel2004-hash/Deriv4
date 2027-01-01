@@ -271,3 +271,139 @@ def plan_backtest_review(symbol: str) -> TeamPlan:
             ),
         ),
     )
+
+@dataclass(frozen=True)
+class ObjectivePlan:
+    """A bounded, deterministic decomposition across the existing supervisor chains."""
+
+    objective: str
+    symbol: str
+    selected_supervisors: tuple[str, ...]
+    plans: tuple[TeamPlan, ...]
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "objective": self.objective,
+            "symbol": self.symbol,
+            "selected_supervisors": list(self.selected_supervisors),
+            "plans": [plan.as_dict() for plan in self.plans],
+            "execution_permitted": False,
+        }
+
+
+@dataclass(frozen=True)
+class CoordinatedReport:
+    """Combined read/research result from independent supervisor chains."""
+
+    objective: str
+    symbol: str
+    reports: tuple[SupervisorReport, ...]
+
+    @property
+    def executed(self) -> bool:
+        return False
+
+    def as_dict(self) -> dict[str, object]:
+        tasks = [
+            {"supervisor": report.supervisor, **task.as_dict()}
+            for report in self.reports
+            for task in report.reports
+        ]
+        refusals = [
+            {"supervisor": report.supervisor, **refusal.as_dict()}
+            for report in self.reports
+            for refusal in report.refusals
+        ]
+        return {
+            "supervisor": MOTHER_BRAIN,
+            "objective": self.objective,
+            "symbol": self.symbol,
+            "tasks": tasks,
+            "refusals": refusals,
+            "selected_supervisors": [report.supervisor for report in self.reports],
+            "note": (
+                "Objective decomposition selected existing supervisor chains. "
+                "Every task remains policy-bounded and produces proposals only; no order was executed."
+            ),
+            "executed": self.executed,
+            "execution_permitted": False,
+        }
+
+
+def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
+    """Select relevant existing teams from an objective without granting new authority.
+
+    This first adaptive planner is intentionally deterministic and inspectable. It
+    chooses among registered chains; it does not invent agents, tools or permissions.
+    A trading/market/quant review always includes the independent risk-review chain.
+    """
+
+    clean_objective = objective.strip()
+    clean_symbol = symbol.strip()
+    if len(clean_objective) < 8:
+        raise DelegationError("an objective must contain at least 8 characters")
+    if not clean_symbol:
+        raise DelegationError("an objective needs an instrument symbol")
+
+    text = clean_objective.casefold()
+    market_terms = (
+        "market", "technical", "chart", "price", "trend", "support", "resistance",
+        "volatility", "liquidity", "forex", "crypto", "deriv", "stock", "gold",
+        "instrument", "symbol",
+    )
+    quant_terms = (
+        "quant", "statistical", "probability", "model", "backtest", "regime",
+        "optimisation", "optimization", "indicator", "portfolio", "correlation",
+        "strategy", "forecast", "research",
+    )
+    risk_terms = (
+        "risk", "capital", "exposure", "drawdown", "margin", "loss", "leverage",
+        "stop", "safety", "trade", "execution", "order", "position",
+    )
+
+    market_requested = any(term in text for term in market_terms)
+    quant_requested = any(term in text for term in quant_terms)
+    risk_requested = any(term in text for term in risk_terms)
+
+    selected: list[str] = []
+    if market_requested:
+        selected.append("market_supervisor")
+    if quant_requested:
+        selected.append("quant_supervisor")
+    if risk_requested or market_requested or quant_requested:
+        selected.append("risk_supervisor")
+    if not selected:
+        selected = ["market_supervisor", "quant_supervisor", "risk_supervisor"]
+
+    builders = {
+        "market_supervisor": plan_market_review,
+        "quant_supervisor": plan_research_review,
+        "risk_supervisor": plan_risk_view,
+    }
+    plans: list[TeamPlan] = []
+    for supervisor_id in ("market_supervisor", "quant_supervisor", "risk_supervisor"):
+        if supervisor_id not in selected:
+            continue
+        base = builders[supervisor_id](clean_symbol)
+        plans.append(
+            TeamPlan(
+                supervisor=base.supervisor,
+                objective=f"{clean_objective} — {base.objective}",
+                assignments=base.assignments,
+            )
+        )
+    return ObjectivePlan(
+        objective=clean_objective,
+        symbol=clean_symbol,
+        selected_supervisors=tuple(plan.supervisor for plan in plans),
+        plans=tuple(plans),
+    )
+
+
+def delegate_objective(objective: str, symbol: str) -> CoordinatedReport:
+    """Run the selected independent chains through their existing policy-enforced runtimes."""
+
+    plan = decompose_objective(objective, symbol)
+    reports = tuple(Supervisor(item.supervisor).delegate(item) for item in plan.plans)
+    return CoordinatedReport(objective=plan.objective, symbol=plan.symbol, reports=reports)
+
