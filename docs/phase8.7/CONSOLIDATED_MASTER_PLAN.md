@@ -8,6 +8,10 @@ This file exists because the owner's complaint was correct: work was being propo
 different documents disagreed about what already exists. **Nothing new gets built until this list is agreed.** No new
 branch, no new PR, no fifth opinion.
 
+## 0. Canonical execution tracker
+
+The single stage-by-stage status register is [`STAGE_TRACKER.md`](STAGE_TRACKER.md). Update it with exact commit, test and CI evidence whenever a stage changes. This master plan remains the scope and architecture source; the tracker is the current delivery-status source. If they disagree, record the discrepancy and reconcile it rather than silently choosing a status.
+
 ## 0. Rules this plan follows
 
 1. One branch, one PR per stage. Not one PR per idea.
