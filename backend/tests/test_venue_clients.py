@@ -55,7 +55,7 @@ class BinanceOpenOrderReadTests(unittest.TestCase):
         self.assertEqual(signature, expected)
 
     def test_open_orders_server_failure_is_not_an_empty_list(self) -> None:
-        with patch("app.accounts.venues._request", return_value=(503, {"msg": "offline"})):
+        with patch("app.accounts.venues._request", return_value=(503, {"msg": "offline"})):  # noqa: SIM117 - preserve explicit context lifetime
             with self.assertRaises(venues.VenueUnavailable):
                 venues.BinanceClient().fetch_orders({"api_key": "key", "api_secret": "secret"})
 
