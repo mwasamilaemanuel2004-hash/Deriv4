@@ -8,6 +8,7 @@ from unittest.mock import patch
 import support  # noqa: F401
 
 from app.accounts.sync import sync_account_state
+from app.execution.credentials import CredentialUnavailable
 from app.database import SessionLocal
 from app.models import BrokerConnection, PortfolioSnapshot, TradingAccount, User
 
@@ -131,14 +132,19 @@ class AccountSyncTests(unittest.TestCase):
             )
             db.add(other)
             db.commit()
-            with self.assertRaises(Exception) as caught:
-                sync_account_state(
-                    db,
-                    user_id=self.user_id,
-                    venue="mt5",
-                    environment="live",
-                    strategy_key="test",
-                )
+            scoped = SimpleNamespace(
+                context=SimpleNamespace(connection_id=other.id),
+                adapter=_Adapter(currency_profit="USD"),
+            )
+            with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+                with self.assertRaises(CredentialUnavailable) as caught:
+                    sync_account_state(
+                        db,
+                        user_id=self.user_id,
+                        venue="mt5",
+                        environment="live",
+                        strategy_key="test",
+                    )
         self.assertEqual(getattr(caught.exception, "code", None), "trading_account_unmapped")
 
 
