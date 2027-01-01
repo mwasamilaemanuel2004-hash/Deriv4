@@ -186,8 +186,13 @@ def evaluate(
             else "no credential stored",
         },
         "trading_permission": {
-            "passed": permission in TRADING_PERMISSIONS,
-            "detail": f"credential permission is {permission}",
+            "passed": permission in TRADING_PERMISSIONS and bool(
+                row is not None and row.metadata_json and row.metadata_json.get("can_trade") is True
+            ),
+            "detail": (
+                f"connection permission is {permission}; provider reports can_trade="
+                f"{bool(row is not None and row.metadata_json and row.metadata_json.get('can_trade') is True)}"
+            ),
         },
         "authentication_verified": {
             "passed": health_view.get("status") in _HEALTHY and not health_view.get("stale", True),
