@@ -226,8 +226,9 @@ class Mt5BridgeContractTests(unittest.TestCase):
             idempotency_key="mt5-unverified-order",
             provider="mt5",
         )
-        with self.assertRaises(NoEligibleVenue):
+        with self.assertRaises(NoEligibleVenue) as caught:
             ExecutionRouter((adapter,)).route(intent)
+        self.assertIn("verified_order_submission", caught.exception.rejected["mt5"])
         self.assertFalse(adapter.health().connected)
 
     def test_mt5_active_pending_order_reports_partial_fill_from_remaining_lots(self):
