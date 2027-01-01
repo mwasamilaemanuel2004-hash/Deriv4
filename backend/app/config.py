@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     #: Mother Brain may route decisions to the live gateway only when the operator turns both switches on.
     mother_brain_live_routing: bool = False
 
+    # Official SEC EDGAR read-only filings adapter. Empty means unavailable.
+    sec_user_agent: str = ""
+    sec_company_cik: str = ""
+    sec_timeout_seconds: float = Field(default=8.0, ge=0.5, le=20.0)
+
     # Venue connectivity. Empty means "not configured", never "enabled": a connector with no
     # credential stays unavailable and says so.
     bybit_demo_url: str = "https://api-demo.bybit.com"
