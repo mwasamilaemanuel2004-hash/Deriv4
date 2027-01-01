@@ -409,7 +409,7 @@ def submit_order(
             intent=intent,
             risk_context=risk_context,
             approval=approval,
-            account=scoped_account
+            account=scoped_account,
         )
     except GatewayError as exc:
         status = 409 if exc.code in {"live_disabled", "mode_not_executing"} else 400
