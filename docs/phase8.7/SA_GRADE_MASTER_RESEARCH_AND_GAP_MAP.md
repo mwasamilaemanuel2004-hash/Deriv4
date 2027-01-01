@@ -367,3 +367,13 @@ Commits:
 - `205d356`, `8c13313`, `f65f307` — owner-scoped agent history/detail APIs, correlation response and cross-user privacy tests.
 
 This is an application-level ownership fix; it does not replace database row-level security in a future multi-tenant deployment. Exact-head CI and test execution remain outstanding.
+
+
+## 15. Provider response binding and backtesting coordination correction
+
+- `4cf33bd` fixes the objective planner's omission of the existing backtesting supervisor from plan construction. Detection alone no longer creates a false selected-team claim.
+- `440cb5e` binds refresh/cancel responses to the exact persisted provider order ID and validates provider-reported quantities before state transitions.
+- `440cb5e` converts provider position-read exceptions into critical reconciliation discrepancies, never a clean or zero-position result.
+- `5bffc8b`, `c27be1f` add regression tests for these cases.
+
+These tests are added but not executed on the latest branch head. Exact-head CI remains UNVERIFIED. Provider sandbox credentials, Windows MT5 host/demo evidence, and unimplemented provider-specific OAuth2/FIX/MCP/browser/cTrader paths remain external or implementation blockers; no live capability is promoted.
