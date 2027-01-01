@@ -359,7 +359,7 @@ def evaluate_order(
             side=side,
             quantity=ZERO,
             profile=profile,
-            detail={"error": str(error)},
+            detail={"account_id": account_id, "connection_id": connection_id, "error": str(error)},
             now=moment,
         )
 
