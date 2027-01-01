@@ -52,17 +52,23 @@ def test_every_venue_in_the_registry_appears_exactly_once():
         assert venue.venue in ids
 
 
-def test_the_matrix_agrees_with_the_venue_spec_it_derives_from():
+def test_catalogue_order_support_never_fabricates_execution_gateway_capability():
+    from app.execution.factory import describe_gateway
+
+    gateway = describe_gateway()
     for venue in VENUES.values():
         rows = {row.capability: row for row in provider_matrix.matrix(venue.venue)}
-        # A provider's theoretical order capability is not proof that this repository ships its adapter.
-        expected = provider_matrix.IMPLEMENTED if venue.venue == "binance" else provider_matrix.NOT_IMPLEMENTED
-        assert rows["submit"].status == expected, venue.venue
+        claims = set(gateway.get("capabilities", {}).get(venue.venue, []))
+        if "verified_order_submission" in claims:
+            assert rows["submit"].status == provider_matrix.VERIFIED, venue.venue
+        elif "verified_sandbox_submission" in claims:
+            assert rows["submit"].status == provider_matrix.TESTED, venue.venue
+        else:
+            assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED, venue.venue
         expected_adapter = (
             provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
         )
         assert rows["adapter_code"].status == expected_adapter, venue.venue
-
 
 def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     rows = {row.capability: row for row in provider_matrix.matrix("kucoin")}
@@ -157,3 +163,16 @@ def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_ada
     for provider_id in provider_matrix.provider_ids():
         rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
         assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
+
+
+def test_deriv_websocket_is_not_misreported_as_rest():
+    methods = provider_matrix.connection_methods(VENUES["deriv"])
+    assert methods["API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert methods["WEBSOCKET"]["status"] == provider_matrix.IMPLEMENTED
+
+
+def test_funding_is_not_claimed_unavailable_at_provider_level():
+    for provider in provider_matrix.provider_ids():
+        row = next(item for item in provider_matrix.matrix(provider) if item.capability == "funding")
+        assert row.status == provider_matrix.NOT_IMPLEMENTED
+        assert "withdrawals remain disabled" in row.evidence
