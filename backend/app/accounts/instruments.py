@@ -79,7 +79,9 @@ class Snapshot:
         moment = now or datetime.now(UTC)
         moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
         if self.expires_at is not None:
-            expiry = self.expires_at.replace(tzinfo=UTC) if self.expires_at.tzinfo is None else self.expires_at
+            expiry = (
+                self.expires_at.replace(tzinfo=UTC) if self.expires_at.tzinfo is None else self.expires_at
+            )
             return moment >= expiry
         return self.age(moment) > ttl
 
@@ -243,7 +245,11 @@ def load(session: Session, venue: str) -> Snapshot | None:
             fetched = row.rules_fetched_at
     if not rules or fetched is None:
         return None
-    expiries = [row.rules_expires_at for row in rows if row.rules_fetched_at is not None and row.rules_expires_at is not None]
+    expiries = [
+        row.rules_expires_at
+        for row in rows
+        if row.rules_fetched_at is not None and row.rules_expires_at is not None
+    ]
     expires_at = min(expiries) if expiries else None
     return Snapshot(venue=venue, fetched_at=fetched, rules=rules, expires_at=expires_at)
 
