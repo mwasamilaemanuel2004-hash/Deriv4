@@ -77,3 +77,8 @@ This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mot
 - The response and audit record explicitly label the context as `caller_supplied_advisory`, the authority as `mother_brain_process_singleton`, and the result as advisory-only.
 - `70b3b24` tests the returned authority labels and proves a request cannot raise its own max-position limit to override the process Risk Guardian.
 - This is still a read-only advisory endpoint, not a trusted market context resolver or an order-path integration.
+
+
+### No synthetic risk context
+- `185587f` makes the Mother Brain risk context optional only when an authoritative RiskDecision is supplied. If neither exists, the decision fails closed instead of inventing a placeholder risk context.
+- `b52f614` tests reuse of the exact authoritative approval with no second context and refusal when both sources are absent.
