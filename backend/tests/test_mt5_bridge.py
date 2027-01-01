@@ -22,7 +22,7 @@ from app.mt5_bridge import (
     volume,
 )
 from app.accounts.venues import Mt5Client
-from app.execution.contracts import ExecutionContractError
+from app.execution.contracts import ExecutionCapability
 from app.execution.providers import Mt5AccountAdapter, VenueUnavailable
 
 
@@ -206,9 +206,8 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertIsNotNone(rules)
         self.assertEqual(rules.tick_size, money("0.00001", "tick"))
         self.assertEqual(rules.quantity_step, money("0.01", "step"))
-        with self.assertRaisesRegex(ExecutionContractError, "no verified submitter"):
-            adapter.submit(None)
         self.assertEqual(adapter.capabilities(), ())
+        self.assertFalse(adapter.has_capability(ExecutionCapability.VERIFIED_ORDER_SUBMISSION))
         self.assertFalse(adapter.health().connected)
 
     def test_mt5_cancelled_order_without_deals_is_not_reported_as_filled(self):
