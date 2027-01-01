@@ -10,4 +10,5 @@ pwdlib[argon2]>=0.2,<1
 PyJWT>=2.9,<3
 cryptography>=50,<52
 websockets>=13,<16
+defusedxml>=0.7.1,<1
 pyarrow>=23,<24
