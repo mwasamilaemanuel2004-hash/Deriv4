@@ -304,7 +304,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         def symbol_info(self, symbol):
             from types import SimpleNamespace
 
-            return SimpleNamespace(volume_min=0.01, volume_max=100.0, volume_step=0.01)
+            return SimpleNamespace(volume_min=0.01, volume_max=100.0, volume_step=0.01, trade_tick_size=0.01)
 
         def symbol_info_tick(self, symbol):
             from types import SimpleNamespace
