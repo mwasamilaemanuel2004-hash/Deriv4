@@ -35,7 +35,7 @@ MT4 remains documented as `OUT_OF_SCOPE` for audit only and is filtered from the
 | Handle old rows safely | Legacy rows are backfilled only when exactly one matching connection exists. Ambiguous health becomes UNKNOWN; ambiguous or orphaned active activation is disabled. |
 | Avoid false adapter readiness | Readiness checks the account-scoped adapter availability, not only the process-global gateway registry. A regression test covers this distinction. |
 
-Account-state synchronization also selects `TradingAccount.connection_id` exactly; it never selects the first account for a user. When balances contain mixed assets without a trusted quote conversion, the read result is returned but no fabricated equity/gross-exposure snapshot is written. The risk engine remains `DATA_REQUIRED` until the provider supplies a complete, comparable state.
+Account-state synchronization also selects `TradingAccount.connection_id` exactly; it never selects the first account for a user. Mixed assets are never summed into a fabricated exposure. Crypto cash-only snapshots require one quote asset, a successful signed open-orders read with no open orders, and no unexplained locked quote funds; non-quote assets remain `DATA_REQUIRED` until priced. MT5 risk snapshots require provider equity plus complete positions and pending orders whose profit currency matches the account currency; remaining pending-order notional is included. Cross-currency or incomplete positions/orders remain visible as read data while the risk engine stays `DATA_REQUIRED`.
 
 ## 3. Provider and connection methods
 
