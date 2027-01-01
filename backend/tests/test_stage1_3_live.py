@@ -218,6 +218,7 @@ class LiveReadinessTests(unittest.TestCase):
     def setUp(self) -> None:
         support.fresh_database()
         factory.get_gateway.cache_clear()
+        self._connection_count = 0
         self.token = self.register(f"live-{self._testMethodName}@example.com")
 
     def tearDown(self) -> None:
@@ -234,23 +235,40 @@ class LiveReadinessTests(unittest.TestCase):
                 db.flush()
                 assign_role(db, response.json()["user"]["id"], role)
                 db.commit()
+        self.user_id = int(response.json()["user"]["id"])
         return str(response.json()["access_token"])
 
     def headers(self, token: str | None = None) -> dict[str, str]:
         return {"Authorization": f"Bearer {token or self.token}"}
 
     def store(self, permission: str = "FULL_TRADING") -> None:
+        self._connection_count += 1
+        label = f"live-{self._connection_count}"
         response = self.client.post(
             "/api/connections",
             headers=self.headers(),
             json={
                 "venue": "binance",
                 "environment": "live",
+                "label": label,
                 "permission": permission,
                 "credentials": {"api_key": API_KEY, "api_secret": API_SECRET},
             },
         )
         self.assertEqual(response.status_code, 201, response.text)
+        connection_id = int(response.json()["connection_id"])
+        with SessionLocal() as db:
+            db.add(
+                TradingAccount(
+                    user_id=self.user_id,
+                    connection_id=connection_id,
+                    account_type="LIVE",
+                    login_id=f"readiness-{connection_id}",
+                    currency="USDT",
+                    encrypted_token="",
+                )
+            )
+            db.commit()
 
     def test_an_api_key_alone_is_not_live_verified(self):
         self.store()
