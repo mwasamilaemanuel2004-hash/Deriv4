@@ -104,6 +104,23 @@ class MotherBrainTests(unittest.TestCase):
             ["data", "intelligence", "strategy", "hard_risk", "execution"],
         )
 
+    def test_operator_emergency_path_reuses_the_authoritative_risk_decision(self) -> None:
+        emergency = RiskDecision(
+            verdict=RiskVerdict.EMERGENCY_STOP,
+            approved_size=Decimal("0"),
+            reasons=("shared kill-switch decision",),
+        )
+        with patch.object(self.brain.guardian, "evaluate", side_effect=AssertionError("second risk evaluation")):
+            decision = self.brain.decide(
+                context(
+                    operator_command=DecisionCommand.PAUSE,
+                    authoritative_risk=emergency,
+                )
+            )
+        self.assertIs(decision.risk, emergency)
+        self.assertIs(decision.command, DecisionCommand.EMERGENCY_MODE)
+        self.assertFalse(decision.execution_permitted)
+
     def test_unusable_data_waits(self) -> None:
         decision = self.brain.decide(context(data=DataQuality.unavailable("provider disconnected")))
 
