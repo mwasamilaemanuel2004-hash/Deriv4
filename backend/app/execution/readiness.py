@@ -6,6 +6,7 @@ account owner set explicitly. `LIVE_BLOCKED` carries the reason so an operator c
 
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -67,6 +68,26 @@ def _activation(
             LiveActivation.connection_id == connection_id,
         )
     ).scalar_one_or_none()
+
+
+def _terminal_bridge_configured(environment: str) -> bool:
+    url = (
+        settings.mt5_demo_bridge_url
+        if environment == "demo"
+        else settings.mt5_live_bridge_url
+    )
+    secret = settings.mt5_bridge_secret
+    if not url or not secret or len(secret) < 32:
+        return False
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return False
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return False
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        return False
+    return parsed.scheme == "https" or parsed.hostname in {"localhost", "127.0.0.1", "::1"}
 
 
 def evaluate(
@@ -154,29 +175,11 @@ def evaluate(
             ),
         },
         "terminal_bridge_configured": {
-            "passed": (
-                venue != "mt5"
-                or bool(
-                    settings.mt5_bridge_secret
-                    and (
-                        settings.mt5_demo_bridge_url
-                        if environment == "demo"
-                        else settings.mt5_live_bridge_url
-                    )
-                )
-            ),
+            "passed": venue != "mt5" or _terminal_bridge_configured(environment),
             "detail": (
-                "MT5 bridge URL and shared HMAC secret are configured for this environment"
-                if venue != "mt5"
-                or bool(
-                    settings.mt5_bridge_secret
-                    and (
-                        settings.mt5_demo_bridge_url
-                        if environment == "demo"
-                        else settings.mt5_live_bridge_url
-                    )
-                )
-                else "configure the environment-specific MT5 bridge URL and MT5_BRIDGE_SECRET"
+                "MT5 bridge URL uses HTTPS (or loopback HTTP) and a 32+ character HMAC secret is configured"
+                if venue != "mt5" or _terminal_bridge_configured(environment)
+                else "configure a secure environment-specific MT5 bridge URL and a 32+ character MT5_BRIDGE_SECRET"
             ),
         },
         "credentials_stored": {
