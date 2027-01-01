@@ -89,7 +89,7 @@ jobs:
         working-directory: backend
         run: |
           ruff check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py tests/test_api_super_agent.py
-          ruff format --check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py
+          ruff format --check app/workers/handlers.py app/super_agent/catalog.py app/super_agent/buddy.py app/api/super_agent.py tests/test_learning_evidence_gate.py tests/test_buddy_domains.py tests/test_api_super_agent.py
 
       - name: Dataset provenance gate tests
         working-directory: backend
