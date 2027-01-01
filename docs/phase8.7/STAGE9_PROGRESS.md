@@ -1,28 +1,25 @@
 # Stage 9 — Platform builds and installability
 
-**State:** `PLANNED / PARTIAL`  
+**State:** `IMPLEMENTED / TESTS_ADDED / CI_PENDING / PARTIAL`  
 **Inspection date:** 2027-01-01
 
 ## Existing frontend delivery surface
 
-- Vite build, TypeScript build, Vitest, ESLint, typecheck and bundle-secret check scripts are declared in `frontend/package.json`.
-- `frontend/public/manifest.webmanifest` existed with an empty `icons` array.
-- `frontend/public/sw.js` already provided an offline shell and intentionally did not cache API responses. This is important for a trading terminal: offline account data must not be presented as fresh.
-- `frontend/index.html` had duplicate theme metadata and generic Deriv4 title/description.
+- Vite build, TypeScript build, Vitest, ESLint, typecheck and bundle-secret check scripts.
+- PWA manifest, scalable SVG icon, app metadata and offline shell.
+- Service worker intentionally excludes API responses to avoid presenting stale account/trading data as fresh.
 
 ## Implemented in this increment
 
-- Added `frontend/public/icons/mwasa-ai.svg`.
-- Updated the manifest with stable app identity, scope, standalone display and the scalable icon.
-- Updated document title, description, theme metadata, favicon and Apple touch icon.
-- Bumped the service-worker shell cache and included the manifest/icon in the offline shell cache. API responses remain excluded.
+- Added `frontend/scripts/check-pwa.mjs`, a deterministic contract check for product identity, root scope/start URL, standalone display, icon declarations/assets, HTML manifest/icon links, offline shell inclusion and the API-cache exclusion.
+- Added `npm run check:pwa` and wired it into the frontend CI job after the bundle-secret scan.
+- No dependency was added and no signing key, binary package or platform artifact was fabricated.
 
-## Still open
+## Remaining acceptance gates
 
-- Browser installability and Lighthouse/PWA audit on a built deployment.
-- Confirm Apple touch icon compatibility and provide raster 180/192/512 variants if required by target browsers/stores.
-- Android/iOS packaging route, signing keys, reproducible artifacts, store metadata and physical-device installation.
-- Windows/macOS desktop packaging, signing and install tests.
-- CI build/test/lint/typecheck/bundle-secret results on the exact current head.
+- Run the PWA contract check on CI and run a browser installability audit against a built deployment.
+- Verify platform-specific icon requirements; add raster 180/192/512 assets if required by target browser/store packaging.
+- Produce reproducible signed Android, iOS, Windows and macOS artifacts using the approved signing infrastructure.
+- Install and test on physical devices. Source code and a successful web build are not proof of APK/IPA/desktop installation.
 
-**Acceptance:** PWA metadata changes are IMPLEMENTED, not yet VERIFIED as installable. Android, iOS and desktop builds remain PLANNED until reproducible signed artifacts and device evidence exist. No APK/IPA/desktop package is claimed.
+**Acceptance:** PWA contract validation is implemented and pending CI; native packaging and physical-device validation remain PLANNED / DATA_REQUIRED.
