@@ -13,6 +13,7 @@ from html import unescape
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
+
 from defusedxml import ElementTree
 from defusedxml.common import DefusedXmlException
 
