@@ -209,6 +209,30 @@ export function ConnectionsPanel() {
     }
   }
 
+  async function checkHealth() {
+    if (!stored) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await api<{ status: string }>(
+        `/connections/${active?.venue}/${environment}/health/check?connection_id=${stored.connection_id}`,
+        { method: "POST" },
+      );
+      await load();
+      setNotice({
+        tone: result.status === "CONNECTED" ? "success" : "error",
+        text: `Connection #${stored.connection_id} health: ${result.status}.`,
+      });
+    } catch (reason) {
+      setNotice({
+        tone: "error",
+        text: reason instanceof Error ? reason.message : "Connection health check could not run.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function disconnect() {
     if (!active) return;
     setBusy(true);
@@ -388,6 +412,9 @@ export function ConnectionsPanel() {
                 </button>
                 <button className="button subtle" aria-busy={busy} disabled={busy || !stored} onClick={verify}>
                   <PlugZap size={15} /> Verify with venue
+                </button>
+                <button className="button subtle" aria-busy={busy} disabled={busy || !stored} onClick={checkHealth}>
+                  <PlugZap size={15} /> Check connection health
                 </button>
                 <button className="button danger" aria-busy={busy} disabled={busy || !stored} onClick={disconnect}>
                   <Trash2 size={15} /> Disconnect
