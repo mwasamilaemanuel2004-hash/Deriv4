@@ -644,12 +644,13 @@ class ProviderFailureSafetyTests(GatewayTestCase):
                     db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
                 )
         self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
-        self.assertIn("cancel was not confirmed", [
-            event.reason
-            for event in SessionLocal().scalars(
-                select(OrderEvent).where(OrderEvent.order_id == outcome.order.id)
+        with SessionLocal() as db:
+            event = db.scalar(
+                select(OrderEvent)
+                .where(OrderEvent.order_id == outcome.order.id)
+                .order_by(OrderEvent.id.desc())
             )
-        ][-1])
+        self.assertIn("cancel was not confirmed", event.reason)  # type: ignore[union-attr]
 
 
 class ReconciliationTests(GatewayTestCase):
