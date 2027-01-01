@@ -165,7 +165,16 @@ class DelegationTests(unittest.TestCase):
             sum(len(item.reports) for item in report.reports),
             3,
         )
-        self.assertFalse(report.as_dict()["execution_permitted"])
+        payload = report.as_dict()
+        self.assertFalse(payload["execution_permitted"])
+        self.assertTrue(payload["correlation_id"])
+        self.assertTrue(
+            all(
+                task["task_key"].startswith(f"{report.correlation_id[:12]}-")
+                for item in report.reports
+                for task in item.reports
+            )
+        )
 
     def test_three_plans_can_run_through_three_chains(self) -> None:
         reports = [
