@@ -107,6 +107,9 @@ class BrainContext:
     operator_command: DecisionCommand | None = None
     research: ResearchEvidence | None = None
     news: NewsAssessment | None = None
+    #: An already-evaluated account-bound decision from the authoritative Risk Gate.
+    #: When present, Mother Brain must reuse it rather than evaluate a second policy.
+    authoritative_risk: RiskDecision | None = None
 
 
 @dataclass(frozen=True)
@@ -299,7 +302,7 @@ class MotherBrain:
             return self._decision(context, DecisionCommand.WAIT, "Strategy gate not satisfied.", stages)
         assert intent is not None
 
-        risk = self.guardian.evaluate(context.risk)
+        risk = context.authoritative_risk or self.guardian.evaluate(context.risk)
         risk_ok = not risk.veto and risk.verdict is not RiskVerdict.REDUCE
         stages.append(
             StageResult(
@@ -353,7 +356,7 @@ class MotherBrain:
 
     def _operator_decision(self, context: BrainContext, stages: list[StageResult]) -> BrainDecision:
         assert context.operator_command is not None
-        risk = self.guardian.evaluate(context.risk)
+        risk = context.authoritative_risk or self.guardian.evaluate(context.risk)
         stages.append(
             StageResult(
                 stage=PipelineStage.HARD_RISK,
@@ -395,7 +398,7 @@ class MotherBrain:
             command=command,
             reason=reason,
             stages=tuple(stages),
-            risk=risk or self.guardian.evaluate(context.risk),
+            risk=risk or context.authoritative_risk or self.guardian.evaluate(context.risk),
             approved_size=approved_size,
             execution_permitted=execution_permitted,
         )
