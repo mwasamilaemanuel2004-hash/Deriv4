@@ -141,7 +141,10 @@ class HmacaApiTests(unittest.TestCase):
             all(task["task_key"].startswith(body["correlation_id"][:12] + "-") for task in body["tasks"])
         )
         with SessionLocal() as db:
-            self.assertEqual(db.query(AgentTaskRun).count(), 3)
+            runs = db.query(AgentTaskRun).all()
+            self.assertEqual(len(runs), 3)
+            self.assertTrue(all(run.correlation_id == body["correlation_id"] for run in runs))
+            self.assertTrue(all(run.user_id is not None for run in runs))
 
     def test_a_viewer_cannot_request_coordinated_objective_delegation(self) -> None:
         token = self.register("hmaca-objective-viewer@example.com", "viewer")
