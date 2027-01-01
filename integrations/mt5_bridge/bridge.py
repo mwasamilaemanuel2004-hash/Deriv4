@@ -469,8 +469,9 @@ def close_position(ticket: str) -> dict:
     if position is None:
         return {"ok": False, "error": "position not found"}
     symbol = str(position.symbol)
+    info = terminal.symbol_info(symbol)
     tick = terminal.symbol_info_tick(symbol)
-    if tick is None:
+    if info is None or tick is None:
         return {"ok": False, "error": f"symbol {symbol} unavailable"}
     is_buy = int(position.type) == int(terminal.POSITION_TYPE_BUY)
     request = {
@@ -482,7 +483,7 @@ def close_position(ticket: str) -> dict:
         "price": tick.bid if is_buy else tick.ask,
         "deviation": 20,
         "type_time": terminal.ORDER_TIME_GTC,
-        "type_filling": _market_filling_mode(terminal, terminal.symbol_info(symbol)),
+        "type_filling": _market_filling_mode(terminal, info),
     }
     check = terminal.order_check(request)
     if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
