@@ -947,7 +947,15 @@ class ExecutionGateway:
             )
         session.commit()
 
-        report = self.reconcile(session, provider=order.provider, account_id=order.account_id, now=now)
+        report = self.reconcile(
+            session,
+            provider=order.provider,
+            account_id=order.account_id,
+            connection_id=order.connection_id,
+            user_id=order.user_id,
+            adapter=adapter,
+            now=now,
+        )
         self._audit(
             session,
             user_id=order.user_id,
