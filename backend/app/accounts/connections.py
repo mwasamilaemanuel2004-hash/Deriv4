@@ -592,18 +592,32 @@ def _read_provider_rows(
 ) -> dict[str, object]:
     """Read provider-owned state through one fresh, explicitly selected connection."""
     row = session.get(BrokerConnection, connection_id)
-    if row is None or row.user_id != user_id or row.provider != venue or row.environment != environment:
+    if (
+        row is None
+        or row.user_id != user_id
+        or row.provider != venue
+        or row.environment != environment
+    ):
         raise ConnectionError("connection_not_found", "no matching owned provider connection")
     if row.status != STATUS_CONNECTED or not row.encrypted_credentials:
-        raise ConnectionError("connection_not_verified", "verify the selected provider connection before reading it")
+        raise ConnectionError(
+            "connection_not_verified",
+            "verify the selected provider connection before reading it",
+        )
     verified_at = row.last_verified_at
     if verified_at is None:
-        raise ConnectionError("connection_not_verified", "the selected provider connection has no verification time")
+        raise ConnectionError(
+            "connection_not_verified",
+            "the selected provider connection has no verification time",
+        )
     if verified_at.tzinfo is None:
         verified_at = verified_at.replace(tzinfo=UTC)
     age = datetime.now(UTC) - verified_at
     if age < -timedelta(seconds=60) or age > POSITION_FRESHNESS:
-        raise ConnectionError("connection_stale", "the selected provider connection verification is stale for live position/order reads")
+        raise ConnectionError(
+            "connection_stale",
+            "the selected provider connection verification is stale for live position/order reads",
+        )
     try:
         credentials = json.loads(decrypt_token(row.encrypted_credentials))
     except Exception as exc:  # noqa: BLE001 - never expose ciphertext or credential material
@@ -612,7 +626,10 @@ def _read_provider_rows(
         raise ConnectionError("credential_unreadable", "the selected provider credential is not a mapping")
     spec = venues.VENUES.get(venue)
     if spec is None:
-        raise ConnectionError("provider_not_found", "the requested provider is not in the authoritative venue catalogue")
+        raise ConnectionError(
+            "provider_not_found",
+            "the requested provider is not in the authoritative venue catalogue",
+        )
     if not spec.implemented:
         raise ConnectionError(
             "capability_not_implemented",
@@ -629,7 +646,10 @@ def _read_provider_rows(
             f"{venue} does not currently expose {result_key} through an implemented account reader",
         )
     try:
-        values = reader({str(key): str(value) for key, value in credentials.items()}, *reader_args)
+        values = reader(
+            {str(key): str(value) for key, value in credentials.items()},
+            *reader_args,
+        )
     except venues.VenueError as exc:
         raise ConnectionError("provider_unavailable", exc.message) from exc
     if isinstance(values, dict):
@@ -648,12 +668,13 @@ def _read_provider_rows(
     ]
     if result_key == "quote" and not rows:
         raise ConnectionError("provider_response_invalid", "provider returned no quote data")
+    payload: object = rows[0] if result_key == "quote" else rows
     return {
         "venue": venue,
         "environment": environment,
         "connection_id": connection_id,
         "observed_at": datetime.now(UTC).isoformat(),
-        result_key: rows[0] if result_key == "quote" and rows else None if result_key == "quote" else rows,
+        result_key: payload,
     }
 
 
