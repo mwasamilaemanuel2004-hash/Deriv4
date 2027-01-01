@@ -16,9 +16,9 @@ const catalog = {
   financial_note:
     "Super Agent never grants trade.write or trade.live. Execution authorization is a separate domain enforced by the execution gateway.",
   skills: [
-    { domain: "trading", label: "Trading intelligence", status: "implemented", state: "available", route_enabled: true, requires_approval: false, permissions: [], detail: "Orders remain behind Hard Risk." },
-    { domain: "betting", label: "Betting", status: "not_implemented", state: "blocked", route_enabled: false, requires_approval: false, permissions: [], detail: "Blocked pending jurisdiction/legal review." },
-    { domain: "ecommerce", label: "E-commerce and dropshipping", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: true, permissions: [], detail: "No product or store workflow is registered." },
+    { domain: "trading", label: "Trading intelligence", version: "1.0", status: "implemented", state: "available", route_enabled: true, requires_approval: false, permissions: [], execution_mode: "review_only", dependencies: ["market.data", "risk.guardian"], input_contract: ["market_context"], output_contract: ["analysis"], data_scope: ["market_data"], approval_policy: "No order submission.", audit_required: true, failure_policy: "fail_closed", probe_passed: true, detail: "Orders remain behind Hard Risk." },
+    { domain: "betting", label: "Betting", version: "1.0", status: "not_implemented", state: "blocked", route_enabled: false, requires_approval: false, permissions: [], execution_mode: "blocked", dependencies: ["jurisdiction_legal_review"], input_contract: ["educational_question_only"], output_contract: ["risk_explanation"], data_scope: ["public_information_only"], approval_policy: "No wagering or bankroll actions.", audit_required: true, failure_policy: "fail_closed", probe_passed: false, detail: "Blocked pending jurisdiction/legal review." },
+    { domain: "ecommerce", label: "E-commerce and dropshipping", version: "1.0", status: "not_implemented", state: "unavailable", route_enabled: false, requires_approval: true, permissions: [], execution_mode: "approval_gated_not_connected", dependencies: ["product_provider", "store_connector"], input_contract: ["product_brief"], output_contract: ["draft_listing"], data_scope: ["approved_store_data"], approval_policy: "Owner approval before publishing or purchasing.", audit_required: true, failure_policy: "fail_closed", probe_passed: false, detail: "No product or store workflow is registered." },
   ],
   modes: [
     {
@@ -297,6 +297,9 @@ describe("SuperAgentPanel", () => {
     expect(screen.getByText("Trading intelligence")).toBeInTheDocument();
     expect(screen.getByText("Betting")).toBeInTheDocument();
     expect(screen.getByText("explicit approval required")).toBeInTheDocument();
+    expect(screen.getByText("review only")).toBeInTheDocument();
+    expect(screen.getByText(/Dependencies: market.data, risk.guardian/)).toBeInTheDocument();
+    expect(screen.getByText(/Failure: fail_closed; audit: required/)).toBeInTheDocument();
   });
 
 });
