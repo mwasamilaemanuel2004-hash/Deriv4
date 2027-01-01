@@ -675,7 +675,8 @@ export interface BuddyDomainSkill {
   approval_policy: string;
   audit_required: boolean;
   failure_policy: string;
-  probe_passed: boolean;
+  probe_passed: boolean | null;
+  probe_state: string;
   version: string;
   detail: string;
 }
