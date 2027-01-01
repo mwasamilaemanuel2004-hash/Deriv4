@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import threading
+from decimal import Decimal, InvalidOperation
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -54,14 +55,16 @@ def _require_terminal() -> Any:
     return mt5
 
 
-def connect(credentials: dict) -> dict:
-    """Authenticate the exact account carried by this signed request; never reuse a global login."""
+def connect(credentials: dict, environment: str) -> dict:
+    """Authenticate one exact account and reject demo/live environment mismatches."""
     terminal = _require_terminal()
     login_text = str(credentials.get("login", "")).strip()
     password = str(credentials.get("password", ""))
     server = str(credentials.get("server", "")).strip()
     if not login_text.isdigit() or not password or not server:
         raise ValueError("login, password and exact broker server are required")
+    if environment not in {"demo", "live"}:
+        raise ValueError("environment must be demo or live")
     login = int(login_text)
     terminal.shutdown()
     kwargs: dict[str, object] = {"login": login, "password": password, "server": server}
@@ -74,7 +77,17 @@ def connect(credentials: dict) -> dict:
     if info is None or int(info.login) != login or str(info.server) != server:
         terminal.shutdown()
         raise RuntimeError("MT5 session does not match requested login/server")
-    return {"login": int(info.login), "server": str(info.server)}
+    trade_mode = int(info.trade_mode)
+    real_mode = int(terminal.ACCOUNT_TRADE_MODE_REAL)
+    demo_modes = {int(terminal.ACCOUNT_TRADE_MODE_DEMO)}
+    if hasattr(terminal, "ACCOUNT_TRADE_MODE_CONTEST"):
+        demo_modes.add(int(terminal.ACCOUNT_TRADE_MODE_CONTEST))
+    if (environment == "live" and trade_mode != real_mode) or (
+        environment == "demo" and trade_mode not in demo_modes
+    ):
+        terminal.shutdown()
+        raise RuntimeError("MT5 account trade mode does not match the selected demo/live environment")
+    return {"login": int(info.login), "server": str(info.server), "trade_mode": trade_mode}
 
 
 def quote(symbol: str) -> dict:
@@ -108,6 +121,7 @@ def account() -> dict:
         "free_margin": info.margin_free,
         "trade_allowed": bool(info.trade_allowed),
         "trade_expert": bool(info.trade_expert),
+        "trade_mode": int(info.trade_mode),
     }
 
 
@@ -173,33 +187,58 @@ def orders() -> dict:
 
 
 def order(symbol: str, side: str, volume: str) -> dict:
-    """Market order by volume in lots, kept as a decimal string on the way in."""
+    """Pre-check and submit one market order without rounding the requested lots."""
     terminal = _require_terminal()
+    side = side.upper()
+    if side not in {"BUY", "SELL"}:
+        return {"ok": False, "error": "side must be BUY or SELL"}
+    try:
+        lots = Decimal(str(volume))
+    except (InvalidOperation, TypeError, ValueError):
+        return {"ok": False, "error": "volume must be a finite positive decimal"}
+    if not lots.is_finite() or lots <= 0:
+        return {"ok": False, "error": "volume must be a finite positive decimal"}
+    info = terminal.symbol_info(symbol)
     tick = terminal.symbol_info_tick(symbol)
-    if tick is None:
+    if info is None or tick is None:
         return {"ok": False, "error": f"symbol {symbol} unavailable"}
-    order_type = terminal.ORDER_TYPE_BUY if side.upper() == "BUY" else terminal.ORDER_TYPE_SELL
-    price = tick.ask if side.upper() == "BUY" else tick.bid
-    result = terminal.order_send(
-        {
-            "action": terminal.TRADE_ACTION_DEAL,
-            "symbol": symbol,
-            "volume": float(volume),
-            "type": order_type,
-            "price": price,
-            "deviation": 20,
-            "type_time": terminal.ORDER_TIME_GTC,
-            "type_filling": terminal.ORDER_FILLING_IOC,
+    minimum = Decimal(str(info.volume_min))
+    maximum = Decimal(str(info.volume_max))
+    step = Decimal(str(info.volume_step))
+    if lots < minimum or lots > maximum or step <= 0 or (lots - minimum) % step != 0:
+        return {
+            "ok": False,
+            "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}",
         }
-    )
-    if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+    order_type = terminal.ORDER_TYPE_BUY if side == "BUY" else terminal.ORDER_TYPE_SELL
+    price = tick.ask if side == "BUY" else tick.bid
+    request = {
+        "action": terminal.TRADE_ACTION_DEAL,
+        "symbol": symbol,
+        "volume": float(lots),
+        "type": order_type,
+        "price": price,
+        "deviation": 20,
+        "type_time": terminal.ORDER_TIME_GTC,
+        "type_filling": terminal.ORDER_FILLING_IOC,
+    }
+    check = terminal.order_check(request)
+    if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
+        return {"ok": False, "error": f"order_check refused: {getattr(check, 'retcode', None)}"}
+    result = terminal.order_send(request)
+    if result is None or result.retcode not in {
+        terminal.TRADE_RETCODE_DONE,
+        getattr(terminal, "TRADE_RETCODE_DONE_PARTIAL", terminal.TRADE_RETCODE_DONE),
+    }:
         return {"ok": False, "error": f"order_send failed: {getattr(result, 'retcode', None)}"}
     return {
         "ok": True,
         "ticket": result.order,
+        "deal": result.deal,
         "price": result.price,
-        "volume": volume,
+        "volume": str(lots),
         "comment": result.comment,
+        "retcode": int(result.retcode),
     }
 
 
@@ -222,7 +261,7 @@ def dispatch(action: str, payload: dict) -> dict:
         return {"ok": False, "error": "per-account credentials are required"}
     try:
         with _TERMINAL_LOCK:
-            identity = connect(credentials)
+            identity = connect(credentials, str(payload.get("environment", "")))
             if action == "quote":
                 result = handler(str(payload.get("symbol", "")))
             elif action == "order":
