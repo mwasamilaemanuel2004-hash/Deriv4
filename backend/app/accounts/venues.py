@@ -1052,9 +1052,10 @@ VENUES: dict[str, VenueSpec] = {
             "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
         ),
         blocker=(
-            "Per-account read-only verification is wired through the signed Windows terminal bridge. "
-            "Order submission, pending-order management and fill reconciliation remain disabled until the "
-            "bridge lifecycle adapter is implemented and proven against a broker demo account. MT4 is not an alternative."
+            "Per-account read and market-order bridge calls are wired, but the execution adapter has no verified "
+            "submission claim and lacks complete order status, cancel/modify, fill and reconciliation coverage. "
+            "The router therefore refuses MT5 live orders until the full lifecycle passes broker-demo evidence. "
+            "MT4 is not an alternative."
         ),
     ),
     "ibkr": VenueSpec(
