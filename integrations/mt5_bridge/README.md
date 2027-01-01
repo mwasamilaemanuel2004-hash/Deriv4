@@ -55,6 +55,8 @@ Requests larger than 1 MiB are rejected.
 - Pending-order cancellation and exact-ticket position close.
 - Historical order and deal retrieval for reconciliation evidence.
 - Per-request login/server identity checks and strict demo-versus-live account-mode enforcement.
+- Timestamped HMAC requests with durable single-use nonces, stale-request rejection and bounded body size.
+- Stable client-order IDs mapped to deterministic MT5 magic/comment values so retries return the original ticket and conflicting reuse is refused.
 
 The MWASA connection service currently uses the bridge for account verification and reports the returned account
 state. The bridge operations are implemented, but the execution gateway does **not** yet claim verified MT5 order
