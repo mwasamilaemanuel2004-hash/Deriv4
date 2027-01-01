@@ -100,86 +100,39 @@ def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
 
 
 def connection_methods(spec) -> dict[str, dict[str, object]]:
-    """Return provider-specific methods; never infer a method from a generic catalogue flag."""
+    """Classify only methods declared by the authoritative provider catalogue."""
     methods: dict[str, dict[str, object]] = {}
-    terminal_text = spec.required_method.lower()
-    terminal_supported = (
-        spec.group == "terminal"
-        or "mt5 bridge" in terminal_text
-        or "terminal bridge" in terminal_text
-        or "tws or ib gateway" in terminal_text
-    )
-    oauth_supported = "oauth2" in terminal_text or "oauth 2" in terminal_text
-    sdk_supported = "sdk" in terminal_text
+    supported = set(scopes.capabilities_for(spec).methods)
+    implemented = {
+        scopes.ConnectionMethod.API: spec.implemented and spec.venue != "deriv",
+        scopes.ConnectionMethod.WEBSOCKET: spec.implemented and spec.venue == "deriv",
+    }
     for method in scopes.ConnectionMethod:
-        if method is scopes.ConnectionMethod.API:
-            rest_supported = bool(spec.implemented and spec.venue != "deriv")
-            methods[method.value] = {
-                "status": IMPLEMENTED if rest_supported else (NOT_IMPLEMENTED if spec.implemented else UNAVAILABLE),
-                "detail": (
-                    "REST account client is implemented"
-                    if rest_supported
-                    else "Deriv account authorization uses its WebSocket protocol, not REST"
-                    if spec.venue == "deriv"
-                    else (spec.blocker or "no REST client is implemented")
-                ),
-            }
-        elif method is scopes.ConnectionMethod.WEBSOCKET:
-            websocket_supported = spec.venue == "deriv" and spec.implemented
-            methods[method.value] = {
-                "status": IMPLEMENTED if websocket_supported else UNAVAILABLE,
-                "detail": (
-                    "Deriv authorization uses the existing WebSocket client"
-                    if websocket_supported
-                    else "no provider-specific WebSocket account connector is implemented"
-                ),
-            }
-        elif method is scopes.ConnectionMethod.TERMINAL:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED if terminal_supported else UNAVAILABLE,
-                "detail": (
-                    "provider documents a terminal/gateway route; its isolated production adapter is not implemented"
-                    if terminal_supported
-                    else "no provider-specific terminal route is documented in this catalogue"
-                ),
-            }
-        elif method is scopes.ConnectionMethod.OAUTH2:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED if oauth_supported else UNAVAILABLE,
-                "detail": (
-                    "provider requires an OAuth2 authorization/token lifecycle; it is not implemented"
-                    if oauth_supported
-                    else "no provider-specific OAuth2 path is documented"
-                ),
-            }
-        elif method is scopes.ConnectionMethod.SDK:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED if sdk_supported else UNAVAILABLE,
-                "detail": (
-                    "official provider SDK integration is not implemented"
-                    if sdk_supported
-                    else "no provider-specific SDK path is documented"
-                ),
-            }
-        elif method is scopes.ConnectionMethod.NO_API:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED if terminal_supported else UNAVAILABLE,
-                "detail": (
-                    "provider documents a terminal route; use only a broker-approved isolated terminal bridge"
-                    if terminal_supported
-                    else "no provider-approved no-API connection path is documented in this catalogue"
-                ),
-            }
-        elif method is scopes.ConnectionMethod.MCP:
-            methods[method.value] = {
-                "status": NOT_IMPLEMENTED,
-                "detail": "MCP servers are not implemented; a configured URL is not a client",
-            }
+        if method is scopes.ConnectionMethod.MCP:
+            status = NOT_IMPLEMENTED
+            detail = "platform MCP client/server integration is not implemented"
+        elif method not in supported:
+            status = UNAVAILABLE
+            detail = "no provider-specific route for this method is declared in the authoritative catalogue"
+        elif implemented.get(method, False):
+            status = IMPLEMENTED
+            detail = (
+                "existing Deriv WebSocket account authorization client"
+                if method is scopes.ConnectionMethod.WEBSOCKET
+                else "existing authenticated REST account client"
+            )
         else:
-            methods[method.value] = {
-                "status": UNAVAILABLE,
-                "detail": f"no provider-specific {method.value.lower()} connection route is documented",
-            }
+            status = NOT_IMPLEMENTED
+            detail = "provider-specific connection method is documented but its production adapter is not implemented"
+            if method in (scopes.ConnectionMethod.TERMINAL, scopes.ConnectionMethod.NO_API):
+                detail += "; requires an isolated, broker-approved terminal gateway"
+            elif method is scopes.ConnectionMethod.OAUTH2:
+                detail += "; OAuth2 authorization, token refresh and revocation lifecycle are required"
+            elif method is scopes.ConnectionMethod.FIX:
+                detail += "; FIX session, certification and broker credentials are required"
+            elif method is scopes.ConnectionMethod.WEBSOCKET:
+                detail += "; provider WebSocket authentication and reconnect lifecycle are required"
+        methods[method.value] = {"status": status, "detail": detail}
     return methods
 
 def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
