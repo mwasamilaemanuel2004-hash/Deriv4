@@ -339,6 +339,16 @@ class LiveApprovalTests(unittest.TestCase):
             )
         self.assertFalse(result["gates"]["trading_permission"]["passed"])
         self.assertIn("provider reports can_trade=False", result["gates"]["trading_permission"]["detail"])
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            resolve_account_context(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                strategy_key="breakout",
+                connection_id=self.connection_id,
+            )
+        self.assertEqual(caught.exception.code, "provider_trading_disabled")
     def test_mt5_readiness_requires_environment_bridge_configuration(self):
         old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
         settings.__dict__["mt5_demo_bridge_url"] = ""
