@@ -291,12 +291,19 @@ class LiveActivation(Base):
     """A per-account, owner-set switch. Its existence is never enough: readiness re-checks every other gate."""
 
     __tablename__ = "live_activations"
-    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_live_activation_owner"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "venue", "environment", "connection_id", name="uq_live_activation_connection"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     venue: Mapped[str] = mapped_column(String(32), index=True)
     environment: Mapped[str] = mapped_column(String(8), default="live")
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     active: Mapped[bool] = mapped_column(Boolean, default=False)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deactivated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -307,12 +314,19 @@ class ConnectionHealth(Base):
     """The latest probe result per connection. One row per user/venue/environment, updated in place."""
 
     __tablename__ = "connection_health"
-    __table_args__ = (UniqueConstraint("user_id", "venue", "environment", name="uq_connection_health_owner"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id", "venue", "environment", "connection_id", name="uq_connection_health_connection"
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     venue: Mapped[str] = mapped_column(String(32), index=True)
     environment: Mapped[str] = mapped_column(String(8), default="live")
+    connection_id: Mapped[int | None] = mapped_column(
+        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     status: Mapped[str] = mapped_column(String(16), default="UNKNOWN")
     latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
