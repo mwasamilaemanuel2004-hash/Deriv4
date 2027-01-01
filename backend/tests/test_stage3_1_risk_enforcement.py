@@ -380,18 +380,24 @@ class LiveApprovalTests(unittest.TestCase):
                 connection_id=self.connection_id,
             )
         self.assertEqual(caught.exception.code, "connection_stale")
-    def test_mt5_readiness_requires_environment_bridge_configuration(self):
+    def test_mt5_readiness_requires_secure_bridge_and_strong_hmac_secret(self):
         old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
-        settings.__dict__["mt5_demo_bridge_url"] = ""
-        settings.__dict__["mt5_bridge_secret"] = ""
+        cases = (
+            ("", ""),
+            ("http://remote.example:8787", "bridge-secret-that-is-long-enough-012345"),
+            ("https://mt5.example.test", "too-short"),
+        )
         try:
-            with SessionLocal() as db:
-                result = live_readiness.evaluate(
-                    db, user_id=self.user_id, venue="mt5", environment="demo"
-                )
-            self.assertFalse(result["gates"]["terminal_bridge_configured"]["passed"])
-            self.assertIn("terminal_bridge_configured", result["blocking_gates"])
-            self.assertEqual(result["state"], live_readiness.LIVE_BLOCKED)
+            for url, secret in cases:
+                settings.__dict__["mt5_demo_bridge_url"] = url
+                settings.__dict__["mt5_bridge_secret"] = secret
+                with SessionLocal() as db:
+                    result = live_readiness.evaluate(
+                        db, user_id=self.user_id, venue="mt5", environment="demo"
+                    )
+                self.assertFalse(result["gates"]["terminal_bridge_configured"]["passed"])
+                self.assertIn("terminal_bridge_configured", result["blocking_gates"])
+                self.assertEqual(result["state"], live_readiness.LIVE_BLOCKED)
         finally:
             settings.__dict__["mt5_demo_bridge_url"] = old_url
             settings.__dict__["mt5_bridge_secret"] = old_secret
