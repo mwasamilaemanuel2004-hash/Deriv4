@@ -351,7 +351,7 @@ def verify(
         raise ConnectionError("connection_missing", f"no {venue} credentials are stored")
 
     credentials = json.loads(decrypt_token(row.encrypted_credentials))
-    client = venues.client_for(venue, base_url)
+    client = venues.client_for(venue, base_url, environment=environment)
     metadata = dict(row.metadata_json or {})
     metadata["title"] = spec.title
     metadata["division"] = spec.division.value
