@@ -549,6 +549,7 @@ class SecondVenueTests(ConnectionCase):
 
 class ProviderReadTests(ConnectionCase):
     def connect_mt5(self) -> int:
+        moment = datetime.now(UTC)
         with SessionLocal() as db:
             view = connections.connect(
                 db,
@@ -556,12 +557,12 @@ class ProviderReadTests(ConnectionCase):
                 venue="mt5",
                 environment="demo",
                 credentials={"login": "123456", "password": "terminal-secret", "server": "Broker-Demo"},
-                now=NOW,
+                now=moment,
             )
             row = db.get(BrokerConnection, view.connection_id)
             assert row is not None
             row.status = connections.STATUS_CONNECTED
-            row.last_verified_at = NOW
+            row.last_verified_at = moment
             db.commit()
             return view.connection_id
 
@@ -611,7 +612,7 @@ class ProviderReadTests(ConnectionCase):
 
     def test_positions_are_not_claimed_for_a_provider_without_a_reader(self) -> None:
         view = self.connect()
-        self.verify()
+        self.verify(now=datetime.now(UTC))
         with SessionLocal() as db:
             with self.assertRaises(connections.ConnectionError) as caught:
                 connections.read_positions(
