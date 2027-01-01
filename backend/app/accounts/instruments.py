@@ -67,12 +67,21 @@ class Snapshot:
     venue: str
     fetched_at: datetime
     rules: dict[str, SymbolRules]
+    expires_at: datetime | None = None
 
     def age(self, now: datetime | None = None) -> timedelta:
-        return (now or datetime.now(UTC)) - self.fetched_at
+        moment = now or datetime.now(UTC)
+        fetched = self.fetched_at.replace(tzinfo=UTC) if self.fetched_at.tzinfo is None else self.fetched_at
+        moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+        return moment - fetched
 
     def is_stale(self, now: datetime | None = None, ttl: timedelta = DEFAULT_TTL) -> bool:
-        return self.age(now) > ttl
+        moment = now or datetime.now(UTC)
+        moment = moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment
+        if self.expires_at is not None:
+            expiry = self.expires_at.replace(tzinfo=UTC) if self.expires_at.tzinfo is None else self.expires_at
+            return moment >= expiry
+        return self.age(moment) > ttl
 
 
 _CACHE: dict[str, Snapshot] = {}
@@ -135,14 +144,21 @@ def refresh(
     fetch: Callable[[str], dict[str, Any]] | None = None,
     now: datetime | None = None,
     session: Session | None = None,
+    ttl: timedelta = DEFAULT_TTL,
 ) -> Snapshot:
     """Fetch and cache public metadata. `fetch` is injectable so tests never touch the network."""
     payload = (fetch or _fetch_exchange_info)(base_url)
-    snapshot = Snapshot(venue=venue, fetched_at=now or datetime.now(UTC), rules=parse_exchange_info(payload))
+    fetched_at = now or datetime.now(UTC)
+    snapshot = Snapshot(
+        venue=venue,
+        fetched_at=fetched_at,
+        rules=parse_exchange_info(payload),
+        expires_at=fetched_at + ttl,
+    )
     with _REFRESH_LOCK:
         _CACHE[venue] = snapshot
         if session is not None:
-            persist(session, snapshot)
+            persist(session, snapshot, ttl=ttl)
     return snapshot
 
 
@@ -227,7 +243,9 @@ def load(session: Session, venue: str) -> Snapshot | None:
             fetched = row.rules_fetched_at
     if not rules or fetched is None:
         return None
-    return Snapshot(venue=venue, fetched_at=fetched, rules=rules)
+    expiries = [row.rules_expires_at for row in rows if row.rules_fetched_at is not None and row.rules_expires_at is not None]
+    expires_at = min(expiries) if expiries else None
+    return Snapshot(venue=venue, fetched_at=fetched, rules=rules, expires_at=expires_at)
 
 
 def cached(venue: str, session: Session | None = None, *, now: datetime | None = None) -> Snapshot | None:
