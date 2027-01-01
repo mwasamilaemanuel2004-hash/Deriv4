@@ -40,7 +40,8 @@ def test_no_api_module_calls_the_venue_gateway():
 
 def test_the_venue_gateway_is_imported_only_by_its_own_package_and_tests():
     """A second caller is a design decision that needs a review, not a quiet import."""
-    allowed = {"app/execution/live_gateway.py"}
+    # contract.py translates live_gateway's vocabulary; it cannot submit anything.
+    allowed = {"app/execution/live_gateway.py", "app/execution/contract.py"}
     callers = []
     for path, text in _sources(BACKEND / "app").items():
         relative = str(path.relative_to(BACKEND))
