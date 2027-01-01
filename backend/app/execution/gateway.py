@@ -1216,12 +1216,25 @@ class ExecutionGateway:
     def _position_discrepancies(
         self, session: Session, adapter: ExecutionAdapter, account_id: int
     ) -> list[Discrepancy]:
-        venue = {position.symbol: position.quantity for position in adapter.positions()}
+        venue: dict[str, Decimal] = {}
+        found: list[Discrepancy] = []
+        for position in adapter.positions():
+            try:
+                position.validate()
+            except ExecutionContractError as exc:
+                found.append(
+                    Discrepancy(
+                        "invalid_provider_position",
+                        f"provider returned an invalid position: {exc}",
+                        "critical",
+                    )
+                )
+                continue
+            venue[position.symbol] = position.quantity
         internal = {
             row.symbol: row.quantity
             for row in session.scalars(select(Position).where(Position.account_id == account_id))
         }
-        found: list[Discrepancy] = []
         for symbol in sorted(set(venue) | set(internal)):
             if venue.get(symbol, ZERO) != internal.get(symbol, ZERO):
                 found.append(
