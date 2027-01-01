@@ -651,6 +651,35 @@ class ProviderReadTests(ConnectionCase):
             )
         self.assertEqual(result["pending_orders"][0]["volume_current"], "0.10")
 
+    def test_positions_cannot_be_read_through_another_users_connection(self) -> None:
+        connection_id = self.connect_mt5()
+        with SessionLocal() as db:
+            with self.assertRaises(connections.ConnectionError) as caught:
+                connections.read_positions(
+                    db,
+                    user_id=self.other_id,
+                    venue="mt5",
+                    environment="demo",
+                    connection_id=connection_id,
+                )
+        self.assertEqual(caught.exception.code, "connection_not_found")
+
+    def test_positions_require_a_fresh_provider_verification(self) -> None:
+        connection_id = self.connect_mt5()
+        with SessionLocal() as db:
+            row = db.get(BrokerConnection, connection_id)
+            assert row is not None
+            row.last_verified_at = datetime.now(UTC) - timedelta(days=2)
+            db.commit()
+            with self.assertRaises(connections.ConnectionError) as caught:
+                connections.read_positions(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="demo",
+                    connection_id=connection_id,
+                )
+        self.assertEqual(caught.exception.code, "connection_stale")
     def test_positions_are_not_claimed_for_a_provider_without_a_reader(self) -> None:
         view = self.connect()
         self.verify(now=datetime.now(UTC))
