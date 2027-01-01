@@ -8,6 +8,7 @@ carries the secret back.
 import json
 import threading
 import unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import support  # noqa: F401  (must be imported before app modules)
@@ -114,6 +115,56 @@ class ConnectionApiTests(unittest.TestCase):
         self.assertEqual(body["balances"][0]["asset"], "BTC")
         self.assertFalse(body["can_withdraw"])
         self.assertNotIn(API_SECRET, verified.text)
+
+    def test_mt5_credentials_are_encrypted_and_verified_through_the_demo_bridge(self) -> None:
+        token, _ = self.register("mt5-demo@example.com")
+        stored = self.client.post(
+            "/api/connections",
+            headers=self.headers(token),
+            json={
+                "venue": "mt5",
+                "environment": "demo",
+                "permission": "READ_ONLY",
+                "label": "demo-terminal",
+                "credentials": {
+                    "login": "123456",
+                    "password": "mt5-private-password",
+                    "server": "Broker-Demo",
+                },
+            },
+        )
+        self.assertEqual(stored.status_code, 201, stored.text)
+        self.assertEqual(stored.json()["status"], "configured_unverified")
+        self.assertNotIn("mt5-private-password", stored.text)
+
+        async def fake_account(credentials, mode):
+            self.assertEqual(credentials["login"], "123456")
+            self.assertEqual(mode, "demo")
+            return {
+                "login": "123456",
+                "server": "Broker-Demo",
+                "balance": "500.25",
+                "equity": "510.50",
+                "margin": "10",
+                "free_margin": "500.50",
+                "currency": "USD",
+                "trade_allowed": True,
+                "trade_expert": True,
+                "trade_mode": 0,
+            }
+
+        with patch("app.mt5_bridge.account", side_effect=fake_account):
+            verified = self.client.post(
+                "/api/connections/mt5/demo/verify?label=demo-terminal",
+                headers=self.headers(token),
+            )
+        self.assertEqual(verified.status_code, 200, verified.text)
+        body = verified.json()
+        self.assertEqual(body["status"], "connected")
+        self.assertEqual(body["account_id"], "mt5:123456@Broker-Demo")
+        self.assertEqual(body["balances"][0]["free"], "500.25")
+        self.assertTrue(body["is_virtual"])
+        self.assertNotIn("mt5-private-password", verified.text)
 
     def test_the_list_never_returns_the_secret(self) -> None:
         token, _ = self.register("list@example.com")
