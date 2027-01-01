@@ -284,6 +284,8 @@ class LiveReadinessTests(unittest.TestCase):
                 "/api/connections/binance/live/live-readiness", headers=self.headers()
             ).json()
             self.assertTrue(body["gates"]["adapter_registered"]["passed"])
+            self.assertTrue(body["gates"]["trading_account_mapped"]["passed"])
+            self.assertIsInstance(body["trading_account_id"], int)
             self.assertEqual(body["state"], readiness.LIVE_CONFIGURED)
             self.assertEqual(factory.describe_gateway()["live_providers"], [])
 
