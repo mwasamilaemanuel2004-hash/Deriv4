@@ -138,26 +138,6 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
         methods[method.value] = {"status": status, "detail": detail}
     return methods
 
-def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
-    """Catalogued-only providers have no verified provider-specific connection implementation."""
-    return {
-        method.value: {
-            "status": (
-                UNAVAILABLE
-                if method
-                in (
-                    scopes.ConnectionMethod.NO_API,
-                    scopes.ConnectionMethod.OAUTH2,
-                    scopes.ConnectionMethod.SDK,
-                )
-                else NOT_IMPLEMENTED
-            ),
-            "detail": "catalogued only; provider-specific connection method is not verified",
-        }
-        for method in scopes.ConnectionMethod
-    }
-
-
 def _venue_rows(spec) -> list[Capability]:
     venue = spec.venue
     tests = _test_evidence(venue)
