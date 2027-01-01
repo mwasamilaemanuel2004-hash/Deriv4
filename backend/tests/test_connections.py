@@ -356,6 +356,40 @@ class VerifyTests(ConnectionCase):
         self.assertIsNotNone(view.last_error)
         self.assertEqual(view.balances, ())
 
+    def test_revoked_key_clears_the_previously_verified_account_snapshot(self) -> None:
+        self.connect()
+        first = self.verify()
+        self.assertTrue(first.verified)
+        self.assertIsNotNone(first.account_id)
+        self.assertTrue(first.balances)
+
+        _VenueHandler.mode = "unauthorized"
+        revoked = self.verify()
+        self.assertEqual(revoked.status, connections.STATUS_REVOKED)
+        self.assertIsNone(revoked.account_id)
+        self.assertIsNone(revoked.currency)
+        self.assertEqual(revoked.balances, ())
+        self.assertEqual(revoked.account_details, {})
+        self.assertFalse(revoked.can_trade)
+        self.assertFalse(revoked.can_withdraw)
+
+    def test_permission_loss_clears_the_previously_verified_account_snapshot(self) -> None:
+        self.connect()
+        first = self.verify()
+        self.assertTrue(first.verified)
+        self.assertIsNotNone(first.account_id)
+        self.assertTrue(first.balances)
+
+        _VenueHandler.mode = "forbidden"
+        denied = self.verify()
+        self.assertEqual(denied.status, connections.STATUS_INSUFFICIENT)
+        self.assertIsNone(denied.account_id)
+        self.assertIsNone(denied.currency)
+        self.assertEqual(denied.balances, ())
+        self.assertEqual(denied.account_details, {})
+        self.assertFalse(denied.can_trade)
+        self.assertFalse(denied.can_withdraw)
+
     def test_a_key_without_permission_is_not_called_invalid(self) -> None:
         self.connect()
         _VenueHandler.mode = "forbidden"
