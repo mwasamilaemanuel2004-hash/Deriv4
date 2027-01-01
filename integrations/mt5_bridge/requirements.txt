@@ -1,0 +1,2 @@
+# Install only on the Windows x64 host that runs the official MetaTrader 5 terminal.
+MetaTrader5>=5.0.45,<6
