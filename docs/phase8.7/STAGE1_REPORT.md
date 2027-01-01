@@ -223,3 +223,8 @@ The authoritative method enum and provider matrix now distinguish REST/API, OAut
 terminal, browser, MCP, manual and provider-approved no-API paths. Each method is still labelled `NOT_IMPLEMENTED`
 unless a real provider-specific connector exists. cTrader is explicitly classified as OAuth2-required; it is not
 mislabelled as a no-API terminal integration.
+
+
+The Connections Centre also loads readiness for the selected connection and exposes a typed-confirmation activation
+action only when the server reports `LIVE_READY`; an active connection can be paused independently. Switching the
+selected account clears the typed confirmation, and both actions send that account's exact `connection_id`.
