@@ -59,6 +59,7 @@ class OrderBuilder:
         moment = _now(now)
 
         self._check_identity(intent)
+        self._check_side(intent, rules)
         self._check_type_support(intent, rules)
         self._check_time(intent, rules, moment)
         self._check_quantity(intent, rules)
@@ -94,6 +95,14 @@ class OrderBuilder:
             raise OrderValidationError("idempotency_key_missing", "idempotency_key is required")
         if len(intent.idempotency_key) > 96:
             raise OrderValidationError("idempotency_key_too_long", "idempotency_key exceeds 96 chars")
+
+    def _check_side(self, intent: OrderIntent, rules: InstrumentRules) -> None:
+        if intent.side not in rules.allowed_sides:
+            allowed = ", ".join(sorted(side.value for side in rules.allowed_sides)) or "none"
+            raise OrderValidationError(
+                "side_unsupported",
+                f"{intent.side.value} is not permitted for {rules.symbol}; venue allows {allowed}",
+            )
 
     def _check_type_support(self, intent: OrderIntent, rules: InstrumentRules) -> None:
         if intent.order_type not in rules.order_types:
