@@ -18,7 +18,7 @@
 
 ## 2. Confirmed gap
 
-The source registry remains descriptive until a deployment proves a successful fetch. The event pipeline itself remains deterministic and does not fetch data. A bounded, read-only SEC EDGAR adapter has now been added, with an operator-triggered API route that feeds the existing pipeline/store. No live deployment fetch has yet been evidenced.
+The source registry remains conservative until a deployment proves a successful fetch. The event pipeline itself remains deterministic and does not fetch data. Bounded, read-only SEC EDGAR and official ECB press RSS adapters now have operator-triggered API routes that feed the existing pipeline/store. No live deployment fetch has yet been evidenced.
 
 Therefore:
 - Source catalogue entries are not connected feeds.
@@ -28,6 +28,10 @@ Therefore:
 
 ## 3. Implementation delivered in this increment
 
+- `backend/app/news/ecb_rss.py`: fixed official ECB RSS endpoint, bounded XML response, fixed-host redirect/article URL validation, date checks, official provenance, no automatic retries.
+- `backend/app/api/news.py`: operator-only `POST /api/news/collect/ecb`; collection outcomes are recorded in the existing `AuditEvent`, and `/sources` derives the ECB source state from a successful fetch within 24 hours.
+- `backend/app/news/sources.py`: ECB source registered as unavailable until deployment evidence exists.
+- `backend/tests/test_ecb_rss_adapter.py` and `test_api_news.py`: parser, unsafe link/future item, rate-limit, persistence, source health and failure audit tests.
 - `backend/app/news/sec_edgar.py`: fixed-host `data.sec.gov` adapter; operator-configured CIK and SEC User-Agent; bounded response (2 MB), bounded timeout, JSON content-type/schema checks, strict accession/document/form validation, future-date rejection, UTC filing date and source attribution.
 - `backend/app/config.py`: `SEC_USER_AGENT`, `SEC_COMPANY_CIK`, and bounded `SEC_TIMEOUT_SECONDS` settings.
 - `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`. The generic event-ingest contract accepts `correction_of` only when the referenced original exists; the pipeline excludes superseded originals from active assessments.
@@ -61,7 +65,7 @@ Therefore:
 
 Stage 7 can only move beyond PARTIAL after:
 - adapter contract, correction-linkage, Mother Brain integration and frontend source-health tests pass on the tested branch revision;
-- exact-head full backend/frontend/stack CI is green (currently blocked by 38 repository-wide Ruff findings outside Stage 7);
+- exact-head full backend/frontend/stack CI is green (currently blocked by remaining repository-wide Ruff findings (now being addressed in bounded cleanup) outside Stage 7);
 - a configured official source returns a real, attributable response;
 - event timestamps, deduplication and correction supersession are evidenced; SEC rate-limit and 24-hour stale-feed boundary tests pass;
 - source health is surfaced honestly in the UI/API;
