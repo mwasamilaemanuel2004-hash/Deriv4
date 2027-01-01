@@ -33,13 +33,13 @@ jobs:
 
       - name: Compile Stage 7 modules
         working-directory: backend
-        run: python -m compileall -q app/news/sec_edgar.py app/api/news.py tests/test_sec_edgar_adapter.py tests/test_api_news.py
+        run: python -m compileall -q app/news/sec_edgar.py app/api/news.py app/api/system.py tests/test_sec_edgar_adapter.py tests/test_api_news.py tests/test_api_system.py
 
       - name: Lint Stage 7 modules and tests
         working-directory: backend
         run: |
-          ruff check app/news/sec_edgar.py app/api/news.py tests/test_sec_edgar_adapter.py tests/test_api_news.py
-          ruff format --check app/news/sec_edgar.py app/api/news.py tests/test_sec_edgar_adapter.py tests/test_api_news.py
+          ruff check app/news/sec_edgar.py app/api/news.py app/api/system.py tests/test_sec_edgar_adapter.py tests/test_api_news.py tests/test_api_system.py
+          ruff format --check app/news/sec_edgar.py app/api/news.py app/api/system.py tests/test_sec_edgar_adapter.py tests/test_api_news.py tests/test_api_system.py
 
       - name: SEC EDGAR adapter contract tests
         working-directory: backend
@@ -48,6 +48,10 @@ jobs:
       - name: News API integration tests
         working-directory: backend
         run: python -m unittest discover -s tests -p 'test_api_news.py' -v
+
+      - name: Mother Brain news integration tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -p 'test_api_system.py' -v
 
   backend:
     name: Backend quality and tests
