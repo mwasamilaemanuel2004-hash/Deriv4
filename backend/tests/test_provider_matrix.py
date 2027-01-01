@@ -123,7 +123,9 @@ def test_mt5_catalogue_declares_its_real_terminal_credentials_without_claiming_a
     mt5 = VENUES["mt5"]
     spec = mt5.as_dict()
     assert mt5.implemented is True
-    assert mt5.supports_orders is False
+    assert mt5.supports_orders is True
+    assert mt5.execution_adapter is True
+    assert mt5.supports_position_close is False
     assert mt5.execution_adapter is False
     assert spec["credential_mode"] == "mt5_login_password_server"
     assert {field["name"] for field in spec["credential_fields"]} == {"login", "password", "server"}
