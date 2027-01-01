@@ -203,3 +203,34 @@ hard-limit protection, plus a Risk Management panel. Exposure counts fills once 
 Still open: provider verification (no credentials), net exposure across sides, spread/slippage limits (DATA_REQUIRED).
 **Next: stage 4** (universal connectivity).
 
+
+
+---
+
+## 7. Latest stage handoff — 2027-01-01 (supersedes earlier stage-status tables)
+
+| Stage | Current state | Evidence-based close condition |
+|---|---|---|
+| 1–3.2 | COMPLETE for the accepted code scope; retain each report's provider/data caveats | Do not reopen or rebuild; preserve their APIs, migrations and tests |
+| 4 — universal connectivity and account-scoped execution safety | **PARTIAL / IMPLEMENTED + TESTS_ADDED / CI_UNVERIFIED** | Exact-head full CI; provider matrix remains honest for OAuth2, FIX, MCP, browser, cTrader and provider-specific routes; sandbox credentials and MT5 Windows host/demo evidence remain DATA_REQUIRED |
+| 5 — Mother Brain and agent authority | **IN_PROGRESS / PARTIAL** | Trusted context resolver, same account-bound RiskApproval on the order path, one L0 decision trace, gateway-only submission, full veto/fault tests |
+| 6 — RAG, LLM routing and market-first UI | PLANNED / PARTIAL substrate exists | RAG provenance/ACL tests, real provider response health and failover, grounded model routing, UI/API contract |
+| 7 — news feed ingestion | PARTIAL / DATA_REQUIRED | Authenticated official news/calendar feeds; unavailable/stale states must block or dampen explicitly |
+| 8 — learning and evaluation loop | PARTIAL / PLANNED | Point-in-time replay, leakage prevention, candidate/champion rollback and drift tests |
+| 9 — platform build/install | PARTIAL / PLANNED | Separate source/build/package/install/device evidence for Android, iOS, desktop and web |
+| 10 — Buddy multi-domain skills | PARTIAL / PLANNED | Extend the existing registry only; per-skill permissions, isolation/fault injection and Mother Brain regression |
+
+### Stage 4 implementation increments since the previous table
+- Account-scoped reconciliation and refresh; ambiguous submit/cancel states; malformed fills and provider failures become visible discrepancies.
+- Provider status/cancel responses are validated against the exact persisted provider order; NaN/infinity are rejected in fills, statuses, positions and balances.
+- Objective-driven coordination selects the existing market, quant, risk and backtesting supervisor chains; tasks share a durable correlation ID and are owner-scoped.
+- Existing AgentsPanel exposes the coordinated review and owner-scoped trace.
+- Exact-head CI has not been obtained. The latest available CI run is stale and failed backend lint before type/security/dependency/backend-test/Docker jobs. No new run is attached to the latest connector-authored head.
+
+### Stage 5 implementation increments since the previous table
+- Mother Brain can reuse the exact authoritative RiskDecision supplied by the existing Risk Gate; no second guardian evaluation occurs when that object is present.
+- The persisted Risk Gate decision ID can travel in the Mother Brain decision trace.
+- The existing /mother-brain/evaluate endpoint now uses the one process-wide Mother Brain singleton. Caller policy fields cannot construct or weaken the process Risk Guardian, and the response explicitly marks caller-supplied context as advisory.
+- Still not implemented: trusted market/strategy/news context resolution and Mother Brain routing into the existing ExecutionGateway. The current endpoint remains read-only. No agent or LLM can bypass Hard Risk or submit directly.
+
+**Governance:** PR #16 remains draft/open/unmerged. Temporary verification PR #17 was closed without merge. main remains untouched. Do not mark Stage 4 or Stage 5 VERIFIED until exact-head CI and the stated evidence gates pass.
