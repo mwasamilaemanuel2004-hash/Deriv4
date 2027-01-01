@@ -294,5 +294,5 @@ Commits for this increment:
 ### Coordination test correction
 - `76e30f1` — corrected the regression assertion to inspect the persisted `TaskReport.task_key` field directly; the shared correlation prefix remains the trace link across the coordinated tasks.
 
-**Latest inspected head:** `76e30f1877533355b48819c6d95afeb978e2240d`.  
-**Exact-head CI:** no GitHub Actions run is currently attached to this SHA for either `pull_request` or `push`; validation remains `CI_UNVERIFIED`.
+**Latest code/test commit inspected before this report amendment:** `76e30f1877533355b48819c6d95afeb978e2240d`. The report amendment is the current branch tip.  
+**Exact-head CI:** the inspected code/test SHA had no GitHub Actions run or combined status for either `pull_request` or `push`; validation remains `CI_UNVERIFIED`.
