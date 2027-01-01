@@ -252,6 +252,12 @@ export function ConnectionsPanel() {
         { method: "POST" },
       );
       await load();
+      const readiness = await api<LiveReadiness>(
+        `/connections/${active?.venue}/${environment}/live-readiness?connection_id=${stored.connection_id}`,
+      );
+      setLiveReadiness(
+        readiness && typeof readiness.state === "string" && readiness.activation ? readiness : null,
+      );
       setNotice({
         tone: result.status === "CONNECTED" ? "success" : "error",
         text: `Connection #${stored.connection_id} health: ${result.status}.`,
