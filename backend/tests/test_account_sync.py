@@ -150,7 +150,7 @@ class AccountSyncTests(unittest.TestCase):
                     strategy_key="test",
                 )
                 self.assertFalse(state.risk_snapshot_complete)
-                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_or_position_currency_data_incomplete")
+                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_position_or_pending_order_currency_data_incomplete")
                 self.assertEqual(db.query(PortfolioSnapshot).count(), 0)
 
     def test_sync_refuses_to_borrow_another_connection_accounts_snapshot(self):
