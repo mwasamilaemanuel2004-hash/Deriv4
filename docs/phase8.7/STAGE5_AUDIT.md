@@ -1,0 +1,38 @@
+# Stage 5 — Mother Brain and agent authority audit
+
+**State:** `DEGRADED / INTEGRATION_REQUIRED` — not closed.  
+**Scope:** #1/#2/#3 from the consolidated master plan. This is a source-level audit, not a claim that the Mother Brain controls execution.
+
+## What exists
+
+| Capability | Current implementation | Evidence-based state |
+|---|---|---|
+| Mother Brain decision contract | `backend/app/orchestration/mother_brain.py` | IMPLEMENTED; deterministic pipeline and veto invariants |
+| Mother Brain API | `POST /api/system/mother-brain/evaluate` in `backend/app/api/system.py` | TESTED/read-only |
+| Hard Risk authority | `backend/app/orchestration/risk_guardian.py` | IMPLEMENTED; used by Mother Brain and execution gateway |
+| Agent policy | `backend/app/orchestration/agent_policy.py` | TESTED; agents cannot receive execution permission |
+| Agent runtime | `backend/app/orchestration/agent_runtime.py` and `api/agents_runtime.py` | TESTED; proposal-only, audited and bounded |
+| Buddy domain routing | `backend/app/super_agent/buddy.py` | IMPLEMENTED; deterministic trading-intent routing |
+| Capability catalogue | `backend/app/super_agent/catalog.py` | IMPLEMENTED; capability probes and opt-in mode |
+| Trade-review helpers | `backend/app/agent_team.py` | IMPLEMENTED; subordinate review helper, not a second L0 authority |
+
+## Gaps that prevent Stage 5 closure
+
+1. **Mother Brain is not on the order path.** The current endpoint constructs `ExecutionPolicy(gateway_enabled=False)` and is explicitly read-only. `mother_brain_live_routing` is reported by the system endpoint/factory but does not itself connect the Mother Brain decision to `ExecutionGateway.submit`.
+2. **The decision context is caller-supplied.** The endpoint accepts data-quality, intelligence, strategy and risk fields in its request. It does not yet resolve these from trusted provider snapshots, the existing intelligence pipeline, and the selected account.
+3. **Risk is not one shared decision instance.** The same `RiskGuardian` implementation is reused, but the Mother Brain endpoint constructs it from request policy values while the execution gateway has its own configured guardian. These decisions are not yet composed as one auditable authority.
+4. **Buddy remains a trading-domain router.** The existing catalogue is useful and must be extended, not duplicated. Skill isolation/fault containment and non-trading domains remain Stage 10 work.
+5. **The legacy trade-review helper is not the L0.** Keep `agent_team.py` only as a specialist/review capability under the Mother Brain; do not create another orchestration root or duplicate its registry.
+
+## Required implementation sequence
+
+1. Define a trusted `MotherBrainContext` resolver from the same account-scoped provider data, quote provenance, market intelligence, strategy evidence and risk profile used by the gateway.
+2. Make the Mother Brain the single decision orchestrator, but preserve the gateway as the only order-submission authority.
+3. Compose one final Hard Risk veto. Do not call a second independently configured guardian that can disagree or be weakened by request-supplied limits.
+4. Route only a Mother Brain `TRADE` decision to the existing gateway; `WAIT/REDUCE/EXIT/PAUSE/BLOCK/SWITCH/EMERGENCY` must have explicit, tested handling and may never bypass Hard Risk.
+5. Keep Buddy/agents proposal-only unless a separately granted, auditable permission is confirmed; no agent may call a broker directly.
+6. Add end-to-end tests proving: veto cannot be bypassed, missing/stale data blocks, user/account/connection scope is preserved, and no alternate route submits an order.
+
+## Acceptance
+
+Stage 5 is not complete until the decision trace proves one L0 authority and one final Hard Risk veto across Mother Brain, Buddy, agents and the gateway, with the full suite green on the exact integration head. No live authority is granted by a historical accuracy score or by this audit.
