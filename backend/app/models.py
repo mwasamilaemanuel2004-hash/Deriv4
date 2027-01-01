@@ -1405,10 +1405,14 @@ class AgentTaskRun(Base):
     """
 
     __tablename__ = "agent_task_runs"
-    __table_args__ = (Index("ix_agent_task_runs_agent_started", "agent_id", "started_at"),)
+    __table_args__ = (
+        Index("ix_agent_task_runs_agent_started", "agent_id", "started_at"),
+        Index("ix_agent_task_runs_correlation_started", "correlation_id", "started_at"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     task_key: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    correlation_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     user_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
     )
