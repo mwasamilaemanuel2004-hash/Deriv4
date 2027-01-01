@@ -57,6 +57,17 @@ class NewsApiTests(unittest.TestCase):
             self.assertIn(source["state"], {"unavailable", "credentials_missing"})
         self.assertIn("No source is verified connected", body["summary"]["note"])
 
+    def test_configured_sec_source_stays_unverified_until_fetch(self) -> None:
+        token = self.register()
+        with patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"), patch(
+            "app.api.news.settings.sec_company_cik", "320193"
+        ):
+            body = self.client.get("/api/news/sources", headers=auth(token)).json()
+        sec = next(source for source in body["sources"] if source["key"] == "company_disclosures")
+        self.assertEqual(sec["state"], "unavailable")
+        self.assertFalse(sec["connected"])
+        self.assertIn("no successful deployment fetch", sec["notes"])
+
     def test_categories_are_complete_and_mapped(self) -> None:
         token = self.register()
         body = self.client.get("/api/news/categories", headers=auth(token)).json()
