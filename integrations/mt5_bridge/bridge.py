@@ -572,8 +572,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def serve(port: int = PORT) -> None:
-    if not SECRET:
-        raise RuntimeError("BRIDGE_SECRET must be set before the MT5 bridge starts")
+    if len(SECRET) < 32:
+        raise RuntimeError("BRIDGE_SECRET must contain at least 32 characters before the MT5 bridge starts")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
 
 
