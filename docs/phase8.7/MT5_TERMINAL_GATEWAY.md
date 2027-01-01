@@ -10,7 +10,7 @@
 - API-side account-verification client and signed reference bridge code: `IMPLEMENTED`; the bridge has not been deployed on a Windows MT5 host in this environment.
 - Account authentication against a real broker demo account: `DATA_REQUIRED` until the owner supplies a broker-issued demo login and the Windows host is available.
 - Account reads (balance/equity/margin/permissions), quotes, symbol discovery, positions, pending orders and historical orders/deals have bridge request handlers; only account verification is wired into the existing connection service.
-- Market and pending order, pending cancellation and position close bridge operations are implemented with preflight/volume checks; the integrated execution adapter, durable ticket mapping and reconciliation remain `NOT_IMPLEMENTED`.
+- Market and pending order, pending cancellation, position close and history bridge operations are implemented with preflight/volume checks. The account-scoped adapter can read symbol rules, order status, cancellation outcomes and fills from history, but deliberately has no order submitter and claims no verified execution capabilities.
 - No MT5 balance, position, order or fill is fabricated. A configured credential is not a connected account.
 
 ## Required host
@@ -61,7 +61,7 @@ The repository now contains an account-verification bridge implementation:
 - `integrations/mt5_bridge/bridge.py` verifies the request signature before any terminal call, initializes the terminal with the request's login/password/server, verifies the returned login/server, and serializes access to the process-global MT5 terminal with a lock.
 - The bridge has handlers for account state, quotes, symbols, positions, pending orders, market and pending submission, pending cancellation, position close, and historical order/deal reads.
 - `app/accounts/venues.py` wires the read-only `Mt5Client` into the existing connection verification service. This can verify account identity and read account data when deployed with a real Windows terminal.
-- `app/execution/providers/__init__.py` does not expose an MT5 execution adapter; MT5 is not routable for orders.
+- `app/execution/providers/__init__.py` builds an account-scoped MT5 read/status/cancel/fill adapter with no submitter and an empty capability-claim set. It is not eligible for live routing. The bridge's reference order handlers are not connected to the gateway's order submission lifecycle.
 
 This is **not yet a production multi-account execution adapter**:
 
