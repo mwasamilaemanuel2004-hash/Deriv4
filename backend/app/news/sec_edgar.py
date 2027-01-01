@@ -92,7 +92,7 @@ def fetch_company_submissions(
         items.append(
             RawItem(
                 source="sec_edgar",
-                headline=f"SEC filing {form} submitted for CIK {normalized_cik}",
+                headline=f"SEC filing {form} ({accession}) submitted for CIK {normalized_cik}",
                 body=f"Official SEC filing form {form}; primary document {primary}.",
                 url=filing_url,
                 published_at=published,
