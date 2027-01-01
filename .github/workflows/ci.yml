@@ -196,6 +196,10 @@ jobs:
               '"/api/super-agent/buddy/route"',
               '"/api/super-agent/quantum/claims"',
               '"/api/security/crypto-inventory"',
+              '"/api/hmaca/teams"',
+              '"/api/hmaca/capabilities"',
+              '"/api/hmaca/delegate/objective"',
+              '"/api/hmaca/traces/{correlation_id}"',
           ):
               if route not in schema:
                   raise SystemExit(f"{route} is missing from the OpenAPI schema")
