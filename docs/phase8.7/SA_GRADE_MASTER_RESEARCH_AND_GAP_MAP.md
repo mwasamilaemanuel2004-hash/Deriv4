@@ -377,3 +377,10 @@ This is an application-level ownership fix; it does not replace database row-lev
 - `5bffc8b`, `c27be1f` add regression tests for these cases.
 
 These tests are added but not executed on the latest branch head. Exact-head CI remains UNVERIFIED. Provider sandbox credentials, Windows MT5 host/demo evidence, and unimplemented provider-specific OAuth2/FIX/MCP/browser/cTrader paths remain external or implementation blockers; no live capability is promoted.
+
+
+## 16. Stage 5 — authoritative Risk Guardian reuse
+
+- `d1c10c1` introduces the explicit `BrainContext.authoritative_risk` seam.
+- `76c2055`, `a057f6a` add regression coverage for approved TRADE, vetoed BLOCK and operator EMERGENCY paths. When a trusted RiskDecision is supplied, Mother Brain reuses the exact object and does not evaluate a second policy.
+- This is an integration seam only. The trusted context resolver and Mother Brain-to-gateway order path remain NOT_IMPLEMENTED; the existing evaluation endpoint remains read-only and caller-context based.
