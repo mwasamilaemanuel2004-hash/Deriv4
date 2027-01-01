@@ -146,6 +146,38 @@ class HmacaApiTests(unittest.TestCase):
             self.assertTrue(all(run.correlation_id == body["correlation_id"] for run in runs))
             self.assertTrue(all(run.user_id is not None for run in runs))
 
+    def test_a_user_can_retrieve_only_their_own_coordinated_trace(self) -> None:
+        owner_token = self.register("hmaca-trace-owner@example.com", "trader")
+        created = self.client.post(
+            "/api/hmaca/delegate/objective",
+            json={"objective": "Review market, quant and capital risk", "symbol": "R_100"},
+            headers=auth(owner_token),
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        correlation_id = created.json()["correlation_id"]
+
+        owner_trace = self.client.get(
+            f"/api/hmaca/traces/{correlation_id}",
+            headers=auth(owner_token),
+        )
+        self.assertEqual(owner_trace.status_code, 200, owner_trace.text)
+        self.assertEqual(owner_trace.json()["task_count"], 3)
+        self.assertTrue(
+            all(task["agent_id"] for task in owner_trace.json()["tasks"])
+        )
+
+        other_token = self.register("hmaca-trace-other@example.com", "viewer")
+        foreign_trace = self.client.get(
+            f"/api/hmaca/traces/{correlation_id}",
+            headers=auth(other_token),
+        )
+        self.assertEqual(foreign_trace.status_code, 404, foreign_trace.text)
+
+    def test_trace_endpoint_rejects_malformed_correlation_ids(self) -> None:
+        token = self.register("hmaca-trace-invalid@example.com", "viewer")
+        response = self.client.get("/api/hmaca/traces/not-a-trace", headers=auth(token))
+        self.assertEqual(response.status_code, 422, response.text)
+
     def test_a_viewer_cannot_request_coordinated_objective_delegation(self) -> None:
         token = self.register("hmaca-objective-viewer@example.com", "viewer")
         response = self.client.post(
