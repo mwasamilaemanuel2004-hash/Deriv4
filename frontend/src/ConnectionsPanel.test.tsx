@@ -160,6 +160,28 @@ describe("ConnectionsPanel", () => {
     expect(screen.getAllByText("Verified").length).toBeGreaterThan(0);
   });
 
+  it("selects the exact stored account when verifying multiple connections", async () => {
+    const accounts = [
+      { ...connected, connection_id: 11, label: "primary" },
+      { ...connected, connection_id: 22, label: "secondary", account_id: "binance:secondary" },
+    ];
+    api.mockImplementation(async (path: string) => {
+      if (path === "/connections/catalogue") return catalogue;
+      if (path === "/connections") return accounts;
+      return accounts[1];
+    });
+    render(<ConnectionsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
+    const selector = await screen.findByLabelText("Stored account");
+    fireEvent.change(selector, { target: { value: "22" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify with venue/ }));
+    await waitFor(() => {
+      expect(
+        api.mock.calls.some(([path]) => path === "/connections/binance/demo/verify?label=secondary"),
+      ).toBe(true);
+    });
+  });
+
   it("states that withdrawal is never granted", async () => {
     render(<ConnectionsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: /Binance/ }));
