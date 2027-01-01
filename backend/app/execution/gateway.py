@@ -67,7 +67,15 @@ from app.execution.sizing import SizingOutcome, size_position
 from app.intelligence import temperament as temperament_rules
 from app.markets import quotes as quote_gate
 from app.markets import sizing as market_sizing
-from app.models import BrokerConnection, Execution, ExecutionReconciliation, LiveActivation, Order, OrderEvent, Position
+from app.models import (
+    BrokerConnection,
+    Execution,
+    ExecutionReconciliation,
+    LiveActivation,
+    Order,
+    OrderEvent,
+    Position,
+)
 from app.orchestration.risk_guardian import RiskContext, RiskDecision, RiskGuardian
 from app.security.audit import record_audit
 
