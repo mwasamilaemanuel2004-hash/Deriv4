@@ -151,7 +151,11 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
             elif method is scopes.ConnectionMethod.FIX:
                 detail += "; FIX session, certification and broker credentials are required"
             elif method is scopes.ConnectionMethod.WEBSOCKET:
-                detail += "; provider WebSocket authentication and reconnect lifecycle are required"
+                detail += "; provider WebSocket authentication, heartbeat and reconnect lifecycle are required"
+            elif method is scopes.ConnectionMethod.SDK:
+                detail += "; pin the official SDK/runtime version and implement credential scope, health and lifecycle tests"
+            elif method is scopes.ConnectionMethod.BROWSER:
+                detail += "; use only a provider-approved browser workflow with explicit user consent and audit; no scraping or security bypass"
             elif method is scopes.ConnectionMethod.STREAM:
                 detail += "; streaming session, heartbeat and reconnect lifecycle are required"
         methods[method.value] = {"status": status, "detail": detail}
