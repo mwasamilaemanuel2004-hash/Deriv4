@@ -1,8 +1,8 @@
 /* Offline shell only. No API response is cached: stale account data on a trading terminal
    is worse than an error message, so network failures are shown, not disguised. */
-const SHELL = "mwasa-shell-v1";
+const SHELL = "mwasa-shell-v2";
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["/", "/index.html"])));
+  event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(["/", "/index.html", "/manifest.webmanifest", "/icons/mwasa-ai.svg"])));
   self.skipWaiting();
 });
 self.addEventListener("activate", (event) => {
