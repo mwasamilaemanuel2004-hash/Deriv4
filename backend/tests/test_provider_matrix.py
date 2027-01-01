@@ -70,7 +70,7 @@ def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     assert rows["sandbox_connection"].status == provider_matrix.DATA_REQUIRED
     catalogue_row = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "kucoin")
     assert "connection_methods" in catalogue_row
-    assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.UNAVAILABLE
 
 
 def test_an_unknown_provider_is_a_key_error_not_an_empty_answer():
@@ -132,7 +132,7 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     binance_methods = provider_matrix.connection_methods(VENUES["binance"])
     assert mt5_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
     assert "Windows host" in mt5_methods["NO_API"]["detail"]
-    assert binance_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert binance_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
     assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
     ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
     assert ctrader_methods["OAUTH2"]["status"] == provider_matrix.NOT_IMPLEMENTED
