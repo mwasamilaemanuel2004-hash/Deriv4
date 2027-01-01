@@ -271,6 +271,41 @@ class SystemApiTests(unittest.TestCase):
         self.assertFalse(stages["execution"])
         self.assertIn("gateway", body["reason"].lower())
 
+    def test_mother_brain_decision_trace_is_durable_and_owner_scoped(self) -> None:
+        owner_token = str(self.register("brain-trace-owner@example.com")["access_token"])
+        response = self.client.post(
+            "/api/system/mother-brain/evaluate",
+            headers=auth(owner_token),
+            json=self.evaluation_payload(),
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        correlation_id = response.json()["correlation_id"]
+        self.assertEqual(len(correlation_id), 32)
+
+        trace = self.client.get(
+            f"/api/system/mother-brain/traces/{correlation_id}",
+            headers=auth(owner_token),
+        )
+        self.assertEqual(trace.status_code, 200, trace.text)
+        self.assertEqual(trace.json()["correlation_id"], correlation_id)
+        self.assertEqual(trace.json()["symbol"], "R_100")
+        self.assertEqual(trace.json()["decision"]["command"], "WAIT")
+
+        other_token = str(self.register("brain-trace-other@example.com")["access_token"])
+        foreign = self.client.get(
+            f"/api/system/mother-brain/traces/{correlation_id}",
+            headers=auth(other_token),
+        )
+        self.assertEqual(foreign.status_code, 404, foreign.text)
+
+    def test_mother_brain_trace_rejects_malformed_correlation_id(self) -> None:
+        token = str(self.register("brain-trace-invalid@example.com")["access_token"])
+        response = self.client.get(
+            "/api/system/mother-brain/traces/not-a-trace",
+            headers=auth(token),
+        )
+        self.assertEqual(response.status_code, 422, response.text)
+
     def test_request_policy_cannot_weaken_the_process_risk_guardian(self) -> None:
         token = str(self.register("brain-policy-boundary@example.com")["access_token"])
         response = self.client.post(
