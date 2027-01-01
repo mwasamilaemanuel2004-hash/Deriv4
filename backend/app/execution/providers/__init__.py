@@ -324,6 +324,20 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         except Mt5BridgeError as exc:
             raise ExecutionContractError(f"MT5 account summary read failed: {exc}") from exc
 
+    def account_positions(self) -> tuple[dict[str, object], ...]:
+        """Read open MT5 positions for this exact broker login."""
+        try:
+            return tuple(asyncio.run(mt5_positions(self.credentials, self.mode)))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 positions read failed: {exc}") from exc
+
+    def account_orders(self) -> tuple[dict[str, object], ...]:
+        """Read open/pending MT5 orders for this exact broker login."""
+        try:
+            return tuple(asyncio.run(mt5_orders(self.credentials, self.mode)))
+        except Mt5BridgeError as exc:
+            raise ExecutionContractError(f"MT5 orders read failed: {exc}") from exc
+
     def close_position(self, position_ticket: str) -> dict:
         """Close one exact MT5 position through the selected account's terminal session."""
         try:
