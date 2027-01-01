@@ -170,7 +170,7 @@ class DelegationTests(unittest.TestCase):
         self.assertTrue(payload["correlation_id"])
         self.assertTrue(
             all(
-                task["task_key"].startswith(f"{report.correlation_id[:12]}-")
+                task.task_key.startswith(f"{report.correlation_id[:12]}-")
                 for item in report.reports
                 for task in item.reports
             )
