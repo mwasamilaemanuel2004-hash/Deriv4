@@ -155,8 +155,10 @@ def connection_instruments(
 
 
 def _provider_read_status(exc: connections.ConnectionError) -> int:
-    if exc.code == "connection_not_found":
+    if exc.code in {"connection_not_found", "provider_not_found"}:
         return 404
+    if exc.code == "invalid_symbol":
+        return 422
     if exc.code == "capability_not_implemented":
         return 501
     if exc.code in {"provider_unavailable", "provider_response_invalid"}:
