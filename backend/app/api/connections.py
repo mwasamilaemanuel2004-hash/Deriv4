@@ -46,7 +46,10 @@ class ConnectIn(BaseModel):
 @router.get("/catalogue", response_model=list[dict[str, object]])
 def connection_catalogue(_: AccountReader) -> list[dict[str, object]]:
     """What each venue needs, and what it can be used for today."""
-    return venues.catalogue()
+    return [
+        {**spec.as_dict(), "connection_methods": provider_matrix.connection_methods(spec)}
+        for spec in venues.VENUES.values()
+    ]
 
 
 @router.get("/{venue}/{environment}/health", response_model=dict[str, object])
