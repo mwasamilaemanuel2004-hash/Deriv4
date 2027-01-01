@@ -37,9 +37,8 @@ class NewsSource:
         }
 
 
-#: Adapters are deliberately not implemented in this increment: a feed that has
-#: never been authenticated cannot be claimed as a source of truth. The registry
-#: exists so the state is visible instead of implied.
+#: Registry state is conservative: an implemented adapter is not a connected
+#: source until a deployment has demonstrated a successful fetch.
 _SOURCES: tuple[NewsSource, ...] = (
     NewsSource(
         key="official_calendars",
