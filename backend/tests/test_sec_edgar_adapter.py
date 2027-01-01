@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from datetime import UTC, datetime
+from urllib.error import HTTPError
 
 import support  # noqa: F401
 
@@ -100,6 +101,28 @@ class SecEdgarAdapterTests(unittest.TestCase):
                 user_agent="MWASA contact ops@example.com",
                 opener=lambda *_a, **_k: FakeResponse(b'{"filings":{}}'),
             )
+
+    def test_classifies_provider_rate_limit_without_retrying(self) -> None:
+        calls = 0
+
+        def rate_limited(_request, timeout):
+            nonlocal calls
+            calls += 1
+            raise HTTPError(
+                "https://data.sec.gov/submissions/CIK0000000123.json",
+                429,
+                "Too Many Requests",
+                {},
+                None,
+            )
+
+        with self.assertRaisesRegex(SecEdgarError, "SEC_HTTP_429"):
+            fetch_company_submissions(
+                cik="123",
+                user_agent="MWASA contact ops@example.com",
+                opener=rate_limited,
+            )
+        self.assertEqual(calls, 1)
 
     def test_rejects_unexpected_content_type(self) -> None:
         with self.assertRaises(SecEdgarError):
