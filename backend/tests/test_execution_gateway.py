@@ -700,7 +700,14 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     def test_position_read_failure_is_a_critical_reconciliation_discrepancy(self) -> None:
         outcome = self._acknowledged_order()
         venue = self.gateway.router.adapters[0]
-        with patch.object(venue, "positions", side_effect=RuntimeError("position endpoint unavailable")):
+        with (
+            patch.object(
+                venue,
+                "capability_names",
+                return_value=frozenset({ExecutionCapability.VERIFIED_POSITION_ACCESS}),
+            ),
+            patch.object(venue, "positions", side_effect=RuntimeError("position endpoint unavailable")),
+        ):
             with SessionLocal() as db:
                 report = self.gateway.reconcile(
                     db,
