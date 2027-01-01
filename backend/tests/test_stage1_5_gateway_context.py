@@ -213,6 +213,13 @@ class GatewayContextTests(unittest.TestCase):
             caught.exception.code, {"venue_not_implemented", "venue_cannot_trade", "credential_missing"}
         )
 
+    def test_mt5_read_bridge_is_not_accepted_as_a_live_execution_adapter(self):
+        with SessionLocal() as db, self.assertRaises(GatewayError) as caught:
+            resolve_account_context(
+                db, user_id=self.user_a, venue="mt5", environment="demo", strategy_key="s"
+            )
+        self.assertEqual(caught.exception.code, "execution_adapter_unavailable")
+
     # -- persistence ------------------------------------------------------
 
     def test_the_context_payload_carries_identifiers_and_no_secret(self):
