@@ -26,7 +26,7 @@ from app.execution.context import resolve_account_context
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.risk_gate import RiskGateError, evaluate_order
 from app.main import app
-from app.models import BrokerConnection, Execution, LiveActivation, Order, PortfolioSnapshot, TradingAccount
+from app.models import BrokerConnection, ConnectionHealth, Execution, LiveActivation, Order, PortfolioSnapshot, TradingAccount
 from app.orchestration.risk_profiles import USER
 
 PASSWORD = "password1234"
@@ -171,6 +171,18 @@ class LiveApprovalTests(unittest.TestCase):
         )
         self.assertEqual(stored.status_code, 201, stored.text)
         self.connection_id = int(stored.json()["connection_id"])
+        with SessionLocal() as db:
+            db.add(
+                ConnectionHealth(
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    connection_id=self.connection_id,
+                    status="CONNECTED",
+                    checked_at=datetime.now(UTC),
+                )
+            )
+            db.commit()
         self.token = token
 
     def tearDown(self) -> None:
