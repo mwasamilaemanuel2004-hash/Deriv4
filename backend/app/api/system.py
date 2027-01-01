@@ -36,6 +36,8 @@ from app.llm import config as llm_config
 from app.llm.router import LlmRouter
 from app.markets.contracts import DataQuality, MarketIntelligence, StrategyIntent
 from app.markets.readiness import readiness_summary
+from app.news import store as news_store
+from app.news.pipeline import assess_records
 from app.markets.registry import division_registry
 from app.migrations import current_revision
 from app.models import (
@@ -674,6 +676,13 @@ def evaluate(
     """Read-only Mother Brain evaluation. It cannot place an order."""
 
     correlation_id = uuid4().hex
+    now = datetime.now(UTC)
+    news = assess_records(
+        news_store.recent(db, now=now),
+        divisions=(body.division.value,),
+        now=now,
+        symbols=(body.symbol,),
+    )
     # One process-wide Mother Brain and Risk Guardian. Request policy fields are
     # retained for schema compatibility but never instantiate or weaken authority.
     brain = mother_brain
@@ -724,6 +733,7 @@ def evaluate(
             demo_allowed=True,
         ),
         operator_command=body.operator_command,
+        news=news,
         research=(
             ResearchEvidence(
                 source=body.research.source,
