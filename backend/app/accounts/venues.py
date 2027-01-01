@@ -798,6 +798,47 @@ class KrakenClient:
         )
 
 
+class Mt5Client:
+    """Read-only MT5 account verification through the owner's isolated Windows terminal bridge."""
+
+    venue = "mt5"
+
+    def __init__(self, environment: str = "live") -> None:
+        self.environment = environment
+
+    def fetch_account(self, credentials: Mapping[str, str]) -> VenueAccount:
+        import asyncio
+
+        from app.mt5_bridge import Mt5BridgeError, account
+
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("MT5 verification requires a synchronous worker, not a running event loop")
+
+        mode = "demo" if self.environment == "demo" else "live"
+        try:
+            payload = asyncio.run(account(credentials, mode))
+        except Mt5BridgeError as exc:
+            raise VenueUnavailable(str(exc)) from exc
+        currency = str(payload.get("currency") or "USD")
+        balance = _decimal(payload.get("balance"), "balance")
+        return VenueAccount(
+            venue=self.venue,
+            account_id=f"mt5:{payload.get('login')}@{payload.get('server')}",
+            currency=currency,
+            balances=(Balance(asset=currency, free=balance),),
+            can_trade=bool(payload.get("trade_allowed") and payload.get("trade_expert")),
+            is_virtual=mode == "demo",
+            raw_status=(
+                f"equity={payload.get('equity')}; margin={payload.get('margin')}; "
+                f"free_margin={payload.get('free_margin')}; trade_allowed={payload.get('trade_allowed')}"
+            ),
+        )
+
+
 VENUES: dict[str, VenueSpec] = {
     "deriv": VenueSpec(
         venue="deriv",
@@ -990,7 +1031,7 @@ VENUES: dict[str, VenueSpec] = {
         title="MetaTrader 5",
         division=MarketDivision.FOREX,
         base_url="",
-        implemented=False,
+        implemented=True,
         category="terminal",
         credential_fields=(
             CredentialField("login", "MT5 account login", hint="numeric broker account login"),
@@ -1003,9 +1044,9 @@ VENUES: dict[str, VenueSpec] = {
             "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
         ),
         blocker=(
-            "The official MetaTrader5 Python package controls a running MT5 terminal on a Windows host. "
-            "This deployment has no hardened Windows terminal gateway, so MT5 is UNAVAILABLE and no account "
-            "or order capability is simulated. MT4 is not an alternative."
+            "Per-account read-only verification is wired through the signed Windows terminal bridge. "
+            "Order submission, pending-order management and fill reconciliation remain disabled until the "
+            "bridge lifecycle adapter is implemented and proven against a broker demo account. MT4 is not an alternative."
         ),
     ),
     "ibkr": VenueSpec(
@@ -1094,10 +1135,14 @@ def spec_for(venue: str) -> VenueSpec:
     return spec
 
 
-def client_for(venue: str, base_url: str | None = None) -> VenueClient:
-    """Build the client for a venue, with an optional base-url override for tests."""
+def client_for(
+    venue: str, base_url: str | None = None, *, environment: str = "live"
+) -> VenueClient:
+    """Build the client for a venue, with optional endpoint and environment overrides for tests."""
     spec = spec_for(venue)
     url = base_url if base_url is not None else spec.base_url
+    if venue == "mt5":
+        return Mt5Client(environment=environment)
     builders: dict[str, type] = {
         "binance": BinanceClient,
         "okx": OkxClient,
