@@ -124,7 +124,7 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
     for method in scopes.ConnectionMethod:
         if method is scopes.ConnectionMethod.MCP:
             status = NOT_IMPLEMENTED
-            detail = "platform MCP client/server integration is not implemented"
+            detail = "no provider-specific MCP server/client is implemented; require a trusted server, explicit tool allowlist, scoped credentials, approval gates and audit. A URL alone is not a connection."
         elif method not in supported:
             status = UNAVAILABLE
             detail = (
