@@ -242,7 +242,7 @@ def _optional_int(value: object) -> int | None:
     if value is None or isinstance(value, bool):
         return None
     try:
-        return int(value)
+        return int(str(value))
     except (TypeError, ValueError):
         return None
 
@@ -280,7 +280,11 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         account_id=_optional_str(metadata.get("account_id")),
         trading_account_id=_optional_int(metadata.get("trading_account_id")),
         currency=_optional_str(metadata.get("currency")),
-        account_details=dict(metadata.get("account_details") or {}),
+        account_details=(
+            dict(metadata["account_details"])
+            if isinstance(metadata.get("account_details"), dict)
+            else {}
+        ),
         balances=balances,
         can_trade=bool(metadata.get("can_trade", False)),
         can_withdraw=bool(metadata.get("can_withdraw", False)),
@@ -655,7 +659,7 @@ def _read_provider_rows(
     if isinstance(values, dict):
         items = [values]
     elif isinstance(values, (list, tuple)):
-        items = values
+        items = list(values)
     else:
         raise ConnectionError("provider_response_invalid", "provider returned an invalid account snapshot")
     rows = [
