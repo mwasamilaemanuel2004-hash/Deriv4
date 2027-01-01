@@ -24,7 +24,7 @@ from app.execution.factory import get_gateway
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.orders import OrderValidationError
 from app.governance.incidents import emergency_stop_active
-from app.models import Execution, Order, OrderEvent, PortfolioSnapshot, TradingAccount, User
+from app.models import BrokerConnection, Execution, Order, OrderEvent, PortfolioSnapshot, TradingAccount, User
 from app.orchestration.risk_guardian import RiskContext
 from app.security import step_up
 from app.security.rbac import require_permission
@@ -482,6 +482,7 @@ def reconcile(
     gateway: Annotated[ExecutionGateway, Depends(get_gateway)],
     provider: str = Query(default="simulated"),
     account_id: int | None = Query(default=None),
+    connection_id: int | None = Query(default=None),
 ) -> dict[str, object]:
     if account_id is not None:
         account = db.get(TradingAccount, account_id)
@@ -489,10 +490,24 @@ def reconcile(
             raise HTTPException(
                 status_code=404, detail={"code": "account_not_found", "message": "no such account"}
             )
+    if connection_id is not None:
+        connection = db.get(BrokerConnection, connection_id)
+        if connection is None or connection.user_id != user.id or connection.provider != provider:
+            raise HTTPException(
+                status_code=404,
+                detail={"code": "connection_not_found", "message": "no matching owned provider connection"},
+            )
     try:
-        report = gateway.reconcile(db, provider=provider, account_id=account_id)
+        report = gateway.reconcile(
+            db,
+            provider=provider,
+            account_id=account_id,
+            connection_id=connection_id,
+            user_id=user.id,
+        )
     except GatewayError as exc:
-        raise HTTPException(status_code=404, detail={"code": exc.code, "message": exc.message}) from exc
+        status = 409 if exc.code in {"connection_selection_required", "connection_unverified"} else 404
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
     return report.as_dict()
 
 
