@@ -446,6 +446,8 @@ def verify(
     row.last_verified_at = moment
     if account.is_virtual is not None and account.is_virtual != (environment in {"demo", "sandbox"}):
         row.status = STATUS_DEGRADED
+        for key in ("account_id", "currency", "balances", "account_details", "can_trade", "can_withdraw", "is_virtual"):
+            metadata.pop(key, None)
         metadata["last_error"] = "provider account environment does not match the selected demo/live connection"
         row.metadata_json = metadata
         session.commit()
@@ -473,6 +475,8 @@ def verify(
         trading_account.login_id != verified_login_id or trading_account.account_type != account_type
     ):
         row.status = STATUS_DEGRADED
+        for key in ("account_id", "currency", "balances", "account_details", "can_trade", "can_withdraw", "is_virtual"):
+            metadata.pop(key, None)
         metadata["last_error"] = (
             "provider account identity changed; create a new connection instead of rebinding existing orders"
         )
