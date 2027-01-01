@@ -60,6 +60,35 @@ class ExecutionModeTests(unittest.TestCase):
             self.assertTrue(decision.allowed)
             self.assertFalse(decision.routes_to_broker)
 
+    def test_sandbox_requires_authorization_and_routes_to_provider(self) -> None:
+        with SessionLocal() as session:
+            decision = modes.authorize(
+                session, request(ExecutionMode.SANDBOX), live_enabled=False, now=NOW
+            )
+            self.assertFalse(decision.allowed)
+            self.assertIn("requires an authorization", decision.reason)
+
+            modes.grant_authorization(
+                session, mode=ExecutionMode.SANDBOX, granted_by="admin@example.com", hours=1, now=NOW
+            )
+            decision = modes.authorize(
+                session, request(ExecutionMode.SANDBOX), live_enabled=False, now=NOW
+            )
+            self.assertTrue(decision.allowed)
+            self.assertTrue(decision.routes_to_broker)
+            self.assertIn("provider sandbox", decision.reason)
+
+    def test_sandbox_refuses_zero_size(self) -> None:
+        with SessionLocal() as session:
+            modes.grant_authorization(
+                session, mode=ExecutionMode.SANDBOX, granted_by="admin@example.com", hours=1, now=NOW
+            )
+            decision = modes.authorize(
+                session, request(ExecutionMode.SANDBOX, size="0"), live_enabled=False, now=NOW
+            )
+            self.assertFalse(decision.allowed)
+            self.assertIn("positive size", decision.reason)
+
     def test_paper_authorization_expires(self) -> None:
         with SessionLocal() as session:
             modes.grant_authorization(
