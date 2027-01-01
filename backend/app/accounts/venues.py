@@ -972,11 +972,10 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=False,
         category="terminal",
-        required_method="broker-approved Manager/Server API or a signed Expert Advisor bridge",
+        required_method="OUT_OF_SCOPE — this platform targets MT5, not MT4",
         blocker=(
-            "MT4 has no universal retail REST API. A broker-approved API agreement or a "
-            "signed EA bridge is required, and broker manager credentials are never "
-            "requested by this platform."
+            "MT4 is explicitly outside the requested scope. Use the MT5 terminal gateway; "
+            "this catalogue entry is retained only to explain the exclusion and is not connectable."
         ),
     ),
     "mt5": VenueSpec(
