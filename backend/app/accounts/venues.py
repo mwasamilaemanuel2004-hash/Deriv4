@@ -825,6 +825,10 @@ class Mt5Client:
             payload = asyncio.run(account(credentials, mode))
         except Mt5BridgeError as exc:
             raise VenueUnavailable(str(exc)) from exc
+        expected_login = str(credentials.get("login", "")).strip()
+        expected_server = str(credentials.get("server", "")).strip()
+        if str(payload.get("login", "")) != expected_login or str(payload.get("server", "")) != expected_server:
+            raise VenueUnavailable("MT5 bridge returned an account that does not match the selected connection")
         currency = str(payload.get("currency") or "USD")
         balance = _decimal(payload.get("balance"), "balance")
         return VenueAccount(
