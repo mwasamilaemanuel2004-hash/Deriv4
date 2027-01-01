@@ -74,6 +74,7 @@ class ConnectionView:
     status: str
     credential_hint: str
     account_id: str | None = None
+    trading_account_id: int | None = None
     currency: str | None = None
     balances: tuple[dict[str, str], ...] = ()
     can_trade: bool = False
@@ -104,6 +105,7 @@ class ConnectionView:
             "status": self.status,
             "credential_hint": self.credential_hint,
             "account_id": self.account_id,
+            "trading_account_id": self.trading_account_id,
             "currency": self.currency,
             "balances": list(self.balances),
             "can_trade": self.can_trade,
@@ -261,6 +263,7 @@ def _view(row: BrokerConnection, now: datetime) -> ConnectionView:
         status=_derive(row, now),
         credential_hint=str(metadata.get("credential_hint") or ""),
         account_id=_optional_str(metadata.get("account_id")),
+        trading_account_id=_optional_int(metadata.get("trading_account_id")),
         currency=_optional_str(metadata.get("currency")),
         balances=balances,
         can_trade=bool(metadata.get("can_trade", False)),
