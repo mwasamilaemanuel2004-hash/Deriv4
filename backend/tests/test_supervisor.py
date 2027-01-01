@@ -157,6 +157,19 @@ class DelegationTests(unittest.TestCase):
             ),
         )
 
+    def test_objective_routing_uses_word_boundaries_not_substring_accidents(self) -> None:
+        plan = supervisor.decompose_objective("Review golden ratio and risk exposure", "R_100")
+        self.assertEqual(plan.selected_supervisors, ("risk_supervisor",))
+
+    def test_objective_routing_recognises_swahili_market_and_risk_terms(self) -> None:
+        plan = supervisor.decompose_objective(
+            "Tathmini soko, mwenendo na hatari ya mtaji", "R_100"
+        )
+        self.assertEqual(
+            plan.selected_supervisors,
+            ("market_supervisor", "risk_supervisor"),
+        )
+
     def test_backtest_objectives_include_the_existing_backtesting_chain(self) -> None:
         plan = supervisor.decompose_objective(
             "Run walk-forward backtest and out-of-sample validation", "EURUSD"
