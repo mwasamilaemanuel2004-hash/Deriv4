@@ -42,6 +42,7 @@ def rss() -> bytes:
 class EcbRssAdapterTests(unittest.TestCase):
     def test_maps_only_official_ecb_items_to_raw_item_contract(self) -> None:
         captured = {}
+
         def opener(request, timeout):
             captured["url"] = request.full_url
             captured["timeout"] = timeout
@@ -67,6 +68,7 @@ class EcbRssAdapterTests(unittest.TestCase):
 
     def test_classifies_rate_limit_without_retrying(self) -> None:
         calls = 0
+
         def limited(_request, timeout):
             nonlocal calls
             calls += 1
