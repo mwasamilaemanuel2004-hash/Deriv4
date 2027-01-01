@@ -646,6 +646,8 @@ def _read_provider_rows(
         for item in items
         if isinstance(item, dict)
     ]
+    if result_key == "quote" and not rows:
+        raise ConnectionError("provider_response_invalid", "provider returned no quote data")
     return {
         "venue": venue,
         "environment": environment,
