@@ -160,13 +160,19 @@ def list_sources(db: Annotated[Session, Depends(get_db)], _: Reader) -> dict[str
 
 
 @router.post("/collect/sec")
-def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], _: Operator) -> dict[str, object]:
+def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], actor: Operator) -> dict[str, object]:
     """Collect recent filings for the one operator-configured SEC CIK.
 
     This is an explicit, admin/operator-triggered read-only collection. It does
     not accept URLs or CIKs from the request and never grants execution authority.
     """
     if not settings.sec_user_agent.strip() or not settings.sec_company_cik.strip():
+        _record_sec_attempt(
+            db,
+            actor_user_id=actor.id,
+            outcome="failure",
+            detail={"error_code": "SEC_EDGAR_NOT_CONFIGURED"},
+        )
         raise HTTPException(status_code=503, detail="SEC_EDGAR_NOT_CONFIGURED")
     try:
         items = fetch_company_submissions(
@@ -175,8 +181,20 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], _: Operator) -> d
             timeout_seconds=settings.sec_timeout_seconds,
         )
     except ValueError as exc:
+        _record_sec_attempt(
+            db,
+            actor_user_id=actor.id,
+            outcome="failure",
+            detail={"error_code": "SEC_EDGAR_CONFIGURATION_INVALID"},
+        )
         raise HTTPException(status_code=503, detail="SEC_EDGAR_CONFIGURATION_INVALID") from exc
     except SecEdgarError as exc:
+        _record_sec_attempt(
+            db,
+            actor_user_id=actor.id,
+            outcome="failure",
+            detail={"error_code": str(exc)},
+        )
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     created = 0
@@ -188,6 +206,16 @@ def collect_sec_edgar(db: Annotated[Session, Depends(get_db)], _: Operator) -> d
         created += int(was_created)
         duplicates += int(not was_created)
     db.commit()
+    _record_sec_attempt(
+        db,
+        actor_user_id=actor.id,
+        outcome="success",
+        detail={
+            "items_received": len(items),
+            "events_created": created,
+            "duplicates": duplicates,
+        },
+    )
     return {
         "source": "sec_edgar",
         "fetch_status": "success",
