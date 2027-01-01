@@ -38,7 +38,6 @@ class DatasetEvidenceGateTests(unittest.TestCase):
             _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
         )
 
-
     def test_rejects_verified_label_without_passing_quality_report(self) -> None:
         self.row.quality = {"passed": False}
         self.assertIn(
@@ -52,7 +51,6 @@ class DatasetEvidenceGateTests(unittest.TestCase):
             "hash",
             _dataset_evidence_error(self.row, self.series, division="crypto", symbol="BTCUSD") or "",
         )
-
 
     def test_rejects_hash_that_does_not_match_stored_observations(self) -> None:
         self.row.content_hash = "b" * 64
