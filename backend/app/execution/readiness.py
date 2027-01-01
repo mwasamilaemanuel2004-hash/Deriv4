@@ -204,6 +204,10 @@ def evaluate(
                 else "verify this connection to create its owner-scoped TradingAccount"
             ),
         },
+        "connection_status_healthy": {
+            "passed": row is not None and row.status == "connected",
+            "detail": f"stored connection status is {row.status if row is not None else 'MISSING'}",
+        },
         "credentials_stored": {
             "passed": row is not None and bool(row.encrypted_credentials),
             "detail": "encrypted credential present"
@@ -220,8 +224,16 @@ def evaluate(
             ),
         },
         "authentication_verified": {
-            "passed": health_view.get("status") in _HEALTHY and not health_view.get("stale", True),
-            "detail": f"health is {health_view.get('status', 'UNKNOWN')}",
+            "passed": (
+                row is not None
+                and row.status == "connected"
+                and health_view.get("status") in _HEALTHY
+                and not health_view.get("stale", True)
+            ),
+            "detail": (
+                f"connection={row.status if row is not None else 'MISSING'}; "
+                f"health={health_view.get('status', 'UNKNOWN')}"
+            ),
         },
         "order_submission_verified": {
             "passed": ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in adapter_claims,
@@ -248,6 +260,8 @@ def evaluate(
         or not gates["deployment_allows_live"]["passed"]
     ):
         state = LIVE_BLOCKED
+    elif row is not None and row.status in {"degraded", "revoked", "disconnected"}:
+        state = LIVE_DEGRADED
     elif (
         not gates["credentials_stored"]["passed"]
         or not gates["trading_permission"]["passed"]
