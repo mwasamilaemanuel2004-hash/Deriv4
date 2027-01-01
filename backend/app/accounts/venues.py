@@ -804,7 +804,7 @@ class KrakenClient:
 
 
 class Mt5Client:
-    """Read-only MT5 account verification through the owner's isolated Windows terminal bridge."""
+    """Read-only MT5 account, positions and pending-order reads through the owner's Windows terminal bridge."""
 
     venue = "mt5"
 
@@ -846,6 +846,28 @@ class Mt5Client:
                 f"free_margin={payload.get('free_margin')}; trade_allowed={payload.get('trade_allowed')}"
             ),
         )
+
+    def fetch_positions(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
+        import asyncio
+
+        from app.mt5_bridge import Mt5BridgeError, positions
+
+        mode = "demo" if self.environment == "demo" else "live"
+        try:
+            return tuple(asyncio.run(positions(credentials, mode)))
+        except Mt5BridgeError as exc:
+            raise VenueUnavailable(str(exc)) from exc
+
+    def fetch_orders(self, credentials: Mapping[str, str]) -> tuple[dict[str, object], ...]:
+        import asyncio
+
+        from app.mt5_bridge import Mt5BridgeError, orders
+
+        mode = "demo" if self.environment == "demo" else "live"
+        try:
+            return tuple(asyncio.run(orders(credentials, mode)))
+        except Mt5BridgeError as exc:
+            raise VenueUnavailable(str(exc)) from exc
 
 
 VENUES: dict[str, VenueSpec] = {
