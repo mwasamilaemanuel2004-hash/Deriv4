@@ -9,6 +9,14 @@ Stage 3.2 extends the existing Phase 4 account store, the single `VENUES` catalo
 
 The provider catalogue now contains the 35 named providers from the project directives and earlier inventory. All provider identities and method requirements are represented in `backend/app/accounts/venues.py`; `provider_matrix.py` derives its output from that catalogue.
 
+| Provider group | Catalogue entries |
+|---|---|
+| Crypto exchanges (16) | Binance, OKX, Bybit, Coinbase, MEXC, Kraken, KuCoin, Gate.io, Bitget, HTX, Crypto.com Exchange, BingX, Deribit, Bitfinex, WhiteBIT, Phemex |
+| Forex / CFD brokers (13) | OANDA, Exness, Weltrade, IC Markets, Pepperstone, FXCM, XM, FP Markets, Tickmill, Admirals, HFM, AvaTrade, RoboForex |
+| Platforms / other routes (6) | Deriv, MetaTrader 5, cTrader, MT4 (OUT_OF_SCOPE), IBKR, DSE |
+
+
+
 ## 2. Account isolation
 
 | Requirement | Implementation / evidence |
