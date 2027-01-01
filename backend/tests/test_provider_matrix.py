@@ -284,3 +284,12 @@ def test_declared_streaming_methods_are_not_claimed_until_stream_clients_exist()
     oanda = provider_matrix.connection_methods(VENUES["oanda"])
     assert oanda["API"]["status"] == provider_matrix.IMPLEMENTED
     assert oanda["STREAM"]["status"] == provider_matrix.NOT_IMPLEMENTED
+
+
+
+def test_matrix_covers_every_registered_provider_and_capability():
+    assert len(provider_matrix.CAPABILITIES) >= 18
+    expected = set(provider_matrix.CAPABILITIES)
+    for provider_id in provider_matrix.provider_ids():
+        rows = provider_matrix.matrix(provider_id)
+        assert {row.capability for row in rows} == expected, provider_id
