@@ -75,6 +75,7 @@ class ConnectionMethod(StrEnum):
     TERMINAL = "TERMINAL"
     FIX = "FIX"
     WEBSOCKET = "WEBSOCKET"
+    STREAM = "STREAM"
     MANUAL = "MANUAL"
     NO_API = "NO_API"
 
@@ -138,6 +139,8 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
         methods.append(ConnectionMethod.API)
     if "websocket" in required:
         methods.append(ConnectionMethod.WEBSOCKET)
+    if "stream" in required:
+        methods.append(ConnectionMethod.STREAM)
     if "fix" in required:
         methods.append(ConnectionMethod.FIX)
     return tuple(dict.fromkeys(methods)) or (ConnectionMethod.MANUAL,)
