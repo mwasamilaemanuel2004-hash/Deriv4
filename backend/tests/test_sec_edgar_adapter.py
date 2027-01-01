@@ -61,7 +61,7 @@ class SecEdgarAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_company_submissions(cik="abc", user_agent="MWASA", opener=lambda *_a, **_k: self.fail())
         with self.assertRaises(ValueError):
-            fetch_company_submissions(cik="123", user_agent="bad\\nagent", opener=lambda *_a, **_k: self.fail())
+            fetch_company_submissions(cik="123", user_agent="bad\nagent", opener=lambda *_a, **_k: self.fail())
 
     def test_rejects_invalid_provider_schema(self) -> None:
         with self.assertRaises(SecEdgarError):
