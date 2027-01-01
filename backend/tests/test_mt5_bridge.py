@@ -9,7 +9,12 @@ from unittest.mock import patch
 
 import support  # noqa: F401
 
+from app.accounts.venues import Mt5Client, VenueUnavailable
 from app.config import settings
+from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType
+from app.execution.contracts import ExecutionCapability, NoEligibleVenue, OrderIntent
+from app.execution.providers import Mt5AccountAdapter
+from app.execution.router import ExecutionRouter
 from app.mt5_bridge import (
     Mt5BridgeError,
     Mt5DataError,
@@ -22,11 +27,6 @@ from app.mt5_bridge import (
     place_pending_order,
     volume,
 )
-from app.accounts.venues import Mt5Client, VenueUnavailable
-from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType
-from app.execution.contracts import ExecutionCapability, NoEligibleVenue, OrderIntent
-from app.execution.providers import Mt5AccountAdapter
-from app.execution.router import ExecutionRouter
 
 
 class Mt5BridgeContractTests(unittest.TestCase):
