@@ -26,10 +26,10 @@ from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_e
 from app.execution import modes
 from app.execution.contracts import (
     ExecutionCapability,
-    ExecutionContractError,
     InstrumentRules,
     OrderIntent,
     VenueHealth,
+    VenueFill,
     VenueOrderStatus,
 )
 from app.execution.gateway import ExecutionGateway, GatewayError
@@ -571,7 +571,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
     @staticmethod
     def _failing_adapter(*, status=False, cancel=False, fills=False):
         def unavailable(operation: str):
-            raise ExecutionContractError(f"provider {operation} temporarily unavailable")
+            raise RuntimeError(f"provider {operation} temporarily unavailable")
 
         return LiveVenueAdapter(
             "simulated",
@@ -592,6 +592,28 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             captured = self.gateway._capture(db, order, adapter)  # type: ignore[arg-type]
             self.assertEqual(captured, ())
             self.assertIn("fill_capture_unavailable", order.last_error)  # type: ignore[union-attr]
+
+    def test_invalid_provider_fill_is_not_persisted(self) -> None:
+        outcome = self._acknowledged_order()
+        invalid_fill = VenueFill(
+            provider_execution_id="bad-fill",
+            quantity=Decimal("0"),
+            price=Decimal("1"),
+            executed_at=NOW,
+        )
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            fills_lookup=lambda *_: (invalid_fill,),
+        )
+        with SessionLocal() as db:
+            order = db.get(Order, outcome.order.id)
+            captured = self.gateway._capture(db, order, adapter)  # type: ignore[arg-type]
+            self.assertEqual(captured, ())
+            self.assertIn("invalid_provider_fill", order.last_error)  # type: ignore[union-attr]
+            stored = list(db.scalars(select(Execution).where(Execution.order_id == outcome.order.id)))
+        self.assertEqual(stored, [])
 
     def test_status_read_failure_preserves_last_known_order_state(self) -> None:
         outcome = self._acknowledged_order()
