@@ -574,6 +574,8 @@ export function ConnectionsPanel() {
                     <dd>{stored.permission}</dd>
                     <dt>Account</dt>
                     <dd>{stored.account_id ?? "not reported"}</dd>
+                    <dt>Trading account</dt>
+                    <dd>{stored.trading_account_id ? `#${stored.trading_account_id}` : "verify connection to create"}</dd>
                     <dt>Trade permission</dt>
                     <dd>{stored.can_trade ? "reported by the venue" : "not reported"}</dd>
                     <dt>Execution adapter</dt>
