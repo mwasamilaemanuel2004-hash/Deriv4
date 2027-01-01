@@ -150,6 +150,30 @@ def connection_instruments(
     }
 
 
+@router.get("/{venue}/{environment}/quote", response_model=dict[str, object])
+def connection_quote(
+    venue: str,
+    environment: str,
+    reader: AccountReader,
+    db: DbSession,
+    connection_id: int = Query(gt=0),
+    symbol: str = Query(min_length=1, max_length=64),
+) -> dict[str, object]:
+    """Read a provider quote through one fresh, owner-selected connection."""
+    try:
+        return connections.read_quote(
+            db,
+            user_id=reader.id,
+            venue=venue,
+            environment=environment,
+            connection_id=connection_id,
+            symbol=symbol,
+        )
+    except connections.ConnectionError as exc:
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
+
+
 @router.get("/{venue}/{environment}/positions", response_model=dict[str, object])
 def connection_positions(
     venue: str,
