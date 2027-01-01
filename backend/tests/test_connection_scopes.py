@@ -114,3 +114,13 @@ def test_position_close_scope_requires_a_provider_specific_capability():
 def test_catalogued_rest_and_oauth_methods_are_not_hidden_as_manual_import():
     assert ConnectionMethod.API in capabilities("kucoin").methods
     assert capabilities("ctrader").methods == (ConnectionMethod.OAUTH2,)
+
+
+
+def test_broker_catalogue_preserves_multiple_official_connection_routes():
+    fp = set(capabilities("fp_markets").methods)
+    assert fp == {ConnectionMethod.OAUTH2, ConnectionMethod.TERMINAL, ConnectionMethod.NO_API}
+    ava = set(capabilities("avatrade").methods)
+    assert ava == {ConnectionMethod.API, ConnectionMethod.TERMINAL, ConnectionMethod.NO_API}
+    fxcm = set(capabilities("fxcm").methods)
+    assert fxcm == {ConnectionMethod.API, ConnectionMethod.FIX}
