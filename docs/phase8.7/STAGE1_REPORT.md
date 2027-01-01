@@ -126,3 +126,46 @@ that must be reviewed and updated in this contract, not slipped in.
 **1.2** — port the credential health/rotation and instrument-filter behaviour from Phase 7/8 onto
 `app/accounts/connections.py` and `app/accounts/venues.py`. Acceptance: health rows appear in the matrix as
 `IMPLEMENTED`/`TESTED`, the full suite stays green, and the matrix's `instruments` row becomes `TESTED`.
+
+
+## 10. Stage 3.2 — live connection isolation hardening (2027-01-01)
+
+The Stage 3.1 review found that the account-scoped execution context and risk approval bind a concrete
+`BrokerConnection.id`, but the existing live activation and health records are still keyed by
+user/provider/environment. That mismatch must not authorize one of several same-provider accounts.
+
+Changes on `phase-8.7`:
+
+- `backend/app/execution/readiness.py`: removed the unordered `.first()` connection selection. Readiness now
+  enumerates all matching connections and exposes `connection_selection_unambiguous`; two or more connections
+  for the same owner/provider/environment force `LIVE_BLOCKED`.
+- `backend/app/execution/gateway.py`: before a live order, checks that exactly one owned connection exists for
+  the selected provider/environment and that its ID equals the scoped account context. Ambiguous accounts are
+  rejected before an order row is written.
+- `backend/tests/test_stage3_1_risk_enforcement.py`: added a regression test that creates a second same-provider
+  account and asserts the gateway refuses it, creates no order, and readiness reports `LIVE_BLOCKED`.
+- `backend/app/accounts/venues.py`: marked the standalone MT4 catalogue entry explicitly out of scope. The
+  requested terminal target is MT5 only.
+- `backend/app/accounts/provider_matrix.py`: corrected the terminal-method detail to describe MT5's Windows
+  terminal + official Python package requirement, not a combined MT4/MT5 bridge.
+
+This is a conservative fail-closed guard, not full multi-account live support. Multiple same-provider accounts
+remain blocked until health and activation are migrated to connection-specific keys and the API exposes explicit
+connection selection end-to-end. Existing health/activation rows are not silently reassigned.
+
+### Evidence status
+
+| Item | Status | Evidence / limitation |
+| --- | --- | --- |
+| Ambiguous readiness selection | IMPLEMENTED | `_connections()` returns all matching connection rows; no implicit first-row selection |
+| Ambiguous live execution | IMPLEMENTED | gateway checks one matching connection and exact scoped ID before order creation |
+| Regression test | IMPLEMENTED | test added; CI result for the new head is pending |
+| MT5 terminal | UNAVAILABLE | no Windows terminal host or authenticated broker demo session in this deployment |
+| MT4 | DISABLED / OUT_OF_SCOPE | user scope is MT5, not MT4 |
+| MCP / FIX / OAuth2 / WebSocket / browser / desktop bridges | NOT_IMPLEMENTED unless a provider-specific adapter says otherwise | catalogue metadata is not a connection or execution proof |
+| Provider sandbox/live verification | DATA_REQUIRED | no owner-provided provider credentials or terminal host; no live claims made |
+
+The next safe increment is a schema/API migration making `ConnectionHealth` and `LiveActivation` connection-specific,
+including a conservative migration for legacy rows, then an explicit `connection_id` selection on readiness,
+health probe, activation and execution. Until that migration is tested, same-provider multi-account live execution
+stays blocked by design.
