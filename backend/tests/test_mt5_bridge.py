@@ -126,7 +126,7 @@ class Mt5BridgeContractTests(unittest.TestCase):
         with patch("app.mt5_bridge._post", side_effect=fake_post):
             pending = asyncio.run(
                 place_pending_order(
-                    "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo"
+                    "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo", "pending-test-002"
                 )
             )
             cancelled = asyncio.run(
@@ -429,15 +429,15 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             )
 
     def test_market_order_checks_broker_volume_and_runs_order_check_first(self):
-        result = self.bridge.order("EURUSD", "BUY", "0.02")
+        result = self.bridge.order("EURUSD", "BUY", "0.02", "market-test-001")
         self.assertTrue(result["ok"])
         self.assertEqual(result["ticket"], 789)
         self.assertEqual(len(self.bridge.mt5.checked), 1)
         self.assertEqual(len(self.bridge.mt5.sent), 1)
 
     def test_market_order_refuses_invalid_side_and_off_step_volume(self):
-        bad_side = self.bridge.order("EURUSD", "HOLD", "0.02")
-        bad_step = self.bridge.order("EURUSD", "BUY", "0.015")
+        bad_side = self.bridge.order("EURUSD", "HOLD", "0.02", "bad-side-001")
+        bad_step = self.bridge.order("EURUSD", "BUY", "0.015", "bad-volume-001")
         self.assertFalse(bad_side["ok"])
         self.assertFalse(bad_step["ok"])
         self.assertEqual(self.bridge.mt5.sent, [])
@@ -485,7 +485,7 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
 
 
     def test_pending_order_is_prechecked_and_uses_exact_broker_ticket(self):
-        result = self.bridge.pending_order("EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10")
+        result = self.bridge.pending_order("EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", "pending-test-001")
         self.assertTrue(result["ok"])
         self.assertEqual(result["ticket"], "789")
         self.assertEqual(self.bridge.mt5.sent[-1]["action"], self.bridge.mt5.TRADE_ACTION_PENDING)
