@@ -7,7 +7,7 @@ This is the Windows-side connector for MetaTrader 5. It is separate from the API
 
 - A Windows host with the broker's MetaTrader 5 terminal installed and able to sign in.
 - The broker's exact MT5 server name, numeric account login and trading password.
-- Python with the official `MetaTrader5` package installed.
+- Python 3.11 x64 with the official `MetaTrader5` package installed from this folder's `requirements.txt`.
 - A unique bridge HMAC secret shared with the MWASA API deployment.
 - Separate demo and live bridge URLs in the API configuration.
 
@@ -18,7 +18,9 @@ MT4 is not supported by this bridge.
 PowerShell:
 
 ```powershell
-py -m pip install MetaTrader5
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+py -m pip install -r requirements.txt
 $env:BRIDGE_SECRET = "<generate-a-long-random-secret>"
 $env:BRIDGE_PORT = "8787"
 $env:MT5_TERMINAL_PATH = "C:\Program Files\Your Broker MT5\terminal64.exe"
@@ -27,7 +29,7 @@ py bridge.py
 
 Do not put broker login/password/server in environment variables. The API sends the selected account's encrypted
 credentials to this bridge in each signed request. The bridge verifies an HMAC over the timestamp, one-time nonce and raw request body before it touches the terminal. It rejects stale requests and persists consumed nonces in a small SQLite database (`BRIDGE_NONCE_DB`, default `bridge_nonces.sqlite3`) so a service restart does not reopen the replay window.
-re-authenticates to that exact login and server, checks the resulting account identity, and serializes terminal
+It then re-authenticates to that exact login and server, checks the resulting account identity and serializes terminal
 access so two users cannot race one shared terminal session.
 
 ## API configuration
@@ -58,7 +60,9 @@ Requests larger than 1 MiB are rejected.
 - Timestamped HMAC requests with durable single-use nonces, stale-request rejection and bounded body size.
 - Stable client-order IDs mapped to deterministic MT5 magic/comment values so retries return the original ticket and conflicting reuse is refused.
 
-The MWASA connection service currently uses the bridge for account verification and reports the returned account
-state. The bridge operations are implemented, but the execution gateway does **not** yet claim verified MT5 order
-submission, order modification, fill capture or reconciliation. Those capabilities remain disabled until the full
-lifecycle is integrated and tested against a broker demo account. A working bridge endpoint alone is not live-trading approval.
+The MWASA connection service uses the bridge for account verification and reports the returned account state. The
+account-scoped `Mt5AccountAdapter` wires market/pending submission, order status, cancellation and deal/fill capture,
+but its capability claims remain empty. Position close and SL/TP modification exist at adapter-helper/bridge level
+and are not yet dedicated gateway operations. Live routing remains blocked until a dedicated Windows worker per
+connection (or equivalent isolation), broker-demo lifecycle evidence and reconciliation are accepted. A working
+bridge endpoint alone is not live-trading approval.
