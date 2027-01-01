@@ -197,9 +197,9 @@ and frontend checks complete.
 
 - The catalogue now declares MT5's exact credential shape (broker server, login, trading password) without marking
   MT5 connectable. MT4 is explicitly out of scope.
-- The provider matrix includes a distinct `NO_API` method. It is shown only for providers whose catalogue documents
-  a terminal/MT5 path; it remains `NOT_IMPLEMENTED` until the broker-approved bridge is deployed and tested.
-  Providers with no documented no-API path are not offered a fabricated fallback.
+- The provider matrix includes a distinct `NO_API` method. Providers with a documented terminal/MT5 route show it as
+  `NOT_IMPLEMENTED` until the broker-approved bridge is deployed and tested; providers without a documented no-API
+  route show it as `UNAVAILABLE`. No generic browser/desktop fallback is fabricated.
 - Reviewed existing `backend/app/mt5_bridge.py` and `integrations/mt5_bridge/bridge.py`. They are a signed
   account/quote/market-order prototype, not a production multi-account adapter. They lack positions, pending-order
   lifecycle, cancellation, historical deals/fills and reconciliation, and currently use process-level account
