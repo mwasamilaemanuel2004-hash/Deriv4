@@ -15,6 +15,7 @@ from app.accounts import venues
 from app.config import settings
 from app.execution.contracts import ExecutionCapability
 from app.execution.factory import describe_gateway
+from app.execution.providers import live_adapter_available
 from app.models import BrokerConnection, LiveActivation
 
 LIVE_CAPABLE = "LIVE_CAPABLE"
@@ -131,8 +132,12 @@ def evaluate(
             else "LIVE_TRADING_ENABLED is false, so no live order can be placed by any account",
         },
         "adapter_registered": {
-            "passed": venue in gateway["providers"],
-            "detail": f"registered gateways: {', '.join(gateway['providers'])}",
+            "passed": live_adapter_available(venue),
+            "detail": (
+                "an account-scoped provider adapter can be built for the selected connection"
+                if live_adapter_available(venue)
+                else "no provider-specific account-scoped execution adapter is implemented"
+            ),
         },
         "credentials_stored": {
             "passed": row is not None and bool(row.encrypted_credentials),
