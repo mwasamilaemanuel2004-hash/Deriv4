@@ -9,7 +9,6 @@ from __future__ import annotations
 import json
 import re
 from datetime import UTC, datetime, timedelta
-from email.message import Message
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
