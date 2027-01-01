@@ -41,6 +41,10 @@ Remote bridge URLs must use HTTPS. HMAC authenticates the request; it does not e
 bridge on loopback/private networking or put it behind a TLS VPN/reverse proxy. Never expose the raw bridge port to
 the public internet.
 
+The API and Windows host clocks must be synchronized (the bridge accepts a 60-second timestamp window). The bridge
+service identity must have write access to the configured nonce SQLite file so replay protection survives restarts.
+Requests larger than 1 MiB are rejected.
+
 ## Implemented bridge operations
 
 - Account identity, balance, equity, margin and free margin.
