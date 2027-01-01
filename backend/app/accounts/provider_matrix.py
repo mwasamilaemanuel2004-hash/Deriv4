@@ -177,9 +177,13 @@ def _venue_rows(spec) -> list[Capability]:
         if spec.keyless_market_data
         else (NOT_IMPLEMENTED, "market data needs credentials or an adapter this venue lacks"),
         "instruments": (
-            (IMPLEMENTED, f"{instruments.PUBLIC_ONLY_EVIDENCE}; public filters parsed, freshness tracked")
-            if instruments.cached(venue)
-            else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
+            (IMPLEMENTED, "Mt5AccountAdapter._rules + signed MT5 symbols bridge")
+            if venue == "mt5"
+            else (
+                (IMPLEMENTED, f"{instruments.PUBLIC_ONLY_EVIDENCE}; public filters parsed, freshness tracked")
+                if instruments.cached(venue)
+                else (DATA_REQUIRED, "public metadata not fetched yet; POST /health/check cannot provide it")
+            )
         ),
         "submit": (IMPLEMENTED, execution_evidence) if execution_adapter else (
             NOT_IMPLEMENTED, "no provider-specific account-scoped execution adapter is wired"
@@ -196,19 +200,26 @@ def _venue_rows(spec) -> list[Capability]:
         "executions": (IMPLEMENTED, execution_evidence) if execution_adapter else (
             NOT_IMPLEMENTED, "no provider-specific fills adapter is wired"
         ),
-                "positions": (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_positions + owner-scoped GET /api/connections/{venue}/{environment}/positions")
-        if venue == "mt5"
-        else (NOT_IMPLEMENTED, "provider positions are not synchronised by a venue adapter"),
-        "pending_orders": (IMPLEMENTED, "app/accounts/venues.py Mt5Client.fetch_orders + owner-scoped GET /api/connections/{venue}/{environment}/pending-orders")
-        if venue == "mt5"
-        else (NOT_IMPLEMENTED, "provider pending-order snapshots are not synchronised by a venue adapter"),
+        "positions": (
+            (IMPLEMENTED, "Mt5Client.fetch_positions + owner-scoped positions read endpoint")
+            if venue == "mt5"
+            else (NOT_IMPLEMENTED, "no provider-specific positions reader is wired")
+        ),
+        "pending_orders": (
+            (IMPLEMENTED, "Mt5Client.fetch_orders + owner-scoped pending-orders read endpoint")
+            if venue == "mt5"
+            else (NOT_IMPLEMENTED, "no provider-specific pending-order reader is wired")
+        ),
         "reconciliation": (IMPLEMENTED, "app/execution/reconciliation.py; provider order/fill data required")
         if execution_adapter
         else (NOT_IMPLEMENTED, "provider order/fill adapter is not wired"),
         "fees": (IMPLEMENTED, execution_evidence) if execution_adapter else (
             NOT_IMPLEMENTED, "provider fee/fill adapter is not wired"
         ),
-        "funding": (NOT_IMPLEMENTED, "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled"),
+        "funding": (
+            NOT_IMPLEMENTED,
+            "funding data and funding-transfer integrations are not implemented; withdrawals remain disabled",
+        ),
     }
     return [_row(venue, capability, *statuses[capability]) for capability in CAPABILITIES]
 
