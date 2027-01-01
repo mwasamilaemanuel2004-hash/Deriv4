@@ -5,11 +5,13 @@ import {
   getArchitecture,
   getIntegrations,
   getMotherBrainTrace,
+  getNewsSources,
   getSystemHealth,
   type ArchitectureReport,
   type CapabilityState,
   type IntegrationDescriptor,
   type MotherBrainTrace,
+  type NewsSourceStatus,
   type SystemHealth,
 } from "./api";
 
@@ -52,6 +54,7 @@ export function SystemPanel() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationDescriptor[]>([]);
   const [architecture, setArchitecture] = useState<ArchitectureReport | null>(null);
+  const [newsSources, setNewsSources] = useState<NewsSourceStatus[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [restricted, setRestricted] = useState(false);
@@ -62,12 +65,13 @@ export function SystemPanel() {
 
   useEffect(() => {
     let active = true;
-    Promise.all([getSystemHealth(), getIntegrations(), getArchitecture()])
-      .then(([nextHealth, nextIntegrations, nextArchitecture]) => {
+    Promise.all([getSystemHealth(), getIntegrations(), getArchitecture(), getNewsSources()])
+      .then(([nextHealth, nextIntegrations, nextArchitecture, nextNews]) => {
         if (!active) return;
         setHealth(nextHealth);
         setIntegrations(nextIntegrations);
         setArchitecture(nextArchitecture);
+        setNewsSources(nextNews.sources);
         setError("");
       })
       .catch((reason: unknown) => {
@@ -232,6 +236,37 @@ export function SystemPanel() {
             Adapter and market-data states come from the provider descriptor. Live connectivity is only
             known from a probe.
           </p>
+
+          <h3 className="system-subtitle">News intelligence sources</h3>
+          {newsSources.length > 0 ? (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Source</th><th>State</th><th>Freshness</th><th>Last success / issue</th></tr>
+                </thead>
+                <tbody>
+                  {newsSources.map((source) => (
+                    <tr key={source.key}>
+                      <td><strong>{source.display_name}</strong><small>{source.key}</small></td>
+                      <td>
+                        <span className={"system-badge " + stateClass(source.state)}>
+                          {source.state.replaceAll("_", " ")}
+                        </span>
+                      </td>
+                      <td>{source.freshness ?? "unverified"}</td>
+                      <td>
+                        {source.last_success_at
+                          ? new Date(source.last_success_at).toLocaleString()
+                          : source.last_error ?? "No successful fetch recorded"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="system-state">No news sources are declared.</div>
+          )}
 
           <h3 className="system-subtitle">Mother Brain decision trace</h3>
           <form className="stack" onSubmit={loadMotherBrainTrace}>
