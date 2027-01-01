@@ -187,6 +187,7 @@ class VenueSpec:
             "environments": list(self.environments),
             "implemented": self.implemented,
             "supports_orders": self.supports_orders,
+            "execution_adapter": self.execution_adapter,
             "keyless_market_data": self.keyless_market_data,
             "credential_mode": mode.value if mode else None,
             "credential_mode_description": mode.description if mode else "",
@@ -824,6 +825,7 @@ VENUES: dict[str, VenueSpec] = {
         ),
         keyless_market_data=True,
         supports_orders=True,
+        execution_adapter=True,
         documentation="https://developers.binance.com/docs/binance-spot-api-docs",
         notes=(
             "Create the key with spot trading enabled and withdrawals disabled, and restrict "
