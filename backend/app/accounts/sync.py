@@ -12,7 +12,7 @@ wrong numbers to the risk engine.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -36,6 +36,7 @@ class AccountState:
     quote_asset: str
     captured_at: datetime
     source: str
+    account_details: dict[str, object] = field(default_factory=dict)
     risk_snapshot_complete: bool = False
     risk_snapshot_reason: str = "DATA_REQUIRED"
 
@@ -49,6 +50,7 @@ class AccountState:
             "quote_asset": self.quote_asset,
             "captured_at": self.captured_at.isoformat(),
             "source": self.source,
+            "account_details": dict(self.account_details),
             "risk_snapshot_complete": self.risk_snapshot_complete,
             "risk_snapshot_reason": self.risk_snapshot_reason,
         }
@@ -84,6 +86,7 @@ def sync_account_state(
             "balance_unsupported", f"{venue} does not expose balances through this connector"
         )
     balances = venue_adapter.account_balances()
+    details = venue_adapter.account_summary() if hasattr(venue_adapter, "account_summary") else {}
     captured_at = now or datetime.now(UTC)
 
     account = _trading_account(
@@ -128,6 +131,7 @@ def sync_account_state(
         quote_asset=selected_quote_asset,
         captured_at=captured_at,
         source=f"provider:{venue}",
+        account_details=details,
         risk_snapshot_complete=snapshot_complete,
         risk_snapshot_reason=snapshot_reason,
     )
