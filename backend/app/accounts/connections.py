@@ -553,6 +553,7 @@ def _read_provider_rows(
     connection_id: int,
     reader_name: str,
     result_key: str,
+    reader_args: tuple[object, ...] = (),
 ) -> dict[str, object]:
     """Read provider-owned state through one fresh, explicitly selected connection."""
     row = session.get(BrokerConnection, connection_id)
@@ -585,15 +586,16 @@ def _read_provider_rows(
             f"{venue} does not currently expose {result_key} through an implemented account reader",
         )
     try:
-        values = reader({str(key): str(value) for key, value in credentials.items()})
+        values = reader({str(key): str(value) for key, value in credentials.items()}, *reader_args)
     except venues.VenueError as exc:
         raise ConnectionError("provider_unavailable", exc.message) from exc
+    items = [values] if isinstance(values, dict) else values
     rows = [
         {
             str(key): str(value) if isinstance(value, Decimal) else value
             for key, value in item.items()
         }
-        for item in values
+        for item in items
         if isinstance(item, dict)
     ]
     return {
@@ -601,7 +603,7 @@ def _read_provider_rows(
         "environment": environment,
         "connection_id": connection_id,
         "observed_at": datetime.now(UTC).isoformat(),
-        result_key: rows,
+        result_key: rows[0] if result_key == "quote" and rows else None if result_key == "quote" else rows,
     }
 
 
@@ -621,6 +623,29 @@ def read_positions(
         connection_id=connection_id,
         reader_name="fetch_positions",
         result_key="positions",
+    )
+
+
+def read_quote(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int,
+    symbol: str,
+) -> dict[str, object]:
+    if not symbol or len(symbol) > 64:
+        raise ConnectionError("invalid_symbol", "symbol must contain 1 to 64 characters")
+    return _read_provider_rows(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id,
+        reader_name="fetch_quote",
+        result_key="quote",
+        reader_args=(symbol,),
     )
 
 
