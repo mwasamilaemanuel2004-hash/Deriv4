@@ -595,7 +595,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             self.assertIn("fill_capture_unavailable", order.last_error)  # type: ignore[union-attr]
 
     def test_non_finite_provider_fill_is_not_persisted(self) -> None:
-        outcome = self._acknowledged_order()
+        self._acknowledged_order()
         invalid_fill = VenueFill(
             provider_execution_id="non-finite-fill",
             quantity=Decimal("NaN"),
@@ -777,7 +777,7 @@ class ProviderFailureSafetyTests(GatewayTestCase):
         self.assertEqual(report.status, "discrepancy")
 
     def test_position_read_failure_is_a_critical_reconciliation_discrepancy(self) -> None:
-        outcome = self._acknowledged_order()
+        self._acknowledged_order()
         venue = self.gateway.router.adapters[0]
         with (  # noqa: SIM117 - preserve explicit context lifetime
             patch.object(
