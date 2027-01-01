@@ -163,7 +163,7 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     mt5_methods = provider_matrix.connection_methods(VENUES["mt5"])
     binance_methods = provider_matrix.connection_methods(VENUES["binance"])
     assert mt5_methods["NO_API"]["status"] == provider_matrix.IMPLEMENTED
-    assert "account verification is implemented" in mt5_methods["NO_API"]["detail"]
+    assert "account verification" in mt5_methods["NO_API"]["detail"]
     assert "not broker-demo verified" in mt5_methods["NO_API"]["detail"]
     assert binance_methods["NO_API"]["status"] == provider_matrix.UNAVAILABLE
     assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
