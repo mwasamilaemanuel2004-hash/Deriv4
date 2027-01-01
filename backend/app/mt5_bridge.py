@@ -90,8 +90,8 @@ def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] 
     if mode not in {"demo", "live"}:
         raise Mt5BridgeError("MT5 environment must be demo or live.")
     secret = _setting("mt5_bridge_secret")
-    if not secret:
-        raise Mt5BridgeError("Set MT5_BRIDGE_SECRET; the bridge must use the same value.")
+    if len(secret) < 32:
+        raise Mt5BridgeError("MT5_BRIDGE_SECRET must contain at least 32 characters.")
     request_payload = {**payload, "credentials": _credentials(credentials), "environment": mode}
     body = json.dumps(request_payload, separators=(",", ":"), sort_keys=True)
     timestamp = str(int(time.time()))
