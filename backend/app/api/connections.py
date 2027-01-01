@@ -153,6 +153,16 @@ def connection_instruments(
     }
 
 
+def _provider_read_status(exc: connections.ConnectionError) -> int:
+    if exc.code == "connection_not_found":
+        return 404
+    if exc.code == "capability_not_implemented":
+        return 501
+    if exc.code in {"provider_unavailable", "provider_response_invalid"}:
+        return 502
+    return 409
+
+
 @router.get("/{venue}/{environment}/quote", response_model=dict[str, object])
 def connection_quote(
     venue: str,
@@ -173,7 +183,7 @@ def connection_quote(
             symbol=symbol,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
+        status = _provider_read_status(exc)
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
@@ -195,7 +205,7 @@ def connection_positions(
             connection_id=connection_id,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
+        status = _provider_read_status(exc)
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
@@ -217,7 +227,7 @@ def connection_pending_orders(
             connection_id=connection_id,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
+        status = _provider_read_status(exc)
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
