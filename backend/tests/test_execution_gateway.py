@@ -5,23 +5,23 @@ checked, capped, routed, built, submitted, filled, captured, reconciled and
 audited, and every refusal has a code. None of them touches a network.
 """
 
-import unittest
-from types import SimpleNamespace
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
+import unittest
 
 import support  # noqa: F401  (must be imported before app modules)
 from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderState, OrderType, TimeInForce
-from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_evidence
 from app.execution.adapters import (
     FillBehaviour,
     SimulatedVenue,
     SimulatedVenueConfig,
     default_simulated_venue,
 )
+from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_evidence
 from app.execution import modes
 from app.execution.contracts import ExecutionCapability, InstrumentRules, OrderIntent, VenueHealth
 from app.execution.gateway import ExecutionGateway, GatewayError
@@ -308,8 +308,9 @@ class SandboxGatewayTests(GatewayTestCase):
             fills_lookup=lambda _order_id, _symbol=None: (),
             claims=claims_from_evidence(
                 {
-                    ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION: 
+                    ExecutionCapability.VERIFIED_SANDBOX_SUBMISSION: (
                         "fixture: fake sandbox adapter used only to verify gateway routing"
+                    ),
                 }
             ),
             health=VenueHealth(connected=True, reason="local fake sandbox"),
@@ -364,6 +365,7 @@ class SandboxGatewayTests(GatewayTestCase):
         self.assertTrue(second.replayed)
         self.assertEqual(first.order.id, second.order.id)
         self.assertEqual(submitted, ["sent"])
+
 
 class FillTests(GatewayTestCase):
     def make_venue(self, behaviour: FillBehaviour) -> None:
