@@ -739,6 +739,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual(view.status, connections.STATUS_CONFIGURED)
         self.assertTrue(view.implemented)
         self.assertTrue(view.supports_orders)
+        self.assertEqual(set(view.as_dict()["divisions"]), {"forex", "crypto", "stocks", "commodities", "indices", "metals"})
         self.assertEqual(view.account_id, None)
         self.assertNotIn("terminal-secret", json.dumps(view.as_dict()))
 
