@@ -128,9 +128,9 @@ def test_broker_catalogue_preserves_multiple_official_connection_routes():
     fp = set(capabilities("fp_markets").methods)
     assert fp == {ConnectionMethod.OAUTH2, ConnectionMethod.TERMINAL, ConnectionMethod.NO_API}
     ava = set(capabilities("avatrade").methods)
-    assert ava == {ConnectionMethod.API, ConnectionMethod.TERMINAL, ConnectionMethod.NO_API}
+    assert ava == {ConnectionMethod.API}
     fxcm = set(capabilities("fxcm").methods)
-    assert fxcm == {ConnectionMethod.API, ConnectionMethod.FIX}
+    assert fxcm == {ConnectionMethod.API, ConnectionMethod.FIX, ConnectionMethod.SDK}
 
 
 def test_account_context_persists_the_provider_specific_connection_method():
