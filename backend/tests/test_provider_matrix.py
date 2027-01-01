@@ -68,6 +68,9 @@ def test_a_provider_without_an_adapter_says_so_instead_of_pretending():
     assert rows["adapter_code"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["submit"].status == provider_matrix.NOT_IMPLEMENTED
     assert rows["sandbox_connection"].status == provider_matrix.DATA_REQUIRED
+    catalogue_row = next(row for row in provider_matrix.all_matrices() if row["provider_id"] == "kucoin")
+    assert "connection_methods" in catalogue_row
+    assert catalogue_row["connection_methods"]["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
 
 
 def test_an_unknown_provider_is_a_key_error_not_an_empty_answer():
