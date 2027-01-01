@@ -152,6 +152,7 @@ def test_mt5_execution_adapter_is_wired_but_never_claims_unverified_live_submiss
     assert mt5["pending_orders"].status == provider_matrix.IMPLEMENTED
     assert "Mt5Client.fetch_orders" in mt5["pending_orders"].evidence
     assert mt5["funding_costs"].status == provider_matrix.IMPLEMENTED
+    assert mt5["account_funding_history"].status == provider_matrix.IMPLEMENTED
     assert mt5["funding"].status == provider_matrix.NOT_IMPLEMENTED
     assert "Mt5AccountAdapter" in mt5["submit"].evidence
     assert "claims are empty" in mt5["submit"].evidence
