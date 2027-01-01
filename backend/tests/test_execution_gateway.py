@@ -25,7 +25,18 @@ from app.execution.adapters.live import LiveVenueAdapter, ack_for, claims_from_e
 from app.execution import modes
 from app.execution.contracts import ExecutionCapability, InstrumentRules, OrderIntent, VenueHealth
 from app.execution.gateway import ExecutionGateway, GatewayError
-from app.models import AuditEvent, BrokerConnection, Execution, Order, OrderEvent, Position, TradingAccount, User
+from app.models import (
+    AuditEvent,
+    BrokerConnection,
+    Execution,
+    Order,
+    OrderEvent,
+    Position,
+    StrategyChampion,
+    StrategyEvaluation,
+    TradingAccount,
+    User,
+)
 from app.orchestration.risk_guardian import RiskContext, RiskLimits
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=UTC)
@@ -326,6 +337,31 @@ class SandboxGatewayTests(GatewayTestCase):
             )
             db.add(connection)
             db.flush()
+            evaluation = StrategyEvaluation(
+                strategy_key="crypto.trend",
+                fingerprint="sandbox-fixture",
+                division="crypto",
+                symbol="BTC-USD",
+                dataset_version=1,
+                dataset_hash="fixture-only",
+                sample_size=1,
+                status="accepted",
+                gates={},
+                reasons={},
+                evidence={},
+            )
+            db.add(evaluation)
+            db.flush()
+            db.add(
+                StrategyChampion(
+                    division="crypto",
+                    symbol="BTC-USD",
+                    strategy_key="crypto.trend",
+                    fingerprint="sandbox-fixture",
+                    evaluation_id=evaluation.id,
+                    status="champion",
+                )
+            )
             account = db.get(TradingAccount, self.account_id)
             assert account is not None
             account.connection_id = connection.id
@@ -352,6 +388,9 @@ class SandboxGatewayTests(GatewayTestCase):
             provider="fake-sandbox",
             mode=ExecutionMode.SANDBOX,
             idempotency_key="sandbox-gateway-once",
+            quote_at=NOW,
+            quote_source="fake-sandbox",
+            quote_provenance="provider",
         )
         with SessionLocal() as db:
             first = gateway.submit(
