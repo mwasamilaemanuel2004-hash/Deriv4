@@ -69,3 +69,11 @@ This closes only the duplicate-risk-evaluation seam. It does **not** yet put Mot
 - `004aa65` adds `risk_decision_id` to the Mother Brain context/decision response so the same account-bound Risk Gate record can be linked to the decision trace.
 - `57e0c47` tests that the persisted risk record ID survives into the Mother Brain decision output.
 - The API/order-path caller has not yet been wired to supply this ID; this is a trace contract, not proof of execution integration.
+
+
+### Single process-wide Mother Brain for advisory evaluation
+- `5250b92` removes per-request `MotherBrain(RiskGuardian(request_policy))` construction from `/mother-brain/evaluate`; it now uses the existing process-wide `mother_brain` singleton.
+- Request policy limits remain accepted for compatibility but cannot instantiate or weaken the platform Risk Guardian.
+- The response and audit record explicitly label the context as `caller_supplied_advisory`, the authority as `mother_brain_process_singleton`, and the result as advisory-only.
+- `70b3b24` tests the returned authority labels and proves a request cannot raise its own max-position limit to override the process Risk Guardian.
+- This is still a read-only advisory endpoint, not a trusted market context resolver or an order-path integration.
