@@ -182,7 +182,6 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             "mt5",
             divisions=(MarketDivision.FOREX,),
             rules_lookup=self._rules,
-            submitter=self._submit,
             claims=(),
             health=VenueHealth(
                 connected=False,
@@ -216,26 +215,6 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             max_quantity=maximum if maximum > 0 else None,
             source="MT5 terminal symbol_info",
         )
-
-    def _submit(self, draft: OrderDraft) -> SubmissionAck:
-        if draft.intent.order_type is not OrderType.MARKET:
-            raise ExecutionContractError("MT5 bridge currently accepts market orders only")
-        try:
-            payload = asyncio.run(
-                place_market_order(
-                    draft.intent.symbol,
-                    draft.intent.side.value,
-                    draft.intent.quantity,
-                    self.credentials,
-                    self.mode,
-                )
-            )
-        except Mt5BridgeError as exc:
-            raise ExecutionContractError(f"MT5 submission failed or is uncertain: {exc}") from exc
-        ticket = str(payload.get("ticket", ""))
-        if not ticket:
-            raise ExecutionContractError("MT5 returned no order ticket; submission outcome is unknown")
-        return ack_for(ticket, raw={"mode": self.mode, "symbol": draft.intent.symbol})
 
 
 def live_adapter_available(venue: str) -> bool:
