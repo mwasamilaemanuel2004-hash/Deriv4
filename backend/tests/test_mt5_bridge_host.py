@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from decimal import Decimal
 
 import support  # noqa: F401
 
