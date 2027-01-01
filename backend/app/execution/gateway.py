@@ -23,8 +23,9 @@ Order of authority, and why it is that order:
 9. **Submission, capture, reconciliation** walk the lifecycle and record every
    edge in ``order_events``.
 
-Nothing in this module talks to a network. A real venue is reachable only through
-an adapter, and the only adapter in this release is the simulator.
+The gateway itself does not perform network I/O. Paper uses the deterministic simulator; live execution may
+receive one account-scoped adapter resolved from that user's encrypted connection. The adapter must independently
+prove the capabilities required by the router before any live order can be transmitted.
 """
 
 from __future__ import annotations
