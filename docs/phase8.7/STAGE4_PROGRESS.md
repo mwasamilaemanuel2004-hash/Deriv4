@@ -148,3 +148,16 @@ The next stage has begun only at the single-risk-decision seam: Mother Brain can
 - `da284f0` — position reconciliation validates each provider position and records malformed entries as critical `invalid_provider_position` discrepancies.
 - `164a3a8` — regression tests cover non-finite fill, status and position values.
 - These are test additions only; latest-head execution remains UNVERIFIED until CI is run against the exact branch tip.
+
+
+### Continued SA Grade work — exact source updates (2027-01-01)
+
+- `4cf33bd` — objective decomposition now actually includes the registered backtesting supervisor.
+- `440cb5e` — provider status and cancel responses are validated against the exact stored provider order ID; foreign-order responses cannot mutate local state.
+- `440cb5e` — verified-position read failures now create a critical reconciliation discrepancy instead of looking like zero positions.
+- `5bffc8b` and `c27be1f` — adversarial regression tests added for both failure modes.
+- `154ecb0` and `e24a39d` — Mother Brain decision trace is now correlation-linked and actor-scoped. This is Stage 5 observability work, not proof of Stage 4 closure.
+
+**Current branch evidence:** PR #16 is open/draft/unmerged; `main` is untouched. Latest commits were authored through the GitHub connector and do not have a fresh exact-head Actions run attached. Do not call these tests passed. The previous CI failure was on an older merge snapshot and is not a valid pass/fail verdict for the current head.
+
+**Stage 4 remains PARTIAL / CI_UNVERIFIED / DATA_REQUIRED.** The code-side lifecycle and account-isolation increments are present, but the exact-head full pipeline, provider sandbox lifecycle evidence and Windows MT5 host/demo proof remain outstanding.
