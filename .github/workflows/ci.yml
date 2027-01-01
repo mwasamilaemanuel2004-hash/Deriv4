@@ -61,6 +61,10 @@ jobs:
   stage8-10-contracts:
     name: Stage 8-10 learning and Buddy contracts
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: sqlite:////tmp/stage8-10-contracts.db
+      JWT_SECRET: test-stage8-10-secret-000000000000000000000000
+      TOKEN_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
     steps:
       - uses: actions/checkout@v4
 
