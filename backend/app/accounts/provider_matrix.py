@@ -105,6 +105,8 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
     implemented = {
         scopes.ConnectionMethod.API: spec.implemented and spec.venue != "deriv",
         scopes.ConnectionMethod.WEBSOCKET: spec.implemented and spec.venue == "deriv",
+        scopes.ConnectionMethod.TERMINAL: spec.implemented and spec.venue == "mt5",
+        scopes.ConnectionMethod.NO_API: spec.implemented and spec.venue == "mt5",
     }
     for method in scopes.ConnectionMethod:
         if method is scopes.ConnectionMethod.MCP:
@@ -118,6 +120,8 @@ def connection_methods(spec) -> dict[str, dict[str, object]]:
             detail = (
                 "existing Deriv WebSocket account authorization client"
                 if method is scopes.ConnectionMethod.WEBSOCKET
+                else "signed per-account MT5 Windows terminal bridge; account verification is implemented, execution lifecycle is not"
+                if method in (scopes.ConnectionMethod.TERMINAL, scopes.ConnectionMethod.NO_API)
                 else "existing authenticated REST account client"
             )
         else:
