@@ -73,6 +73,8 @@ const catalogue = [
 ];
 
 const connected = {
+  connection_id: 1,
+  trading_account_id: 2,
   venue: "binance",
   title: "Binance",
   category: "crypto",
