@@ -126,8 +126,10 @@ def _methods(spec: VenueSpec) -> tuple[ConnectionMethod, ...]:
     methods: list[ConnectionMethod] = []
     if "oauth2" in required or "oauth 2" in required:
         methods.append(ConnectionMethod.OAUTH2)
-    if "mt5" in required or spec.group == "terminal":
+    if "mt5" in required:
         methods.extend((ConnectionMethod.TERMINAL, ConnectionMethod.NO_API))
+    elif "terminal" in required or spec.group == "terminal":
+        methods.append(ConnectionMethod.TERMINAL)
     if "rest" in required or (
         "api" in required and "oauth2" not in required and "oauth 2" not in required
     ) or (spec.implemented and spec.group != "terminal"):
