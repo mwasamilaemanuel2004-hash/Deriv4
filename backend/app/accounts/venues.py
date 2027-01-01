@@ -1039,8 +1039,8 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=True,
         category="terminal",
-        supports_orders=True,
-        execution_adapter=True,
+        supports_orders=False,
+        execution_adapter=False,
         credential_fields=(
             CredentialField("login", "MT5 account login", hint="numeric broker account login"),
             CredentialField("password", "MT5 trading password"),
