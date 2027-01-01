@@ -5,10 +5,10 @@ checked, capped, routed, built, submitted, filled, captured, reconciled and
 audited, and every refusal has a code. None of them touches a network.
 """
 
+import unittest
 from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
-import unittest
 
 import support  # noqa: F401  (must be imported before app modules)
 from sqlalchemy import select
