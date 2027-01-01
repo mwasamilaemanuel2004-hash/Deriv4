@@ -51,7 +51,7 @@ from app.orchestration.mother_brain import (
     MotherBrain,
     ResearchEvidence,
 )
-from app.orchestration.risk_guardian import RiskContext, RiskGuardian, RiskLimits
+from app.orchestration.risk_guardian import RiskContext
 from app.quantum.providers import QuantumProviderState, quantum_registry
 from app.security.audit import record_audit
 from app.security.rbac import require_permission
@@ -210,6 +210,8 @@ class EvaluationOut(BaseModel):
     stages: list[dict[str, object]]
     breaches: list[dict[str, object]]
     advisory_only: bool = True
+    context_source: str = "caller_supplied_advisory"
+    risk_authority: str = "mother_brain_process_singleton"
 
 
 class AuditEventOut(BaseModel):
@@ -670,15 +672,9 @@ def evaluate(
 ) -> EvaluationOut:
     """Read-only Mother Brain evaluation. It cannot place an order."""
 
-    limits = RiskLimits(
-        max_drawdown_pct=body.policy.max_drawdown_pct,
-        daily_loss_limit=body.policy.daily_loss_limit,
-        max_consecutive_losses=body.policy.max_consecutive_losses,
-        max_exposure_pct=body.policy.max_exposure_pct,
-        max_position_size_pct=body.policy.max_position_size_pct,
-        max_correlated_exposure_pct=body.policy.max_correlated_exposure_pct,
-    )
-    brain = MotherBrain(guardian=RiskGuardian(limits))
+    # One process-wide Mother Brain and Risk Guardian. Request policy fields are
+    # retained for schema compatibility but never instantiate or weaken authority.
+    brain = mother_brain
     context = BrainContext(
         symbol=body.symbol,
         division=body.division,
@@ -766,7 +762,13 @@ def evaluate(
         resource_type="symbol",
         resource_id=body.symbol,
         request=request,
-        detail={"command": decision.command.value, "verdict": decision.risk.verdict.value},
+        detail={
+            "command": decision.command.value,
+            "verdict": decision.risk.verdict.value,
+            "context_source": "caller_supplied_advisory",
+            "risk_authority": "mother_brain_process_singleton",
+            "advisory_only": True,
+        },
     )
 
     payload = decision.as_dict()
