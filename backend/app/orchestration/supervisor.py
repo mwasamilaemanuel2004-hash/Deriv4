@@ -10,6 +10,7 @@ any agent could be tasked by anyone and the hierarchy would be decorative.
 """
 
 from dataclasses import dataclass, field
+from uuid import uuid4
 
 from app.orchestration import agent_policy
 from app.orchestration.agent_policy import AgentRole
@@ -44,6 +45,7 @@ class TeamPlan:
     supervisor: str
     objective: str
     assignments: tuple[Assignment, ...]
+    correlation_id: str | None = None
 
     def __post_init__(self) -> None:
         if not self.objective.strip():
@@ -56,6 +58,7 @@ class TeamPlan:
             "supervisor": self.supervisor,
             "objective": self.objective,
             "assignments": [assignment.as_dict() for assignment in self.assignments],
+            "correlation_id": self.correlation_id,
         }
 
 
@@ -151,6 +154,11 @@ class Supervisor:
                         agent_id=assignment.agent_id,
                         objective=f"{plan.objective} [{assignment.agent_id}]",
                         steps=assignment.steps,
+                        task_key=(
+                            f"{plan.correlation_id[:12]}-{uuid4().hex}"
+                            if plan.correlation_id is not None
+                            else uuid4().hex
+                        ),
                     )
                 )
             )
@@ -278,6 +286,7 @@ class ObjectivePlan:
 
     objective: str
     symbol: str
+    correlation_id: str
     selected_supervisors: tuple[str, ...]
     plans: tuple[TeamPlan, ...]
 
@@ -285,6 +294,7 @@ class ObjectivePlan:
         return {
             "objective": self.objective,
             "symbol": self.symbol,
+            "correlation_id": self.correlation_id,
             "selected_supervisors": list(self.selected_supervisors),
             "plans": [plan.as_dict() for plan in self.plans],
             "execution_permitted": False,
@@ -297,6 +307,7 @@ class CoordinatedReport:
 
     objective: str
     symbol: str
+    correlation_id: str
     reports: tuple[SupervisorReport, ...]
 
     @property
@@ -318,6 +329,7 @@ class CoordinatedReport:
             "supervisor": MOTHER_BRAIN,
             "objective": self.objective,
             "symbol": self.symbol,
+            "correlation_id": self.correlation_id,
             "tasks": tasks,
             "refusals": refusals,
             "selected_supervisors": [report.supervisor for report in self.reports],
@@ -380,6 +392,7 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
         "quant_supervisor": plan_research_review,
         "risk_supervisor": plan_risk_view,
     }
+    correlation_id = uuid4().hex
     plans: list[TeamPlan] = []
     for supervisor_id in ("market_supervisor", "quant_supervisor", "risk_supervisor"):
         if supervisor_id not in selected:
@@ -390,11 +403,13 @@ def decompose_objective(objective: str, symbol: str) -> ObjectivePlan:
                 supervisor=base.supervisor,
                 objective=f"{clean_objective} — {base.objective}",
                 assignments=base.assignments,
+                correlation_id=correlation_id,
             )
         )
     return ObjectivePlan(
         objective=clean_objective,
         symbol=clean_symbol,
+        correlation_id=correlation_id,
         selected_supervisors=tuple(plan.supervisor for plan in plans),
         plans=tuple(plans),
     )
@@ -405,5 +420,10 @@ def delegate_objective(objective: str, symbol: str) -> CoordinatedReport:
 
     plan = decompose_objective(objective, symbol)
     reports = tuple(Supervisor(item.supervisor).delegate(item) for item in plan.plans)
-    return CoordinatedReport(objective=plan.objective, symbol=plan.symbol, reports=reports)
+    return CoordinatedReport(
+        objective=plan.objective,
+        symbol=plan.symbol,
+        correlation_id=plan.correlation_id,
+        reports=reports,
+    )
 
