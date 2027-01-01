@@ -66,7 +66,7 @@ The repository now contains an account-verification bridge implementation:
 This is **not yet a production multi-account execution adapter**:
 
 - The bridge re-authenticates each request and serializes the terminal singleton, but it is still one process-global terminal instance. Production multi-account deployment must use isolated workers/session routing per `BrokerConnection.id` or prove an equivalent isolation boundary.
-- The bridge does not yet implement pending-order submission, order modification/cancellation, historical deals/fills, fee/swap capture, durable ticket mapping or reconciliation.
+- The bridge reference includes pending-order submission, pending cancellation, position close and history reads, but the integrated execution adapter still lacks the full lifecycle, fee/swap capture, durable ticket mapping and reconciliation.
 - The market-order handler is reference code only and is not connected to the execution gateway or risk approval lifecycle.
 - A mocked bridge test proves request signing and refusal logic only; it does not prove a Windows host, broker login or provider sandbox.
 
