@@ -701,11 +701,11 @@ class ExecutionGateway:
     ) -> tuple[object | None, ExecutionAdapter | None]:
         """Validate the account context. Refuses rather than guessing, before an order row exists."""
         if account is None:
-            if intent.mode is ExecutionMode.LIVE:
+            if intent.mode in {ExecutionMode.LIVE, ExecutionMode.SANDBOX}:
                 raise GatewayError(
                     "account_context_required",
-                    "live execution needs an account context; a process-scoped adapter cannot know whose "
-                    "credential it holds",
+                    f"{intent.mode.value} execution needs an account context; a process-scoped adapter cannot know "
+                    "whose credential or provider environment it holds",
                 )
             return None, None
         context = getattr(account, "context", account)
@@ -718,6 +718,11 @@ class ExecutionGateway:
             raise GatewayError("venue_mismatch", "the intent's provider is not the account's venue")
         if getattr(context, "strategy_key", None) != intent.strategy_key:
             raise GatewayError("strategy_mismatch", "the account context was resolved for another strategy")
+        environment = str(getattr(context, "environment", ""))
+        if intent.mode is ExecutionMode.LIVE and environment != "live":
+            raise GatewayError("environment_mismatch", "live execution requires a live broker connection")
+        if intent.mode is ExecutionMode.SANDBOX and environment not in {"demo", "sandbox"}:
+            raise GatewayError("environment_mismatch", "sandbox execution requires a demo or sandbox broker connection")
         return context, adapter
 
     def _check_mode(self, intent: OrderIntent) -> None:
