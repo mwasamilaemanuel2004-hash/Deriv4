@@ -15,7 +15,6 @@ from app.accounts import venues
 from app.config import settings
 from app.execution.contracts import ExecutionCapability
 from app.execution.providers import build_live_adapter, live_adapter_available
-from app.execution.providers import live_adapter_available
 from app.models import BrokerConnection, LiveActivation
 
 LIVE_CAPABLE = "LIVE_CAPABLE"
