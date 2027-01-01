@@ -236,6 +236,34 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual(status.filled_quantity, money("0", "filled"))
         self.assertEqual(status.remaining_quantity, money("0.10", "remaining"))
 
+    def test_mt5_adapter_close_and_modify_use_the_selected_account(self):
+        async def fake_close(ticket, credentials, mode):
+            self.assertEqual(ticket, "7788")
+            self.assertEqual(credentials["login"], "123456")
+            self.assertEqual(mode, "demo")
+            return {"position_ticket": ticket, "order_ticket": "7790", "deal_ticket": "7791"}
+
+        async def fake_modify(ticket, credentials, *, stop_loss, take_profit, mode):
+            self.assertEqual(ticket, "7788")
+            self.assertEqual(credentials["login"], "123456")
+            self.assertEqual(mode, "demo")
+            self.assertEqual(str(stop_loss), "1.08000")
+            self.assertEqual(str(take_profit), "1.09000")
+            return {"ticket": ticket, "stop_loss": stop_loss, "take_profit": take_profit}
+
+        adapter = Mt5AccountAdapter(
+            {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+            environment="demo",
+        )
+        with (
+            patch("app.execution.providers.mt5_close_position", side_effect=fake_close),
+            patch("app.execution.providers.mt5_modify_position", side_effect=fake_modify),
+        ):
+            closed = adapter.close_position("7788")
+            modified = adapter.modify_position("7788", stop_loss="1.08000", take_profit="1.09000")
+        self.assertEqual(closed["position_ticket"], "7788")
+        self.assertEqual(str(modified["stop_loss"]), "1.08000")
+
     def test_mt5_client_does_not_claim_trading_when_terminal_disallows_it(self):
         async def fake_account(credentials, mode):
             return {
