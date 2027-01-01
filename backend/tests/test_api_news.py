@@ -14,7 +14,7 @@ from sqlalchemy import select
 
 from app.database import SessionLocal
 from app.main import app
-from app.models import MarketEvent, User
+from app.models import AuditEvent, MarketEvent, User
 from app.news.contracts import ConfirmationStatus, RawItem, SourceTier
 from app.news.sec_edgar import SecEdgarError
 from app.security import assign_role
@@ -160,6 +160,35 @@ class NewsApiTests(unittest.TestCase):
             rows = db.execute(select(MarketEvent)).scalars().all()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0].source, "sec_edgar")
+
+    def test_sec_source_becomes_stale_after_24_hours(self) -> None:
+        token = self.admin_token()
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "news-admin@example.com").one()
+            db.add(
+                AuditEvent(
+                    actor_user_id=user.id,
+                    action="news_source_collect",
+                    resource_type="news_source",
+                    resource_id="sec_edgar",
+                    outcome="success",
+                    detail={"items_received": 1},
+                    created_at=datetime.now(UTC) - timedelta(hours=25),
+                )
+            )
+            db.commit()
+
+        with (
+            patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
+            patch("app.api.news.settings.sec_company_cik", "123456"),
+        ):
+            body = self.client.get("/api/news/sources", headers=auth(token)).json()
+
+        sec = next(source for source in body["sources"] if source["key"] == "company_disclosures")
+        self.assertEqual(sec["state"], "unavailable")
+        self.assertFalse(sec["connected"])
+        self.assertEqual(sec["freshness"], "stale")
+        self.assertIsNotNone(sec["last_success_at"])
 
     def test_sec_collection_failure_is_persisted_as_unavailable(self) -> None:
         token = self.admin_token()
