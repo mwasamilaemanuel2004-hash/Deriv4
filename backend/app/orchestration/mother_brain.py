@@ -102,7 +102,7 @@ class BrainContext:
     data: DataQuality
     intelligence: MarketIntelligence | None
     intent: StrategyIntent | None
-    risk: RiskContext
+    risk: RiskContext | None
     policy: ExecutionPolicy
     operator_command: DecisionCommand | None = None
     research: ResearchEvidence | None = None
@@ -305,7 +305,7 @@ class MotherBrain:
             return self._decision(context, DecisionCommand.WAIT, "Strategy gate not satisfied.", stages)
         assert intent is not None
 
-        risk = context.authoritative_risk or self.guardian.evaluate(context.risk)
+        risk = self._risk_decision(context)
         risk_ok = not risk.veto and risk.verdict is not RiskVerdict.REDUCE
         stages.append(
             StageResult(
@@ -386,6 +386,13 @@ class MotherBrain:
             risk=risk,
         )
 
+    def _risk_decision(self, context: BrainContext) -> RiskDecision:
+        if context.authoritative_risk is not None:
+            return context.authoritative_risk
+        if context.risk is None:
+            raise RiskOverrideError("a decision needs the authoritative risk result or a risk context")
+        return self.guardian.evaluate(context.risk)
+
     def _decision(
         self,
         context: BrainContext,
@@ -401,7 +408,7 @@ class MotherBrain:
             command=command,
             reason=reason,
             stages=tuple(stages),
-            risk=risk or context.authoritative_risk or self.guardian.evaluate(context.risk),
+            risk=risk or self._risk_decision(context),
             approved_size=approved_size,
             execution_permitted=execution_permitted,
             risk_decision_id=context.risk_decision_id,
