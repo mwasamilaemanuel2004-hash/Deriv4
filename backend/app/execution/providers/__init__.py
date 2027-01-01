@@ -190,7 +190,14 @@ class Mt5AccountAdapter(LiveVenueAdapter):
         self.mode = "demo" if environment == "demo" else "live"
         super().__init__(
             "mt5",
-            divisions=(MarketDivision.FOREX,),
+            divisions=(
+                MarketDivision.FOREX,
+                MarketDivision.CRYPTO,
+                MarketDivision.STOCKS,
+                MarketDivision.COMMODITIES,
+                MarketDivision.INDICES,
+                MarketDivision.METALS,
+            ),
             rules_lookup=self._rules,
             submitter=self._submit,
             status_lookup=self._status,
