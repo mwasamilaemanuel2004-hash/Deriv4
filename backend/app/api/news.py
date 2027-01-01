@@ -26,13 +26,13 @@ from app.news.contracts import (
     RawItem,
     SourceTier,
 )
-from app.news.sec_edgar import SecEdgarError, fetch_company_submissions
 from app.news.pipeline import (
     HOLD_MATERIALITY,
     MONITOR_WINDOW,
     EventPipeline,
     assess_records,
 )
+from app.news.sec_edgar import SecEdgarError, fetch_company_submissions
 from app.news.sources import news_sources
 from app.security.rbac import require_permission
 
