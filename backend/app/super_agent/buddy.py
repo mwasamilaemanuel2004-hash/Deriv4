@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.super_agent.catalog import AgentMode, Capability, domain_skill_status
+from app.super_agent.catalog import AgentMode, Capability, domain_skill_contract, domain_skill_status
 
 
 class BuddyDomain(StrEnum):
@@ -63,6 +63,7 @@ class Route:
             "limitations": list(self.limitations),
             "domain": self.domain.value,
             "skill_status": self.skill_status,
+            "skill_contract": domain_skill_contract(self.domain.value),
         }
 
 
