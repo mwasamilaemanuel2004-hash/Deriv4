@@ -188,15 +188,83 @@ async def place_market_order(
     }
 
 
+async def place_pending_order(
+    symbol: str,
+    side: str,
+    order_kind: str,
+    size: Decimal | str,
+    price: Decimal | str,
+    credentials: Mapping[str, str],
+    mode: str = "demo",
+) -> dict:
+    """Place a supported pending order through the account-bound terminal bridge."""
+    side, order_kind = side.upper(), order_kind.upper()
+    if side not in {"BUY", "SELL"}:
+        raise Mt5BridgeError("side must be BUY or SELL")
+    lots, limit_price = volume(size), money(price, "price")
+    if order_kind not in {"BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP"}:
+        raise Mt5BridgeError("unsupported MT5 pending order kind")
+    payload = await asyncio.to_thread(
+        _post,
+        mode,
+        "pending-order",
+        {"symbol": symbol.upper(), "side": side, "order_kind": order_kind, "volume": str(lots), "price": str(limit_price)},
+        credentials,
+    )
+    return {
+        "venue": "mt5",
+        "ticket": str(payload.get("ticket", "")),
+        "volume": money(payload.get("volume", lots), "volume"),
+        "price": money(payload.get("price", limit_price), "price"),
+        "retcode": int(payload.get("retcode", 0)),
+    }
+
+
+async def cancel_order(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
+    payload = await asyncio.to_thread(_post, mode, "cancel-order", {"ticket": str(ticket)}, credentials)
+    return {"venue": "mt5", "ticket": str(payload.get("ticket", ticket)), "retcode": int(payload.get("retcode", 0))}
+
+
+async def close_position(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
+    payload = await asyncio.to_thread(_post, mode, "close-position", {"ticket": str(ticket)}, credentials)
+    return {
+        "venue": "mt5",
+        "position_ticket": str(payload.get("position_ticket", ticket)),
+        "order_ticket": str(payload.get("order_ticket", "")),
+        "deal_ticket": str(payload.get("deal_ticket", "")),
+    }
+
+
+async def history(
+    date_from: int, date_to: int, credentials: Mapping[str, str], mode: str = "demo"
+) -> dict:
+    if date_from <= 0 or date_to <= date_from:
+        raise Mt5BridgeError("history requires a positive start before end")
+    payload = await asyncio.to_thread(
+        _post, mode, "history", {"date_from": date_from, "date_to": date_to}, credentials
+    )
+    order_rows, deal_rows = payload.get("orders"), payload.get("deals")
+    if not isinstance(order_rows, list) or not isinstance(deal_rows, list):
+        raise Mt5DataError("history: bridge returned invalid order/deal lists")
+    return {
+        "orders": [row for row in order_rows if isinstance(row, dict)],
+        "deals": [row for row in deal_rows if isinstance(row, dict)],
+    }
+
+
 __all__ = [
     "Mt5BridgeError",
     "Mt5DataError",
     "VenueHttpError",
     "account",
+    "cancel_order",
+    "close_position",
+    "history",
     "money",
     "notional",
     "orders",
     "place_market_order",
+    "place_pending_order",
     "positions",
     "quote",
     "symbols",
