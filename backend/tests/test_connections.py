@@ -326,6 +326,30 @@ class VerifyTests(ConnectionCase):
         assert isinstance(details, dict)
         self.assertEqual(details["margin"], "20")
 
+    def test_failed_refresh_clears_previous_balances_and_account_details(self) -> None:
+        self.connect()
+        first = self.verify()
+        self.assertEqual(first.status, connections.STATUS_CONNECTED)
+
+        class UnavailableClient:
+            def fetch_account(self, _credentials):
+                raise VenueUnavailable("provider temporarily unavailable")
+
+        with SessionLocal() as db, patch(
+            "app.accounts.connections.venues.client_for", return_value=UnavailableClient()
+        ):
+            refreshed = connections.verify(
+                db,
+                user_id=self.user_id,
+                venue="binance",
+                environment="live",
+                base_url=self.binance_url,
+                now=NOW,
+            )
+        self.assertEqual(refreshed.status, connections.STATUS_DEGRADED)
+        self.assertEqual(refreshed.balances, ())
+        self.assertEqual(refreshed.account_details, {})
+
     def test_a_valid_key_becomes_connected_with_the_venue_balances(self) -> None:
         self.connect()
         view = self.verify()
