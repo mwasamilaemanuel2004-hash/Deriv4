@@ -4,10 +4,12 @@ import {
   ApiError,
   getArchitecture,
   getIntegrations,
+  getMotherBrainTrace,
   getSystemHealth,
   type ArchitectureReport,
   type CapabilityState,
   type IntegrationDescriptor,
+  type MotherBrainTrace,
   type SystemHealth,
 } from "./api";
 
@@ -53,6 +55,10 @@ export function SystemPanel() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [restricted, setRestricted] = useState(false);
+  const [traceId, setTraceId] = useState("");
+  const [trace, setTrace] = useState<MotherBrainTrace | null>(null);
+  const [traceError, setTraceError] = useState("");
+  const [traceBusy, setTraceBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -79,6 +85,26 @@ export function SystemPanel() {
       active = false;
     };
   }, []);
+
+  async function loadMotherBrainTrace(event: React.FormEvent) {
+    event.preventDefault();
+    const value = traceId.trim().toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(value)) {
+      setTraceError("Enter the 32-character correlation ID returned by Mother Brain.");
+      setTrace(null);
+      return;
+    }
+    setTraceBusy(true);
+    setTraceError("");
+    setTrace(null);
+    try {
+      setTrace(await getMotherBrainTrace(value));
+    } catch (reason) {
+      setTraceError(reason instanceof Error ? reason.message : "Decision trace could not be loaded.");
+    } finally {
+      setTraceBusy(false);
+    }
+  }
 
   return (
     <section className="panel system-panel" id="system">
@@ -206,6 +232,37 @@ export function SystemPanel() {
             Adapter and market-data states come from the provider descriptor. Live connectivity is only
             known from a probe.
           </p>
+
+          <h3 className="system-subtitle">Mother Brain decision trace</h3>
+          <form className="stack" onSubmit={loadMotherBrainTrace}>
+            <label>
+              Correlation ID
+              <input
+                value={traceId}
+                onChange={(event) => setTraceId(event.target.value)}
+                minLength={32}
+                maxLength={32}
+                pattern="[0-9a-fA-F]{32}"
+                placeholder="Paste the decision correlation ID"
+                required
+              />
+            </label>
+            <button className="button secondary" disabled={traceBusy || traceId.trim().length !== 32}>
+              {traceBusy ? "Loading trace…" : "Load decision trace"}
+            </button>
+          </form>
+          {traceError && <div className="system-state bad" role="alert">{traceError}</div>}
+          {trace && (
+            <dl className="kv" data-testid="mother-brain-trace">
+              <dt>Symbol</dt><dd>{trace.symbol ?? "unknown"}</dd>
+              <dt>Command</dt><dd>{trace.decision.command ?? "unknown"}</dd>
+              <dt>Risk verdict</dt><dd>{trace.decision.verdict ?? "unknown"}</dd>
+              <dt>Context</dt><dd>{trace.decision.context_source ?? "unknown"}</dd>
+              <dt>Authority</dt><dd>{trace.decision.risk_authority ?? "unknown"}</dd>
+              <dt>Advisory only</dt><dd>{trace.decision.advisory_only ? "yes" : "not reported"}</dd>
+              <dt>Recorded</dt><dd>{new Date(trace.created_at).toLocaleString()}</dd>
+            </dl>
+          )}
 
           {architecture && architecture.limitations.length > 0 && (
             <>
