@@ -10,7 +10,7 @@ from app.accounts import health
 from app.config import settings
 from app.execution import readiness
 from app.execution.context import resolve_account_context
-from app.execution.gateway import GatewayError
+from app.execution.gateway import ExecutionGateway, GatewayError
 from app.execution.contracts import ExecutionCapability, VenueHealth
 from app.database import SessionLocal
 from app.models import BrokerConnection, ConnectionHealth, LiveActivation, User
@@ -178,6 +178,24 @@ class ConnectionScopedHealthTests(unittest.TestCase):
                     strategy_key="test",
                     connection_id=self.second_id,
                 )
+
+    def test_order_follow_up_resolves_adapter_from_its_stored_connection(self) -> None:
+        selected_adapter = object()
+        order = SimpleNamespace(
+            connection_id=self.second_id,
+            execution_mode="live",
+            user_id=self.user_id,
+            provider="binance",
+            strategy_key="breakout",
+        )
+        with SessionLocal() as db, patch(
+            "app.execution.context.resolve_account_context",
+            return_value=SimpleNamespace(adapter=selected_adapter),
+        ) as resolve:
+            adapter = ExecutionGateway(adapters=())._adapter_for_order(db, order)
+        self.assertIs(adapter, selected_adapter)
+        self.assertEqual(resolve.call_args.kwargs["connection_id"], self.second_id)
+        self.assertEqual(resolve.call_args.kwargs["user_id"], self.user_id)
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
