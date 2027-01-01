@@ -1,7 +1,7 @@
 # Stage 7 — News and event intelligence progress
 
 **Branch:** `phase-8.7`  
-**State:** `PARTIAL / SOURCE_ADAPTERS_NOT_IMPLEMENTED / DATA_REQUIRED`  
+**State:** `PARTIAL / ADAPTER_IMPLEMENTED / DEPLOYMENT_DATA_REQUIRED / CI_UNVERIFIED`  
 **Inspection date:** 2027-01-01  
 **Scope:** extend the existing event pipeline. Do not create another news engine, event store or Mother Brain.
 
@@ -18,7 +18,7 @@
 
 ## 2. Confirmed gap
 
-The current source registry is descriptive only. Its own module comment says adapters are not implemented. The event pipeline explicitly never fetches anything. The API can accept an operator/admin-supplied event, but there is no authenticated automatic feed collection path.
+The source registry remains descriptive until a deployment proves a successful fetch. The event pipeline itself remains deterministic and does not fetch data. A bounded, read-only SEC EDGAR adapter has now been added, with an operator-triggered API route that feeds the existing pipeline/store. No live deployment fetch has yet been evidenced.
 
 Therefore:
 - Source catalogue entries are not connected feeds.
@@ -26,7 +26,14 @@ Therefore:
 - No news provider should be marked CONNECTED or VERIFIED from the current implementation.
 - A missing or stale feed must not be represented as an empty/quiet market.
 
-## 3. First implementation sequence
+## 3. Implementation delivered in this increment
+
+- `backend/app/news/sec_edgar.py`: fixed-host `data.sec.gov` adapter; operator-configured CIK and SEC User-Agent; bounded response (2 MB), bounded timeout, schema checks, strict filing/document field validation, UTC filing date and source attribution.
+- `backend/app/config.py`: `SEC_USER_AGENT`, `SEC_COMPANY_CIK`, and bounded `SEC_TIMEOUT_SECONDS` settings.
+- `backend/app/api/news.py`: authenticated `POST /api/news/collect/sec`; no caller-supplied URL or CIK; missing configuration returns 503; provider errors return classified 502; accepted filings pass through existing `EventPipeline` and `store`.
+- `backend/tests/test_sec_edgar_adapter.py`: deterministic fake-response coverage for mapping, CIK/User-Agent validation, invalid schema and oversized response. Tests are added but execution on the current head is not yet evidenced.
+
+## 4. Remaining implementation sequence
 
 1. Inspect the existing settings, HTTP client conventions, dependency versions, scheduler and worker boundaries before adding a network adapter.
 2. Add one narrow official-source adapter to the existing `app/news` package, with explicit configuration, allowlisted HTTPS destination, bounded request timeout/response size, strict content-type and schema validation, source attribution, UTC timestamp parsing and safe error classification.
@@ -35,7 +42,7 @@ Therefore:
 5. Add deterministic fake-response tests for valid items, malformed XML/JSON, missing timestamps, duplicate stories, provider timeout, rate limit, HTTP error, oversized response, invalid URL/SSRF attempts and stale-feed handling.
 6. Keep the source `UNAVAILABLE` or `CREDENTIALS_MISSING` until a real successful response is observed in the configured deployment. External credentials and live feed evidence remain `DATA_REQUIRED` where applicable.
 
-## 4. Security and decision boundary
+## 5. Security and decision boundary
 
 - Do not fetch arbitrary user-supplied URLs. Source destinations must be operator-configured and constrained to approved HTTPS hosts.
 - Do not forward broker, user or model credentials to news providers.
@@ -44,7 +51,7 @@ Therefore:
 - Reject future/invalid publication timestamps and explicitly mark missing or stale timestamps; never backdate content.
 - News may hold or dampen a decision under the existing pipeline. It cannot approve a trade, override Hard Risk or call an execution adapter.
 
-## 5. Acceptance gate
+## 6. Acceptance gate
 
 Stage 7 can only move beyond PARTIAL after:
 - adapter contract and security tests pass;
@@ -54,4 +61,4 @@ Stage 7 can only move beyond PARTIAL after:
 - source health is surfaced honestly in the UI/API;
 - Mother Brain receives only provenance-preserving event records and retains its existing non-authorising news semantics.
 
-**Current result:** source adapter implementation and external feed verification are not yet complete. No feed is claimed connected.
+**Current result:** one SEC EDGAR adapter and guarded collection endpoint are IMPLEMENTED; adapter tests are ADDED, not yet TESTED on the current head. SEC credentials/configuration and a real successful deployment fetch remain DATA_REQUIRED. No feed is claimed connected or VERIFIED.
