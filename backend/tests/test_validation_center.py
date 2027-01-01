@@ -262,7 +262,7 @@ class SecurityCheckTests(unittest.TestCase):
         settings.__dict__["live_trading_enabled"] = False
 
     def tearDown(self) -> None:
-        settings.__dict__["live_trading_enabled"] = False
+        settings.__dict__["live_trading_enabled"] = self._live_was
 
     def test_no_check_fails(self) -> None:
         summary = security_checks.summarise(security_checks.run_security_checks())
