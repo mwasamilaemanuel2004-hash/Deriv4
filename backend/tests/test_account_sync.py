@@ -1,0 +1,146 @@
+"""Connection-scoped account synchronisation and risk snapshot evidence."""
+
+from decimal import Decimal
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import support  # noqa: F401
+
+from app.accounts.sync import sync_account_state
+from app.database import SessionLocal
+from app.models import BrokerConnection, PortfolioSnapshot, TradingAccount, User
+
+
+class _Adapter:
+    def __init__(self, *, currency_profit: str = "USD", division: str = "mt5") -> None:
+        self.currency_profit = currency_profit
+        self.division = division
+
+    def account_balances(self):
+        return {"USD": (Decimal("1000"), Decimal("0"))}
+
+    def account_summary(self):
+        return {
+            "balance": "1000",
+            "equity": "1025",
+            "margin": "25",
+            "free_margin": "1000",
+            "currency": "USD",
+        }
+
+    def account_positions(self):
+        return [
+            {
+                "ticket": "1001",
+                "symbol": "EURUSD",
+                "volume": "0.10",
+                "contract_size": "100000",
+                "price_current": "1.10",
+                "currency_profit": self.currency_profit,
+            }
+        ]
+
+    def account_orders(self):
+        return []
+
+
+class AccountSyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        support.fresh_database()
+        with SessionLocal() as db:
+            user = User(email="sync-owner@example.com", password_hash="fixture")
+            db.add(user)
+            db.flush()
+            connection = BrokerConnection(
+                user_id=user.id,
+                provider="mt5",
+                environment="live",
+                label="sync-mt5",
+                status="connected",
+                encrypted_credentials="encrypted-fixture",
+            )
+            db.add(connection)
+            db.flush()
+            account = TradingAccount(
+                user_id=user.id,
+                connection_id=connection.id,
+                account_type="LIVE",
+                login_id="mt5:123456@Broker-Live",
+                currency="USD",
+                encrypted_token="",
+            )
+            db.add(account)
+            db.commit()
+            self.user_id = user.id
+            self.connection_id = connection.id
+
+    def test_mt5_snapshot_uses_provider_equity_and_account_currency_positions(self):
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=self.connection_id),
+            adapter=_Adapter(currency_profit="USD"),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                state = sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="live",
+                    strategy_key="test",
+                )
+                self.assertTrue(state.risk_snapshot_complete)
+                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_and_positions_in_account_currency")
+                self.assertEqual(state.positions_status, "ACTIVE")
+                self.assertEqual(state.orders_status, "ACTIVE")
+                self.assertEqual(state.account_details["equity"], "1025")
+                account = db.query(TradingAccount).filter_by(connection_id=self.connection_id).one()
+                snapshot = db.query(PortfolioSnapshot).filter_by(account_id=account.id).one()
+                self.assertEqual(snapshot.equity, Decimal("1025"))
+                self.assertEqual(snapshot.cash, Decimal("1000"))
+                self.assertEqual(snapshot.gross_exposure, Decimal("11000"))
+                self.assertEqual(snapshot.currency, "USD")
+
+    def test_mt5_cross_currency_position_does_not_create_a_false_risk_snapshot(self):
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=self.connection_id),
+            adapter=_Adapter(currency_profit="JPY"),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                state = sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="live",
+                    strategy_key="test",
+                )
+                self.assertFalse(state.risk_snapshot_complete)
+                self.assertEqual(state.risk_snapshot_reason, "mt5_equity_or_position_currency_data_incomplete")
+                self.assertEqual(db.query(PortfolioSnapshot).count(), 0)
+
+    def test_sync_refuses_to_borrow_another_connection_accounts_snapshot(self):
+        with SessionLocal() as db:
+            other = BrokerConnection(
+                user_id=self.user_id,
+                provider="mt5",
+                environment="live",
+                label="other-mt5",
+                status="connected",
+                encrypted_credentials="other-encrypted-fixture",
+            )
+            db.add(other)
+            db.commit()
+            with self.assertRaises(Exception) as caught:
+                sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="mt5",
+                    environment="live",
+                    strategy_key="test",
+                )
+        self.assertEqual(getattr(caught.exception, "code", None), "trading_account_unmapped")
+
+
+if __name__ == "__main__":
+    unittest.main()
