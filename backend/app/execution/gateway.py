@@ -683,9 +683,15 @@ class ExecutionGateway:
             fills_checked=fills_checked,
             discrepancies=tuple(discrepancies),
         )
+        connection = session.get(BrokerConnection, connection_id) if connection_id is not None else None
         session.add(
             ExecutionReconciliation(
                 account_id=account_id,
+                user_id=user_id,
+                connection_id=connection_id,
+                environment=connection.environment if connection is not None else None,
+                started_at=moment,
+                finished_at=moment,
                 provider=provider,
                 orders_checked=report.orders_checked,
                 fills_checked=report.fills_checked,
