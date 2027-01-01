@@ -197,10 +197,15 @@ def assess_records(
     rule does not depend on where they were kept.
     """
 
+    materialized = tuple(records)
+    superseded_ids = {
+        event.correction_of for event in materialized if event.correction_of is not None
+    }
     relevant = [
         event
-        for event in records
-        if set(event.divisions) & set(divisions)
+        for event in materialized
+        if event.event_id not in superseded_ids
+        and set(event.divisions) & set(divisions)
         and (not symbols or not event.symbols or set(event.symbols) & set(symbols))
         and event.confirmation is not ConfirmationStatus.RETRACTED
     ]
