@@ -455,6 +455,33 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
         self.assertEqual(result["ticket"], "654")
         self.assertEqual(self.bridge.mt5.sent, [])
 
+    def test_pending_order_refuses_price_off_broker_tick_size(self):
+        result = self.bridge.pending_order(
+            "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.105", "pending-bad-tick"
+        )
+        self.assertFalse(result["ok"])
+        self.assertIn("tick size", result["error"])
+        self.assertEqual(self.bridge.mt5.sent, [])
+
+    def test_reusing_client_order_id_with_changed_parameters_is_refused(self):
+        magic, comment = self.bridge._client_order_identity("same-idempotency-key")
+        from types import SimpleNamespace
+
+        self.bridge.mt5.current_orders = [
+            SimpleNamespace(
+                ticket=654,
+                magic=magic,
+                comment=comment,
+                symbol="EURUSD",
+                type=self.bridge.mt5.ORDER_TYPE_BUY,
+                price_open=1.2,
+                volume_initial=0.03,
+            )
+        ]
+        with self.assertRaisesRegex(RuntimeError, "different MT5 order parameters"):
+            self.bridge.order("EURUSD", "BUY", "0.02", "same-idempotency-key")
+        self.assertEqual(self.bridge.mt5.sent, [])
+
     def test_market_order_refuses_invalid_side_and_off_step_volume(self):
         bad_side = self.bridge.order("EURUSD", "HOLD", "0.02", "bad-side-001")
         bad_step = self.bridge.order("EURUSD", "BUY", "0.015", "bad-volume-001")
