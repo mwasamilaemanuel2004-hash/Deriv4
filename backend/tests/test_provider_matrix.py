@@ -131,3 +131,6 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     assert "Windows host" in mt5_methods["NO_API"]["detail"]
     assert binance_methods["NO_API"]["status"] == provider_matrix.NOT_IMPLEMENTED
     assert "no provider-approved no-API" in binance_methods["NO_API"]["detail"]
+    ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
+    assert ctrader_methods["OAUTH2"]["status"] == provider_matrix.NOT_IMPLEMENTED
+    assert "OAuth2" in ctrader_methods["OAUTH2"]["detail"]
