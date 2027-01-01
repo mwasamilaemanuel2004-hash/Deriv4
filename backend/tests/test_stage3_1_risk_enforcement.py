@@ -411,6 +411,22 @@ class LiveApprovalTests(unittest.TestCase):
             settings.__dict__["mt5_demo_bridge_url"] = old_url
             settings.__dict__["mt5_bridge_secret"] = old_secret
 
+    def test_loopback_mt5_bridge_is_configured_but_does_not_prove_order_submission(self):
+        old_url, old_secret = settings.mt5_demo_bridge_url, settings.mt5_bridge_secret
+        settings.__dict__["mt5_demo_bridge_url"] = "http://127.0.0.1:8787"
+        settings.__dict__["mt5_bridge_secret"] = "0123456789abcdef0123456789abcdef"
+        try:
+            with SessionLocal() as db:
+                result = live_readiness.evaluate(
+                    db, user_id=self.user_id, venue="mt5", environment="demo"
+                )
+            self.assertTrue(result["gates"]["terminal_bridge_configured"]["passed"])
+            self.assertFalse(result["gates"]["order_submission_verified"]["passed"])
+            self.assertNotEqual(result["state"], live_readiness.LIVE_READY)
+        finally:
+            settings.__dict__["mt5_demo_bridge_url"] = old_url
+            settings.__dict__["mt5_bridge_secret"] = old_secret
+
     def test_an_expired_approval_is_rejected(self):
         approval = self.approval()
         later = approval.expires_at + timedelta(seconds=1)
