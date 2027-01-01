@@ -77,7 +77,7 @@ def upgrade() -> None:
             "broker_connections",
             ["connection_id"],
             ["id"],
-            ondelete="SET NULL",
+            ondelete="CASCADE",
         )
         batch.drop_constraint("uq_live_activation_owner", type_="unique")
         batch.create_unique_constraint(
