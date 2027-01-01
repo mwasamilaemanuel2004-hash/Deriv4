@@ -59,8 +59,9 @@ class NewsApiTests(unittest.TestCase):
 
     def test_configured_sec_source_stays_unverified_until_fetch(self) -> None:
         token = self.register()
-        with patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"), patch(
-            "app.api.news.settings.sec_company_cik", "320193"
+        with (
+            patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
+            patch("app.api.news.settings.sec_company_cik", "320193"),
         ):
             body = self.client.get("/api/news/sources", headers=auth(token)).json()
         sec = next(source for source in body["sources"] if source["key"] == "company_disclosures")
@@ -118,8 +119,9 @@ class NewsApiTests(unittest.TestCase):
 
     def test_sec_collection_requires_operator_configuration(self) -> None:
         token = self.admin_token()
-        with patch("app.api.news.settings.sec_user_agent", ""), patch(
-            "app.api.news.settings.sec_company_cik", ""
+        with (
+            patch("app.api.news.settings.sec_user_agent", ""),
+            patch("app.api.news.settings.sec_company_cik", ""),
         ):
             response = self.client.post("/api/news/collect/sec", headers=auth(token))
         self.assertEqual(response.status_code, 503)
@@ -138,9 +140,11 @@ class NewsApiTests(unittest.TestCase):
             symbols=("ACME",),
             divisions=("stocks",),
         )
-        with patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"), patch(
-            "app.api.news.settings.sec_company_cik", "123456"
-        ), patch("app.api.news.fetch_company_submissions", return_value=[item]) as fetch:
+        with (
+            patch("app.api.news.settings.sec_user_agent", "MWASA contact ops@example.com"),
+            patch("app.api.news.settings.sec_company_cik", "123456"),
+            patch("app.api.news.fetch_company_submissions", return_value=[item]) as fetch,
+        ):
             response = self.client.post("/api/news/collect/sec", headers=auth(token))
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["items_received"], 1)
