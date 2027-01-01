@@ -173,6 +173,24 @@ export const getSystemHealth = () => api<SystemHealth>("/system/health");
 export const getIntegrations = () => api<IntegrationDescriptor[]>("/system/integrations");
 export const getArchitecture = () => api<ArchitectureReport>("/system/architecture");
 
+export interface MotherBrainTrace {
+  correlation_id: string;
+  actor_user_id: number;
+  symbol: string | null;
+  outcome: string;
+  decision: {
+    command?: string;
+    verdict?: string;
+    context_source?: string;
+    risk_authority?: string;
+    advisory_only?: boolean;
+  };
+  created_at: string;
+}
+
+export const getMotherBrainTrace = (correlationId: string) =>
+  api<MotherBrainTrace>(`/system/mother-brain/traces/${encodeURIComponent(correlationId)}`);
+
 export type QuantumProviderKind = "simulator" | "hardware";
 export type QuantumProviderState = "connected" | "disconnected" | "unavailable";
 
