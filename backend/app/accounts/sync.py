@@ -23,8 +23,8 @@ from sqlalchemy.orm import Session
 from app.accounts import venues
 from app.enums import MarketDivision
 from app.execution.context import resolve_account_context
-from app.execution.credentials import CredentialUnavailable
 from app.execution.contracts import ExecutionContractError
+from app.execution.credentials import CredentialUnavailable
 from app.models import PortfolioSnapshot, TradingAccount
 
 
