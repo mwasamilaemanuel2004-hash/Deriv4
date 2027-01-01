@@ -88,6 +88,11 @@ def resolve_account_context(
         raise GatewayError("venue_not_implemented", f"{venue} has no connector in this repository")
     if not spec.supports_orders:
         raise GatewayError("venue_cannot_trade", f"{venue} does not accept orders")
+    if not spec.execution_adapter:
+        raise GatewayError(
+            "execution_adapter_unavailable",
+            f"{venue} has no provider-specific execution adapter wired for this connection",
+        )
 
     allowed = _ENVIRONMENT_MODES.get(environment)
     if allowed is None:
