@@ -447,9 +447,9 @@ class ExecutionGateway:
         state = self._state(order)
         if not lifecycle.is_working(state):
             raise GatewayError("order_not_cancellable", f"order is {state.value}")
-        adapter = self._adapter(order.provider)
+        adapter = self._adapter_for_order(session, order)
         if adapter is None or order.provider_order_id is None:
-            raise GatewayError("venue_unknown", "no venue adapter for this order")
+            raise GatewayError("venue_unknown", "no account-scoped venue adapter for this order")
 
         self._move(
             session, order, OrderState.CANCEL_PENDING, actor=actor, reason="cancel requested", now=moment
@@ -588,25 +588,44 @@ class ExecutionGateway:
         *,
         provider: str,
         account_id: int | None = None,
+        connection_id: int | None = None,
+        user_id: int | None = None,
         now: datetime | None = None,
         adapter: ExecutionAdapter | None = None,
     ) -> ReconciliationReport:
         moment = now or datetime.now(UTC)
-        adapter = adapter or self._adapter(provider)
-        if adapter is None:
-            raise GatewayError("venue_unknown", f"no adapter for {provider}")
-
         query = select(Order).where(Order.provider == provider, Order.provider_order_id.is_not(None))
+        if user_id is not None:
+            query = query.where(Order.user_id == user_id)
+        elif provider != "simulated":
+            raise GatewayError("user_scope_required", "provider reconciliation must be scoped to the requesting owner")
         if account_id is not None:
             query = query.where(Order.account_id == account_id)
+        if connection_id is not None:
+            query = query.where(Order.connection_id == connection_id)
         orders = list(session.scalars(query))
+        connection_ids = {order.connection_id for order in orders}
+        if connection_id is None and len(connection_ids) > 1:
+            raise GatewayError(
+                "connection_selection_required",
+                "reconciliation spans multiple broker connections; select one connection_id",
+            )
+        if adapter is None and orders:
+            adapter = self._adapter_for_order(session, orders[0])
+        if adapter is None and not orders:
+            adapter = self._adapter(provider)
+        if adapter is None:
+            raise GatewayError("venue_unknown", f"no account-scoped adapter for {provider}")
         discrepancies: list[Discrepancy] = []
         fills_checked = 0
 
         for order in orders:
             assert order.provider_order_id is not None
+            order_adapter = adapter if adapter is not None else self._adapter_for_order(session, order)
+            if order_adapter is None:
+                raise GatewayError("venue_unknown", f"no account-scoped adapter for {provider}")
             try:
-                venue_fills = adapter.fills(order.provider_order_id, symbol=order.symbol)
+                venue_fills = order_adapter.fills(order.provider_order_id, symbol=order.symbol)
             except VenueError as exc:
                 discrepancies.append(
                     Discrepancy("unknown_order", f"{order.provider_order_id}: {exc}", "critical")
@@ -646,7 +665,10 @@ class ExecutionGateway:
                     )
                 )
 
-        if account_id is not None:
+        if (
+            account_id is not None
+            and ExecutionCapability.VERIFIED_POSITION_ACCESS in adapter.capability_names()
+        ):
             discrepancies.extend(self._position_discrepancies(session, adapter, account_id))
 
         report = ReconciliationReport(
@@ -1151,6 +1173,43 @@ class ExecutionGateway:
 
     def _health(self) -> dict[str, VenueHealth]:
         return {adapter.provider: adapter.health() for adapter in self.router.adapters}
+
+    def _adapter_for_order(self, session: Session, order: Order) -> ExecutionAdapter | None:
+        """Resolve a follow-up adapter from the exact connection persisted on the order."""
+        if order.connection_id is None:
+            if order.execution_mode in {ExecutionMode.LIVE.value, ExecutionMode.SANDBOX.value}:
+                raise GatewayError(
+                    "connection_missing",
+                    "live/sandbox order has no persisted broker connection; refusing process-global fallback",
+                )
+            return self._adapter(order.provider)
+        from app.execution.context import resolve_account_context
+        from app.models import BrokerConnection
+
+        connection = session.get(BrokerConnection, order.connection_id)
+        if (
+            connection is None
+            or connection.user_id != order.user_id
+            or connection.provider != order.provider
+        ):
+            raise GatewayError(
+                "connection_not_found",
+                "the order's original broker connection is missing or no longer owned by this user",
+            )
+        try:
+            mode = ExecutionMode(order.execution_mode)
+        except ValueError as exc:
+            raise GatewayError("execution_mode_invalid", "order has an unknown execution mode") from exc
+        scoped = resolve_account_context(
+            session,
+            user_id=order.user_id,
+            venue=order.provider,
+            environment=connection.environment,
+            strategy_key=order.strategy_key,
+            connection_id=connection.id,
+            mode=mode,
+        )
+        return scoped.adapter
 
     def _adapter(self, provider: str) -> ExecutionAdapter | None:
         for adapter in self.router.adapters:
