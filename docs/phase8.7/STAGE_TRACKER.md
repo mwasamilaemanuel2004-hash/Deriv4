@@ -14,7 +14,7 @@
 - **PARTIAL** — some deliverables exist; one or more required gates remain open.
 - **DATA_REQUIRED / BLOCKED / UNAVAILABLE / NOT_IMPLEMENTED** — use the exact reason in the row; never silently treat these as success.
 
-**Current-head CI:** UNVERIFIED. PR #16 reports no completed CI run attached to head `68d1706f2e95100823057ea54267de85bac817da`. Earlier green runs are historical evidence only and do not prove this head.
+**Current-head CI:** UNVERIFIED. PR #16 has no completed CI run or status check attached to its latest observed head. Earlier green runs are historical evidence only and do not prove this head.
 
 ## Stage overview
 
