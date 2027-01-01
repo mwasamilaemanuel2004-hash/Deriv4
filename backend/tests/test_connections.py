@@ -694,6 +694,28 @@ class ProviderReadTests(ConnectionCase):
         self.assertEqual(result["quote"]["symbol"], "EURUSD")
         self.assertEqual(result["quote"]["bid"], "1.1000")
 
+    def test_mt5_funding_history_is_read_from_the_selected_verified_connection(self) -> None:
+        connection_id = self.connect_mt5()
+        fake = type(
+            "FakeMt5Reader",
+            (),
+            {
+                "fetch_funding_history": lambda _self, _credentials: (
+                    {"ticket": 901, "funding_kind": "balance", "profit": Decimal("500.00")},
+                )
+            },
+        )()
+        with patch("app.accounts.venues.client_for", return_value=fake), SessionLocal() as db:
+            result = connections.read_funding_history(
+                db,
+                user_id=self.user_id,
+                venue="mt5",
+                environment="demo",
+                connection_id=connection_id,
+            )
+        self.assertEqual(result["funding_history"][0]["funding_kind"], "balance")
+        self.assertEqual(result["funding_history"][0]["profit"], "500.00")
+
     def test_mt5_positions_are_read_from_the_selected_verified_connection(self) -> None:
         connection_id = self.connect_mt5()
         fake = type(
