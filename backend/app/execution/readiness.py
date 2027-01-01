@@ -85,7 +85,11 @@ def _terminal_bridge_configured(environment: str) -> bool:
         return False
     if parsed.username or parsed.password or parsed.query or parsed.fragment:
         return False
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or not parsed.hostname:
+        return False
+    try:
+        parsed.port
+    except ValueError:
         return False
     return parsed.scheme == "https" or parsed.hostname in {"localhost", "127.0.0.1", "::1"}
 
