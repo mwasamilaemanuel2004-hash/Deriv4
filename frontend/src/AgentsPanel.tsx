@@ -283,7 +283,7 @@ export function AgentsPanel() {
                 {refusal.supervisor} refused {refusal.agent_id}: {refusal.reason}
               </p>
             ))}
-            <button className="button secondary" type="button" onClick={() => void loadCoordinatedTrace()}>
+            <button className="button subtle" type="button" onClick={() => void loadCoordinatedTrace()}>
               Load durable trace
             </button>
           </div>
