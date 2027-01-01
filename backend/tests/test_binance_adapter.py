@@ -8,6 +8,7 @@ import pytest
 
 from app import binance
 from app.execution.binance_adapter import BinanceAdapter
+from app.execution.providers import binance as account_binance
 from app.venue_http import SubmissionState, VenueHttpError
 
 
@@ -33,6 +34,22 @@ def order(**overrides):
     values = {"client_order_id": "cid-1", "symbol": "btcusdt", "side": "buy", "quantity": "0.001"}
     values.update(overrides)
     return values
+
+
+class TestAccountReads:
+    def test_open_orders_uses_signed_account_endpoint(self, monkeypatch):
+        venue = FakeVenue([{"symbol": "BTCUSDT", "status": "NEW", "origQty": "0.01"}])
+        monkeypatch.setattr(account_binance, "request_json", venue)
+        client = account_binance.BinanceAccountClient(api_key="key", api_secret="secret")
+
+        rows = client.open_orders()
+
+        assert rows[0]["symbol"] == "BTCUSDT"
+        request = venue.requests[0]
+        assert request["method"] == "GET"
+        assert "/api/v3/openOrders?" in request["url"]
+        assert "signature=" in request["url"]
+        assert request["headers"]["X-MBX-APIKEY"] == "key"
 
 
 class TestSubmission:
