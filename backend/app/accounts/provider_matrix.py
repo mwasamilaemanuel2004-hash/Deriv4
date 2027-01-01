@@ -270,7 +270,14 @@ def _catalogued_rows(provider_id: str, blocker: str) -> list[Capability]:
         elif capability in ("sandbox_connection", "live_authentication"):
             rows.append(_row(provider_id, capability, DATA_REQUIRED, "no adapter, so nothing to probe"))
         elif capability == "funding":
-            rows.append(_row(provider_id, capability, UNAVAILABLE, "no provider funding API"))
+            rows.append(
+                _row(
+                    provider_id,
+                    capability,
+                    NOT_IMPLEMENTED,
+                    "no provider funding or transfer adapter is implemented; withdrawal remains prohibited",
+                )
+            )
         else:
             rows.append(_row(provider_id, capability, NOT_IMPLEMENTED, blocker))
     return rows
