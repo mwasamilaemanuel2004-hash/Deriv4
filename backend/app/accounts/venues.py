@@ -1255,6 +1255,7 @@ VENUES: dict[str, VenueSpec] = {
     "kucoin": VenueSpec(
         venue="kucoin",
         title="KuCoin",
+        documentation="https://www.kucoin.com/docs-new",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1268,6 +1269,7 @@ VENUES: dict[str, VenueSpec] = {
     "gate": VenueSpec(
         venue="gate",
         title="Gate.io",
+        documentation="https://www.gate.com/docs/developers/apiv4/en/",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1281,6 +1283,7 @@ VENUES: dict[str, VenueSpec] = {
     "bitget": VenueSpec(
         venue="bitget",
         title="Bitget",
+        documentation="https://www.bitget.com/docs/classic/rest-api",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1307,6 +1310,7 @@ VENUES: dict[str, VenueSpec] = {
     "crypto_com": VenueSpec(
         venue="crypto_com",
         title="Crypto.com Exchange",
+        documentation="https://exchange-developer.crypto.com/exchange/v1/docs/api/rest-common-api-reference",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1320,6 +1324,7 @@ VENUES: dict[str, VenueSpec] = {
     "bingx": VenueSpec(
         venue="bingx",
         title="BingX",
+        documentation="https://bingx.com/en/support/articles/18616918524175",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1333,6 +1338,7 @@ VENUES: dict[str, VenueSpec] = {
     "deribit": VenueSpec(
         venue="deribit",
         title="Deribit",
+        documentation="https://docs.deribit.com/",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1359,6 +1365,7 @@ VENUES: dict[str, VenueSpec] = {
     "whitebit": VenueSpec(
         venue="whitebit",
         title="WhiteBIT",
+        documentation="https://docs.whitebit.com/api-reference/overview",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
@@ -1372,6 +1379,7 @@ VENUES: dict[str, VenueSpec] = {
     "phemex": VenueSpec(
         venue="phemex",
         title="Phemex",
+        documentation="https://phemex-docs.github.io/",
         division=MarketDivision.CRYPTO,
         base_url="",
         environments=(),
