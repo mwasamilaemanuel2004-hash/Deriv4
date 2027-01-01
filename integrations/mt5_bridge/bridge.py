@@ -17,6 +17,7 @@ import hmac
 import json
 import os
 import threading
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -242,9 +243,151 @@ def order(symbol: str, side: str, volume: str) -> dict:
     }
 
 
+def pending_order(symbol: str, side: str, order_kind: str, volume: str, price: str) -> dict:
+    """Place one supported pending order after broker volume and order pre-checks."""
+    terminal = _require_terminal()
+    side, order_kind = side.upper(), order_kind.upper()
+    order_types = {
+        "BUY_LIMIT": terminal.ORDER_TYPE_BUY_LIMIT,
+        "SELL_LIMIT": terminal.ORDER_TYPE_SELL_LIMIT,
+        "BUY_STOP": terminal.ORDER_TYPE_BUY_STOP,
+        "SELL_STOP": terminal.ORDER_TYPE_SELL_STOP,
+    }
+    expected_side = "BUY" if order_kind.startswith("BUY_") else "SELL"
+    if order_kind not in order_types or side != expected_side:
+        return {"ok": False, "error": "unsupported pending order type or side mismatch"}
+    try:
+        lots, limit_price = Decimal(str(volume)), Decimal(str(price))
+    except (InvalidOperation, TypeError, ValueError):
+        return {"ok": False, "error": "volume and price must be finite decimals"}
+    if not lots.is_finite() or lots <= 0 or not limit_price.is_finite() or limit_price <= 0:
+        return {"ok": False, "error": "volume and price must be positive finite decimals"}
+    info = terminal.symbol_info(symbol)
+    if info is None:
+        return {"ok": False, "error": f"symbol {symbol} unavailable"}
+    minimum, maximum, step = Decimal(str(info.volume_min)), Decimal(str(info.volume_max)), Decimal(str(info.volume_step))
+    if lots < minimum or lots > maximum or step <= 0 or (lots - minimum) % step != 0:
+        return {"ok": False, "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}"}
+    request = {
+        "action": terminal.TRADE_ACTION_PENDING,
+        "symbol": symbol,
+        "volume": float(lots),
+        "type": order_types[order_kind],
+        "price": float(limit_price),
+        "type_time": terminal.ORDER_TIME_GTC,
+        "type_filling": terminal.ORDER_FILLING_RETURN,
+    }
+    check = terminal.order_check(request)
+    if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
+        return {"ok": False, "error": f"order_check refused: {getattr(check, 'retcode', None)}"}
+    result = terminal.order_send(request)
+    accepted = {terminal.TRADE_RETCODE_DONE, getattr(terminal, "TRADE_RETCODE_PLACED", terminal.TRADE_RETCODE_DONE)}
+    if result is None or int(result.retcode) not in accepted:
+        return {"ok": False, "error": f"pending order failed: {getattr(result, 'retcode', None)}"}
+    return {"ok": True, "ticket": str(result.order), "volume": str(lots), "price": str(limit_price), "retcode": int(result.retcode)}
+
+
+def cancel_order(ticket: str) -> dict:
+    """Cancel one pending order by its exact MT5 ticket."""
+    terminal = _require_terminal()
+    if not str(ticket).isdigit():
+        return {"ok": False, "error": "ticket must be a positive integer"}
+    rows = terminal.orders_get(ticket=int(ticket))
+    if not rows:
+        return {"ok": False, "error": "pending order not found"}
+    result = terminal.order_send({"action": terminal.TRADE_ACTION_REMOVE, "order": int(ticket)})
+    if result is None or result.retcode != terminal.TRADE_RETCODE_DONE:
+        return {"ok": False, "error": f"cancel failed: {getattr(result, 'retcode', None)}"}
+    return {"ok": True, "ticket": str(ticket), "retcode": int(result.retcode)}
+
+
+def close_position(ticket: str) -> dict:
+    """Close one exact position at the current opposite-side quote."""
+    terminal = _require_terminal()
+    if not str(ticket).isdigit():
+        return {"ok": False, "error": "ticket must be a positive integer"}
+    rows = terminal.positions_get(ticket=int(ticket))
+    if not rows:
+        return {"ok": False, "error": "position not found"}
+    position = rows[0]
+    symbol = str(position.symbol)
+    tick = terminal.symbol_info_tick(symbol)
+    if tick is None:
+        return {"ok": False, "error": f"symbol {symbol} unavailable"}
+    is_buy = int(position.type) == int(terminal.POSITION_TYPE_BUY)
+    request = {
+        "action": terminal.TRADE_ACTION_DEAL,
+        "position": int(ticket),
+        "symbol": symbol,
+        "volume": float(position.volume),
+        "type": terminal.ORDER_TYPE_SELL if is_buy else terminal.ORDER_TYPE_BUY,
+        "price": tick.bid if is_buy else tick.ask,
+        "deviation": 20,
+        "type_time": terminal.ORDER_TIME_GTC,
+        "type_filling": terminal.ORDER_FILLING_IOC,
+    }
+    check = terminal.order_check(request)
+    if check is None or int(check.retcode) not in {0, int(terminal.TRADE_RETCODE_DONE)}:
+        return {"ok": False, "error": f"close order_check refused: {getattr(check, 'retcode', None)}"}
+    result = terminal.order_send(request)
+    if result is None or result.retcode not in {
+        terminal.TRADE_RETCODE_DONE,
+        getattr(terminal, "TRADE_RETCODE_DONE_PARTIAL", terminal.TRADE_RETCODE_DONE),
+    }:
+        return {"ok": False, "error": f"position close failed: {getattr(result, 'retcode', None)}"}
+    return {"ok": True, "position_ticket": str(ticket), "order_ticket": str(result.order), "deal_ticket": str(result.deal)}
+
+
+def history(date_from: int, date_to: int) -> dict:
+    """Return historical orders and deals for reconciliation within a bounded time window."""
+    terminal = _require_terminal()
+    if date_from <= 0 or date_to <= date_from:
+        return {"ok": False, "error": "history requires a positive start before end"}
+    start = datetime.fromtimestamp(date_from, UTC)
+    end = datetime.fromtimestamp(date_to, UTC)
+    order_rows = terminal.history_orders_get(start, end)
+    deal_rows = terminal.history_deals_get(start, end)
+    if order_rows is None or deal_rows is None:
+        return {"ok": False, "error": f"history request failed: {terminal.last_error()}"}
+    return {
+        "ok": True,
+        "orders": [{
+            "ticket": str(row.ticket),
+            "symbol": str(row.symbol),
+            "type": int(row.type),
+            "state": int(row.state),
+            "volume_initial": str(row.volume_initial),
+            "volume_current": str(row.volume_current),
+            "price_open": str(row.price_open),
+            "time_done_msc": int(row.time_done_msc),
+        } for row in order_rows],
+        "deals": [{
+            "ticket": str(row.ticket),
+            "order": str(row.order),
+            "position_id": str(row.position_id),
+            "symbol": str(row.symbol),
+            "type": int(row.type),
+            "volume": str(row.volume),
+            "price": str(row.price),
+            "commission": str(row.commission),
+            "swap": str(row.swap),
+            "profit": str(row.profit),
+            "time_msc": int(row.time_msc),
+        } for row in deal_rows],
+    }
+
+
 HANDLERS: dict[str, Callable[..., dict]] = {
-    "quote": quote, "account": account, "order": order,
-    "symbols": symbols, "positions": positions, "orders": orders,
+    "quote": quote,
+    "account": account,
+    "order": order,
+    "symbols": symbols,
+    "positions": positions,
+    "orders": orders,
+    "pending-order": pending_order,
+    "cancel-order": cancel_order,
+    "close-position": close_position,
+    "history": history,
 }
 
 
@@ -268,6 +411,18 @@ def dispatch(action: str, payload: dict) -> dict:
                 result = handler(
                     str(payload.get("symbol", "")), str(payload.get("side", "")), str(payload.get("volume", ""))
                 )
+            elif action == "pending-order":
+                result = handler(
+                    str(payload.get("symbol", "")),
+                    str(payload.get("side", "")),
+                    str(payload.get("order_kind", "")),
+                    str(payload.get("volume", "")),
+                    str(payload.get("price", "")),
+                )
+            elif action in {"cancel-order", "close-position"}:
+                result = handler(str(payload.get("ticket", "")))
+            elif action == "history":
+                result = handler(int(payload.get("date_from", 0)), int(payload.get("date_to", 0)))
             else:
                 result = handler()
             if result.get("ok"):
