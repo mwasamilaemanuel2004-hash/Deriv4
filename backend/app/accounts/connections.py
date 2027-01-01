@@ -610,6 +610,14 @@ def _read_provider_rows(
         raise ConnectionError("credential_unreadable", "the selected provider credential cannot be decrypted") from exc
     if not isinstance(credentials, dict):
         raise ConnectionError("credential_unreadable", "the selected provider credential is not a mapping")
+    spec = venues.VENUES.get(venue)
+    if spec is None:
+        raise ConnectionError("provider_not_found", "the requested provider is not in the authoritative venue catalogue")
+    if not spec.implemented:
+        raise ConnectionError(
+            "capability_not_implemented",
+            spec.blocker or "this provider has no account reader implemented",
+        )
     try:
         client = venues.client_for(venue, environment=environment)
     except venues.VenueError as exc:
