@@ -55,7 +55,8 @@ def test_every_venue_in_the_registry_appears_exactly_once():
 def test_the_matrix_agrees_with_the_venue_spec_it_derives_from():
     for venue in VENUES.values():
         rows = {row.capability: row for row in provider_matrix.matrix(venue.venue)}
-        expected = provider_matrix.IMPLEMENTED if venue.supports_orders else provider_matrix.NOT_IMPLEMENTED
+        # A provider's theoretical order capability is not proof that this repository ships its adapter.
+        expected = provider_matrix.IMPLEMENTED if venue.venue == "binance" else provider_matrix.NOT_IMPLEMENTED
         assert rows["submit"].status == expected, venue.venue
         expected_adapter = (
             provider_matrix.IMPLEMENTED if venue.implemented else provider_matrix.NOT_IMPLEMENTED
@@ -137,3 +138,22 @@ def test_no_api_is_only_advertised_as_a_terminal_path_where_catalogued():
     ctrader_methods = provider_matrix.connection_methods(VENUES["ctrader"])
     assert ctrader_methods["OAUTH2"]["status"] == provider_matrix.NOT_IMPLEMENTED
     assert "OAuth2" in ctrader_methods["OAUTH2"]["detail"]
+
+
+
+def test_theoretical_order_support_does_not_claim_an_unwired_execution_adapter():
+    deriv = {row.capability: row for row in provider_matrix.matrix("deriv")}
+    assert VENUES["deriv"].supports_orders is True
+    assert deriv["submit"].status == provider_matrix.NOT_IMPLEMENTED
+    assert deriv["order_lookup"].status == provider_matrix.NOT_IMPLEMENTED
+    assert deriv["cancel"].status == provider_matrix.NOT_IMPLEMENTED
+    binance = {row.capability: row for row in provider_matrix.matrix("binance")}
+    assert binance["submit"].status == provider_matrix.IMPLEMENTED
+    assert binance["executions"].status == provider_matrix.IMPLEMENTED
+    assert binance["fees"].status == provider_matrix.IMPLEMENTED
+
+
+def test_funding_is_not_reported_unavailable_when_the_platform_simply_has_no_adapter():
+    for provider_id in provider_matrix.provider_ids():
+        rows = {row.capability: row for row in provider_matrix.matrix(provider_id)}
+        assert rows["funding"].status == provider_matrix.NOT_IMPLEMENTED, provider_id
