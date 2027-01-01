@@ -10,6 +10,7 @@ from app.accounts import health
 from app.config import settings
 from app.execution import readiness
 from app.execution.context import resolve_account_context
+from app.execution.gateway import GatewayError
 from app.execution.contracts import ExecutionCapability, VenueHealth
 from app.database import SessionLocal
 from app.models import BrokerConnection, ConnectionHealth, LiveActivation, User
@@ -157,6 +158,26 @@ class ConnectionScopedHealthTests(unittest.TestCase):
                 )
         self.assertEqual(scoped.context.connection_id, self.second_id)
         self.assertTrue(scoped.adapter.health().connected)
+
+    def test_live_context_refuses_missing_connection_health(self) -> None:
+        credential = SimpleNamespace(
+            connection_id=self.second_id,
+            label="secondary",
+            permission="FULL_TRADING",
+            values={"api_key": "fixture", "api_secret": "fixture"},
+        )
+        with SessionLocal() as db, patch(
+            "app.execution.context.trading_credential", return_value=credential
+        ), patch("app.execution.context.build_live_adapter"):
+            with self.assertRaisesRegex(GatewayError, "fresh successful provider health probe"):
+                resolve_account_context(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="test",
+                    connection_id=self.second_id,
+                )
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
