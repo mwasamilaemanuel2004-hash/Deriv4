@@ -14,8 +14,7 @@ from app.accounts import health as connection_health
 from app.accounts import venues
 from app.config import settings
 from app.execution.contracts import ExecutionCapability
-from app.execution.factory import describe_gateway
-from app.execution.providers import live_adapter_available
+from app.execution.providers import build_live_adapter, live_adapter_available
 from app.execution.providers import live_adapter_available
 from app.models import BrokerConnection, LiveActivation
 
@@ -83,7 +82,6 @@ def evaluate(
     """Resolve the highest state this account has actually earned, with every gate reported."""
     moment = now or datetime.now(UTC)
     spec = venues.spec_for(venue)
-    gateway = describe_gateway()
     matching_connections = _connections(session, user_id, venue, environment)
     row = (
         next((item for item in matching_connections if item.id == connection_id), None)
@@ -108,6 +106,21 @@ def evaluate(
         or {}
     )
     activation = _activation(session, user_id, venue, environment, row.id) if row is not None else None
+
+    adapter_claims: list[str] = []
+    adapter_error = ""
+    if row is not None and row.encrypted_credentials and live_adapter_available(venue):
+        try:
+            scoped_adapter = build_live_adapter(
+                session,
+                user_id=user_id,
+                venue=venue,
+                environment=environment,
+                connection_id=row.id,
+            )
+            adapter_claims = sorted(claim.capability.value for claim in scoped_adapter.capabilities())
+        except Exception as exc:  # noqa: BLE001 - an unavailable adapter must fail closed
+            adapter_error = type(exc).__name__
 
     gates: dict[str, dict[str, Any]] = {
         "connection_selection_unambiguous": {
@@ -181,9 +194,12 @@ def evaluate(
             "detail": f"health is {health_view.get('status', 'UNKNOWN')}",
         },
         "order_submission_verified": {
-            "passed": ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value
-            in gateway["capabilities"].get(venue, []),
-            "detail": "no provider evidence of order submission has been recorded for this venue",
+            "passed": ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in adapter_claims,
+            "detail": (
+                "the selected connection's adapter has verified order-submission evidence"
+                if ExecutionCapability.VERIFIED_ORDER_SUBMISSION.value in adapter_claims
+                else f"selected account adapter has no verified submission claim{': ' + adapter_error if adapter_error else ''}"
+            ),
         },
         "activation_stored": {
             "passed": bool(activation and activation.active),
@@ -232,7 +248,7 @@ def evaluate(
         "gates": gates,
         "blocking_gates": failing,
         "health": health_view,
-        "capabilities": gateway["capabilities"].get(venue, []),
+        "capabilities": adapter_claims,
         "activation": {
             "active": bool(activation and activation.active),
             "activated_at": activation.activated_at.isoformat()
