@@ -615,6 +615,43 @@ class ProviderFailureSafetyTests(GatewayTestCase):
         self.assertIn("refresh provider status", cancelled.reasons[1])
 
 
+    def test_refresh_resolves_cancel_pending_only_after_provider_confirms_order_open(self) -> None:
+        outcome = self._acknowledged_order()
+        cancel_adapter = self._failing_adapter(cancel=True)
+        with patch.object(self.gateway, "_adapter_for_order", return_value=cancel_adapter):
+            with SessionLocal() as db:
+                pending = self.gateway.cancel(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(pending.state, OrderState.CANCEL_PENDING)
+
+        status_adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            status_lookup=lambda provider_order_id: VenueOrderStatus(
+                provider_order_id=provider_order_id,
+                state=OrderState.ACKNOWLEDGED,
+                filled_quantity=Decimal("0"),
+                remaining_quantity=QUANTITY,
+                reason="still open",
+            ),
+            fills_lookup=lambda *_: (),
+        )
+        with patch.object(self.gateway, "_adapter_for_order", return_value=status_adapter):
+            with SessionLocal() as db:
+                refreshed = self.gateway.refresh(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
+        self.assertIn("cancel was not confirmed", [
+            event.reason
+            for event in SessionLocal().scalars(
+                select(OrderEvent).where(OrderEvent.order_id == outcome.order.id)
+            )
+        ][-1])
+
+
 class ReconciliationTests(GatewayTestCase):
     def test_a_clean_run_reports_matched(self) -> None:
         self.submit()
