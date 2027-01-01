@@ -258,6 +258,46 @@ class Mt5BridgeContractTests(unittest.TestCase):
             OrderBuilder().build(sell_intent, long_only_rules, provider="mt5")
         self.assertEqual(side_error.exception.code, "side_unsupported")
 
+    def test_mt5_disabled_and_close_only_symbols_are_not_executable(self):
+        for trade_mode in (0, 3, 99):
+            async def fake_symbols(credentials, mode, selected_mode=trade_mode):
+                return [{
+                    "symbol": "EURUSD",
+                    "digits": 5,
+                    "volume_min": "0.01",
+                    "volume_max": "100",
+                    "volume_step": "0.01",
+                    "trade_mode": selected_mode,
+                    "order_mode": 7,
+                }]
+
+            with patch("app.execution.providers.mt5_symbols", side_effect=fake_symbols):
+                adapter = Mt5AccountAdapter(
+                    {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+                    environment="demo",
+                )
+                self.assertIsNone(adapter.instrument_rules("EURUSD"))
+
+        async def market_not_allowed(credentials, mode):
+            return [{
+                "symbol": "EURUSD",
+                "digits": 5,
+                "volume_min": "0.01",
+                "volume_max": "100",
+                "volume_step": "0.01",
+                "trade_mode": 4,
+                "order_mode": 6,
+            }]
+
+        with patch("app.execution.providers.mt5_symbols", side_effect=market_not_allowed):
+            adapter = Mt5AccountAdapter(
+                {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+                environment="demo",
+            )
+            rules = adapter.instrument_rules("EURUSD")
+        self.assertIsNotNone(rules)
+        self.assertEqual({item.value for item in rules.order_types}, {"limit", "stop"})
+
     def test_mt5_active_pending_order_reports_partial_fill_from_remaining_lots(self):
         adapter = Mt5AccountAdapter(
             {"login": "123456", "password": "secret", "server": "Broker-Demo"},
