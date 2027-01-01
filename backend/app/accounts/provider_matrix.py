@@ -80,20 +80,29 @@ class Capability:
         }
 
 
+#: Exact fake-server fixtures; ordinary catalogue assertions and mocked terminal calls do not count as fake-server evidence.
+FAKE_SERVER_EVIDENCE = {
+    "binance": "test_stage3_1_risk_enforcement.py",
+}
+
+
 def _test_evidence(venue: str) -> str:
-    """The test file that mentions this venue, if one does. Cheap, and never claims more than a mention."""
-    if not TESTS_DIR.is_dir():
+    """Return evidence only when a provider has a dedicated fake-server fixture."""
+    filename = FAKE_SERVER_EVIDENCE.get(venue)
+    if not filename:
         return ""
-    for path in sorted(TESTS_DIR.glob("test_*.py")):
-        try:
-            body = path.read_text(encoding="utf-8", errors="ignore")
-        except OSError:
-            continue
-        names_provider = f'"{venue}"' in body or f"'{venue}'" in body
-        has_fake_server = any(marker in body for marker in ("ThreadingHTTPServer", "FakeVenue", "FakeServer"))
-        if names_provider and has_fake_server:
-            return f"tests/{path.name}"
-    return ""
+    path = TESTS_DIR / filename
+    if not path.is_file():
+        return ""
+    try:
+        body = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+    if f'"{venue}"' not in body and f"'{venue}'" not in body:
+        return ""
+    if "ThreadingHTTPServer" not in body or "_FakeVenue" not in body:
+        return ""
+    return f"tests/{path.name}"
 
 
 def _row(venue: str, capability: str, status: str, evidence: str) -> Capability:
