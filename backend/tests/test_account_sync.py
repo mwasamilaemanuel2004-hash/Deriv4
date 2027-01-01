@@ -19,12 +19,14 @@ class _Adapter:
         *,
         currency_profit: str = "USD",
         pending_orders: list[dict[str, object]] | None = None,
+        balances: dict[str, tuple[Decimal, Decimal]] | None = None,
     ) -> None:
         self.currency_profit = currency_profit
         self.pending_orders = pending_orders or []
+        self.balances = balances or {"USD": (Decimal("1000"), Decimal("0"))}
 
     def account_balances(self):
-        return {"USD": (Decimal("1000"), Decimal("0"))}
+        return self.balances
 
     def account_summary(self):
         return {
@@ -151,6 +153,70 @@ class AccountSyncTests(unittest.TestCase):
                 )
                 self.assertFalse(state.risk_snapshot_complete)
                 self.assertEqual(state.risk_snapshot_reason, "mt5_equity_position_or_pending_order_currency_data_incomplete")
+                self.assertEqual(db.query(PortfolioSnapshot).count(), 0)
+
+    def _seed_binance_account(self) -> int:
+        with SessionLocal() as db:
+            connection = BrokerConnection(
+                user_id=self.user_id,
+                provider="binance",
+                environment="live",
+                label="sync-binance",
+                status="connected",
+                encrypted_credentials="encrypted-binance-fixture",
+            )
+            db.add(connection)
+            db.flush()
+            account = TradingAccount(
+                user_id=self.user_id,
+                connection_id=connection.id,
+                account_type="LIVE",
+                login_id="binance:sync-owner",
+                currency="USD",
+                encrypted_token="",
+            )
+            db.add(account)
+            db.commit()
+            return connection.id
+
+    def test_crypto_cash_snapshot_requires_a_verified_empty_open_order_list(self):
+        connection_id = self._seed_binance_account()
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=connection_id),
+            adapter=_Adapter(balances={"USDT": (Decimal("1000"), Decimal("0"))}),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                state = sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="test",
+                )
+                self.assertTrue(state.risk_snapshot_complete)
+                self.assertEqual(state.risk_snapshot_reason, "cash_only_quote_asset_no_open_orders")
+
+    def test_crypto_open_orders_block_cash_only_risk_snapshot_until_valued(self):
+        connection_id = self._seed_binance_account()
+        scoped = SimpleNamespace(
+            context=SimpleNamespace(connection_id=connection_id),
+            adapter=_Adapter(
+                balances={"USDT": (Decimal("1000"), Decimal("0"))},
+                pending_orders=[{"symbol": "BTCUSDT", "origQty": "0.01", "price": "60000"}],
+            ),
+        )
+        with patch("app.accounts.sync.resolve_account_context", return_value=scoped):
+            with SessionLocal() as db:
+                state = sync_account_state(
+                    db,
+                    user_id=self.user_id,
+                    venue="binance",
+                    environment="live",
+                    strategy_key="test",
+                )
+                self.assertFalse(state.risk_snapshot_complete)
+                self.assertEqual(state.risk_snapshot_reason, "crypto_open_orders_require_quote_valuation")
                 self.assertEqual(db.query(PortfolioSnapshot).count(), 0)
 
     def test_sync_refuses_to_borrow_another_connection_accounts_snapshot(self):
