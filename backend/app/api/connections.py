@@ -173,7 +173,7 @@ def connection_quote(
             symbol=symbol,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
@@ -195,7 +195,7 @@ def connection_positions(
             connection_id=connection_id,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
@@ -217,7 +217,7 @@ def connection_pending_orders(
             connection_id=connection_id,
         )
     except connections.ConnectionError as exc:
-        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 409
+        status = 404 if exc.code == "connection_not_found" else 501 if exc.code == "capability_not_implemented" else 502 if exc.code in {"provider_unavailable", "provider_response_invalid"} else 409
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc
 
 
