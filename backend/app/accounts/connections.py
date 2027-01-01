@@ -446,20 +446,39 @@ def verify(
         )
     )
     account_type = "DEMO" if account.is_virtual is True or environment == "demo" else "LIVE"
+    verified_login_id = str(account.account_id)[:128]
+    if trading_account is not None and (
+        trading_account.login_id != verified_login_id or trading_account.account_type != account_type
+    ):
+        row.status = STATUS_DEGRADED
+        metadata["last_error"] = (
+            "provider account identity changed; create a new connection instead of rebinding existing orders"
+        )
+        row.metadata_json = metadata
+        session.commit()
+        record_audit(
+            action="connection.identity_changed",
+            actor_user_id=user_id,
+            resource_type="broker_connection",
+            resource_id=row.id,
+            outcome="failure",
+            detail={"venue": venue, "previous_account_id": trading_account.login_id},
+            db=session,
+        )
+        session.refresh(row)
+        return _view(row, moment)
     if trading_account is None:
         trading_account = TradingAccount(
             user_id=user_id,
             connection_id=row.id,
             account_type=account_type,
-            login_id=str(account.account_id)[:128],
+            login_id=verified_login_id,
             currency=str(account.currency or "USD"),
             encrypted_token="",
         )
         session.add(trading_account)
         session.flush()
     else:
-        trading_account.account_type = account_type
-        trading_account.login_id = str(account.account_id)[:128]
         trading_account.currency = str(account.currency or trading_account.currency or "USD")
     metadata["trading_account_id"] = trading_account.id
     metadata.update(
