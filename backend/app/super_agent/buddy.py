@@ -80,23 +80,22 @@ _PATTERNS: tuple[tuple[Intent, str], ...] = (
 def classify_domain(text: str) -> BuddyDomain:
     lowered = text.lower()
     domain_patterns = (
-        (BuddyDomain.BETTING, r"\b(aviator|betting|sportsbook|crash game|gambling )\b"),
-        (BuddyDomain.ECOMMERCE, r"\b(dropship|e[- ]commerce|shopify|product listing|online store )\b"),
-        (BuddyDomain.MEDIA, r"\b(video generation|make a video|video editing|media creation )\b"),
-        (BuddyDomain.GAMING, r"\b(game development|game design|gaming|unity|godot )\b"),
-        (BuddyDomain.CODING, r"\b(code|coding|programming|debug|software|repository|github )\b"),
-        (BuddyDomain.DOCUMENTS, r"\b(document|pdf|docx|spreadsheet|presentation|report writing )\b"),
-        (BuddyDomain.AUTOMATION, r"\b(automation|automate|workflow|schedule|reminder )\b"),
-        (BuddyDomain.EDUCATION, r"\b(teach|learn|lesson|study|course|explain )\b"),
-        (BuddyDomain.RESEARCH, r"\b(research|investigate|sources|literature review )\b"),
+        (BuddyDomain.BETTING, r"\b(aviator|betting|sportsbook|crash game|gambling)\b"),
+        (BuddyDomain.ECOMMERCE, r"\b(dropship|e[- ]commerce|shopify|product listing|online store)\b"),
+        (BuddyDomain.MEDIA, r"\b(video generation|make a video|video editing|media creation)\b"),
+        (BuddyDomain.GAMING, r"\b(game development|game design|gaming|unity|godot)\b"),
+        (BuddyDomain.CODING, r"\b(code|coding|programming|debug|software|repository|github)\b"),
+        (BuddyDomain.DOCUMENTS, r"\b(document|pdf|docx|spreadsheet|presentation|report writing)\b"),
+        (BuddyDomain.AUTOMATION, r"\b(automation|automate|workflow|schedule|reminder)\b"),
+        (BuddyDomain.EDUCATION, r"\b(teach|learn|lesson|study|course|explain)\b"),
+        (BuddyDomain.RESEARCH, r"\b(research|investigate|sources|literature review)\b"),
     )
     for domain, pattern in domain_patterns:
         if re.search(pattern, lowered):
             return domain
-    if re.search(r"\b(market|trading|trade|forex|crypto|stock|portfolio|strategy|bot )\b", lowered):
+    if re.search(r"\b(market|trading|trade|forex|crypto|stock|portfolio|strategy|bot)\b", lowered):
         return BuddyDomain.TRADING
     return BuddyDomain.GENERAL
-
 
 def classify_request(text: str) -> Intent:
     lowered = text.lower()
