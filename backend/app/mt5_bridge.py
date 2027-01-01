@@ -77,6 +77,13 @@ def volume(value: object) -> Decimal:
     return parsed
 
 
+def _ticket(value: object, field: str = "ticket") -> str:
+    ticket = str(value or "").strip()
+    if not ticket.isdigit() or int(ticket) <= 0:
+        raise Mt5DataError(f"{field}: bridge did not return a valid positive ticket")
+    return ticket
+
+
 def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] | None = None) -> dict:
     if mode not in {"demo", "live"}:
         raise Mt5BridgeError("MT5 environment must be demo or live.")
@@ -257,7 +264,8 @@ async def place_market_order(
         "mode": mode,
         "symbol": symbol.upper(),
         "side": side,
-        "ticket": str(payload.get("ticket", "")),
+        "ticket": _ticket(payload.get("ticket")),
+        "deal": _ticket(payload.get("deal"), "deal") if payload.get("deal") else "",
         "price": money(payload.get("price"), "price"),
         "volume": money(payload.get("volume", lots), "volume"),
     }
@@ -288,7 +296,7 @@ async def place_pending_order(
     )
     return {
         "venue": "mt5",
-        "ticket": str(payload.get("ticket", "")),
+        "ticket": _ticket(payload.get("ticket")),
         "volume": money(payload.get("volume", lots), "volume"),
         "price": money(payload.get("price", limit_price), "price"),
         "retcode": int(payload.get("retcode", 0)),
@@ -297,14 +305,20 @@ async def place_pending_order(
 
 async def cancel_order(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
     payload = await asyncio.to_thread(_post, mode, "cancel-order", {"ticket": str(ticket)}, credentials)
-    return {"venue": "mt5", "ticket": str(payload.get("ticket", ticket)), "retcode": int(payload.get("retcode", 0))}
+    returned_ticket = _ticket(payload.get("ticket", ticket))
+    if returned_ticket != str(ticket):
+        raise Mt5DataError("cancel_order: bridge returned a different order ticket")
+    return {"venue": "mt5", "ticket": returned_ticket, "retcode": int(payload.get("retcode", 0))}
 
 
 async def close_position(ticket: str, credentials: Mapping[str, str], mode: str = "demo") -> dict:
     payload = await asyncio.to_thread(_post, mode, "close-position", {"ticket": str(ticket)}, credentials)
+    position_ticket = _ticket(payload.get("position_ticket", ticket), "position_ticket")
+    if position_ticket != str(ticket):
+        raise Mt5DataError("close_position: bridge returned a different position ticket")
     return {
         "venue": "mt5",
-        "position_ticket": str(payload.get("position_ticket", ticket)),
+        "position_ticket": position_ticket,
         "order_ticket": str(payload.get("order_ticket", "")),
         "deal_ticket": str(payload.get("deal_ticket", "")),
     }
