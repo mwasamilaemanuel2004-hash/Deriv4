@@ -79,7 +79,6 @@ const catalogue = [
       SDK: { status: "UNAVAILABLE", detail: "not declared" },
       MCP: { status: "NOT_IMPLEMENTED", detail: "MCP client not implemented" },
       MANUAL: { status: "UNAVAILABLE", detail: "not declared" },
-      STREAM: { status: "UNAVAILABLE", detail: "not declared" },
     },
   }),
   provider({
