@@ -23,6 +23,7 @@ from app.accounts import venues
 from app.enums import MarketDivision
 from app.execution.context import resolve_account_context
 from app.execution.credentials import CredentialUnavailable
+from app.execution.contracts import ExecutionContractError
 from app.models import PortfolioSnapshot, TradingAccount
 
 
@@ -37,6 +38,10 @@ class AccountState:
     captured_at: datetime
     source: str
     account_details: dict[str, object] = field(default_factory=dict)
+    positions: tuple[dict[str, object], ...] | None = None
+    positions_status: str = "UNSUPPORTED"
+    orders: tuple[dict[str, object], ...] | None = None
+    orders_status: str = "UNSUPPORTED"
     risk_snapshot_complete: bool = False
     risk_snapshot_reason: str = "DATA_REQUIRED"
 
@@ -51,6 +56,10 @@ class AccountState:
             "captured_at": self.captured_at.isoformat(),
             "source": self.source,
             "account_details": dict(self.account_details),
+            "positions": None if self.positions is None else list(self.positions),
+            "positions_status": self.positions_status,
+            "orders": None if self.orders is None else list(self.orders),
+            "orders_status": self.orders_status,
             "risk_snapshot_complete": self.risk_snapshot_complete,
             "risk_snapshot_reason": self.risk_snapshot_reason,
         }
@@ -87,6 +96,22 @@ def sync_account_state(
         )
     balances = venue_adapter.account_balances()
     details = venue_adapter.account_summary() if hasattr(venue_adapter, "account_summary") else {}
+    positions: tuple[dict[str, object], ...] | None = None
+    positions_status = "UNSUPPORTED"
+    if hasattr(venue_adapter, "account_positions"):
+        try:
+            positions = tuple(venue_adapter.account_positions())
+            positions_status = "ACTIVE"
+        except (CredentialUnavailable, ExecutionContractError):
+            positions_status = "UNAVAILABLE"
+    orders: tuple[dict[str, object], ...] | None = None
+    orders_status = "UNSUPPORTED"
+    if hasattr(venue_adapter, "account_orders"):
+        try:
+            orders = tuple(venue_adapter.account_orders())
+            orders_status = "ACTIVE"
+        except (CredentialUnavailable, ExecutionContractError):
+            orders_status = "UNAVAILABLE"
     captured_at = now or datetime.now(UTC)
 
     account = _trading_account(
@@ -132,6 +157,10 @@ def sync_account_state(
         captured_at=captured_at,
         source=f"provider:{venue}",
         account_details=details,
+        positions=positions,
+        positions_status=positions_status,
+        orders=orders,
+        orders_status=orders_status,
         risk_snapshot_complete=snapshot_complete,
         risk_snapshot_reason=snapshot_reason,
     )
