@@ -1,9 +1,9 @@
 """Reference MT5 bridge: run this on the Windows box that has the MetaTrader 5 terminal.
 
-It exposes the three signed endpoints the API expects (/quote, /account, /order). Every request must carry
-X-Bridge-Signature = HMAC-SHA256(secret, raw body), compared as bytes: ``hmac.compare_digest`` raises
-TypeError when given a non-ASCII ``str``, and an authentication check that can raise is not an
-authentication check. None of the MT5 calls run until the signature passes.
+It exposes account-scoped terminal operations to the API. Every request carries a timestamp, one-time nonce and
+HMAC-SHA256 signature over those values plus the raw body. The bridge rejects stale/replayed requests before any
+MetaTrader5 call; consumed nonces are persisted in SQLite across service restarts. None of the terminal calls run
+until authentication, freshness and replay checks pass.
 
     pip install -r requirements.txt
     set BRIDGE_SECRET=...  (must equal MT5_BRIDGE_SECRET on the API side)
@@ -16,15 +16,14 @@ import hashlib
 import hmac
 import json
 import os
-import threading
 import sqlite3
+import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-
 try:  # the bridge runs where MT5 exists; the module must stay importable elsewhere for tests
     import MetaTrader5 as mt5
 except ImportError:  # pragma: no cover - exercised implicitly on non-Windows hosts
