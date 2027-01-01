@@ -32,7 +32,7 @@ The official `MetaTrader5` Python package controls a running MetaTrader 5 termin
 - Discover symbols and read symbol trading mode, digits, point, tick size, volume minimum/maximum/step, contract size, allowed order types and trading sessions.
 - Read current quotes/ticks, positions, pending orders, historical orders and deals.
 - Run MT5's order pre-check and broker volume min/max/step validation before market or supported pending-order submission.
-- Cancel pending orders and close positions by exact provider ticket; position modification remains unimplemented.
+- Cancel pending orders and close positions by exact provider ticket; SL/TP modification is available at bridge/client level but is not exposed as a dedicated public gateway operation.
 - Capture historical deal tickets, execution price, executed volume, commission, swap and timestamps; reconcile local orders/positions with terminal history.
 - Persist a stable mapping between internal order IDs and MT5 order/deal tickets.
 - Monitor heartbeat, terminal state, account identity, stale data, timeouts, reconnects and worker restarts. A reconnect must re-authenticate and reconcile before execution resumes.
