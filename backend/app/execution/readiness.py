@@ -241,7 +241,7 @@ def evaluate(
 
     state: str
     if (
-        not gates["connection_selection_unambiguous"]["passed"]
+        (bool(matching_connections) and not gates["connection_selection_unambiguous"]["passed"])
         or not gates["provider_implemented"]["passed"]
         or not gates["adapter_registered"]["passed"]
         or not gates["terminal_bridge_configured"]["passed"]
