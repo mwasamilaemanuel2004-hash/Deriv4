@@ -249,11 +249,16 @@ class Mt5AccountAdapter(LiveVenueAdapter):
             if symbol is not None and str(row.get("symbol", "")) != symbol:
                 continue
             time_ms = int(row.get("time_msc", 0))
+            quantity = _decimal(row.get("volume"))
+            price = _decimal(row.get("price"))
+            execution_id = str(row.get("ticket", ""))
+            if time_ms <= 0 or quantity <= 0 or price <= 0 or not execution_id:
+                continue
             fills.append(
                 VenueFill(
-                    provider_execution_id=str(row.get("ticket", "")),
-                    quantity=_decimal(row.get("volume")),
-                    price=_decimal(row.get("price")),
+                    provider_execution_id=execution_id,
+                    quantity=quantity,
+                    price=price,
                     executed_at=datetime.fromtimestamp(time_ms / 1000, tz=UTC),
                     commission=_decimal(row.get("commission")),
                     funding=_decimal(row.get("swap")),
