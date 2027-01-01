@@ -26,6 +26,8 @@ interface Provider {
   environments: string[];
   implemented: boolean;
   supports_orders: boolean;
+  execution_adapter: boolean;
+  supports_position_close: boolean;
   keyless_market_data: boolean;
   credential_mode: string | null;
   credential_mode_description: string;
@@ -55,6 +57,7 @@ interface Connection {
   account_id: string | null;
   currency: string | null;
   balances: { asset: string; free: string; locked: string }[];
+  account_details?: Record<string, string | number | boolean>;
   can_trade: boolean;
   can_withdraw: boolean;
   permission: string;
@@ -73,6 +76,13 @@ const CATEGORY_LABEL: Record<string, string> = {
   terminal: "Trading terminals",
   derivative: "Derivatives platforms",
   other: "Other",
+};
+
+const ACCOUNT_DETAIL_LABEL: Record<string, string> = {
+  balance: "Balance",
+  equity: "Equity",
+  margin: "Used margin",
+  free_margin: "Free margin",
 };
 
 const PERMISSION_LABEL: Record<string, string> = {
@@ -557,6 +567,20 @@ export function ConnectionsPanel() {
                     <dd>{stored.account_id ?? "not reported"}</dd>
                     <dt>Trade permission</dt>
                     <dd>{stored.can_trade ? "reported by the venue" : "not reported"}</dd>
+                    <dt>Execution adapter</dt>
+                    <dd>
+                      {active.execution_adapter
+                        ? "Code implemented; verified order submission still required"
+                        : "Not implemented"}
+                    </dd>
+                    {Object.entries(stored.account_details ?? {}).map(([key, value]) =>
+                      ACCOUNT_DETAIL_LABEL[key] && typeof value === "string" ? (
+                        <>
+                          <dt key={`${key}-label`}>{ACCOUNT_DETAIL_LABEL[key]}</dt>
+                          <dd key={`${key}-value`}>{value}</dd>
+                        </>
+                      ) : null,
+                    )}
                     <dt>Last verified</dt>
                     <dd>{stored.last_verified_at ?? "never"}</dd>
                     {stored.last_error && (
