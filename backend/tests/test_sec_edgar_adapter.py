@@ -1,4 +1,5 @@
 """Contract and failure tests for the SEC EDGAR adapter."""
+
 from __future__ import annotations
 
 import json
@@ -26,20 +27,25 @@ class FakeResponse:
 
 
 def payload() -> bytes:
-    return json.dumps({
-        "tickers": ["ACME"],
-        "filings": {"recent": {
-            "accessionNumber": ["0000123456-26-000001"],
-            "primaryDocument": ["form8-k.htm"],
-            "form": ["8-K"],
-            "filingDate": ["2026-12-30"],
-        }},
-    }).encode()
+    return json.dumps(
+        {
+            "tickers": ["ACME"],
+            "filings": {
+                "recent": {
+                    "accessionNumber": ["0000123456-26-000001"],
+                    "primaryDocument": ["form8-k.htm"],
+                    "form": ["8-K"],
+                    "filingDate": ["2026-12-30"],
+                }
+            },
+        }
+    ).encode()
 
 
 class SecEdgarAdapterTests(unittest.TestCase):
     def test_maps_official_filings_to_existing_raw_item_contract(self) -> None:
         captured = {}
+
         def opener(request, timeout):
             captured["url"] = request.full_url
             captured["agent"] = request.get_header("User-agent")
@@ -62,13 +68,16 @@ class SecEdgarAdapterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             fetch_company_submissions(cik="abc", user_agent="MWASA", opener=lambda *_a, **_k: self.fail())
         with self.assertRaises(ValueError):
-            fetch_company_submissions(cik="123", user_agent="bad\nagent", opener=lambda *_a, **_k: self.fail())
+            fetch_company_submissions(
+                cik="123", user_agent="bad\nagent", opener=lambda *_a, **_k: self.fail()
+            )
 
     def test_accepts_amended_sec_filing_form(self) -> None:
         amended = json.loads(payload())
         amended["filings"]["recent"]["form"] = ["8-K/A"]
         items = fetch_company_submissions(
-            cik="123", user_agent="MWASA contact ops@example.com",
+            cik="123",
+                user_agent="MWASA contact ops@example.com",
             opener=lambda *_a, **_k: FakeResponse(json.dumps(amended).encode()),
             now=datetime(2027, 1, 1, tzinfo=UTC),
         )
