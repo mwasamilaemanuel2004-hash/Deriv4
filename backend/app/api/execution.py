@@ -331,6 +331,14 @@ def submit_order(
                     "message": "a demo TradingAccount cannot back a live order",
                 },
             )
+        if live_account.connection_id != body.connection_id:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "code": "account_connection_mismatch",
+                    "message": "the TradingAccount is not bound to the selected BrokerConnection",
+                },
+            )
         from app.execution.context import resolve_account_context
 
         try:
