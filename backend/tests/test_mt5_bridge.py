@@ -211,6 +211,31 @@ class Mt5BridgeContractTests(unittest.TestCase):
         self.assertEqual(adapter.capabilities(), ())
         self.assertFalse(adapter.health().connected)
 
+    def test_mt5_cancelled_order_without_deals_is_not_reported_as_filled(self):
+        adapter = Mt5AccountAdapter(
+            {"login": "123456", "password": "secret", "server": "Broker-Demo"},
+            environment="demo",
+        )
+        with patch.object(
+            adapter,
+            "_history",
+            return_value={
+                "orders": [
+                    {
+                        "ticket": "789",
+                        "state": 2,
+                        "volume_initial": "0.10",
+                        "volume_current": "0",
+                    }
+                ],
+                "deals": [],
+            },
+        ):
+            status = adapter._status("789")
+        self.assertEqual(status.state.value, "cancelled")
+        self.assertEqual(status.filled_quantity, money("0", "filled"))
+        self.assertEqual(status.remaining_quantity, money("0.10", "remaining"))
+
     def test_mt5_client_does_not_claim_trading_when_terminal_disallows_it(self):
         async def fake_account(credentials, mode):
             return {
