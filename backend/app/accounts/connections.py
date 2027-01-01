@@ -494,6 +494,106 @@ def verify(
     return _view(row, moment)
 
 
+
+def _read_provider_rows(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int,
+    reader_name: str,
+    result_key: str,
+) -> dict[str, object]:
+    """Read provider-owned state through one fresh, explicitly selected connection."""
+    row = session.get(BrokerConnection, connection_id)
+    if row is None or row.user_id != user_id or row.provider != venue or row.environment != environment:
+        raise ConnectionError("connection_not_found", "no matching owned provider connection")
+    if row.status != STATUS_CONNECTED or not row.encrypted_credentials:
+        raise ConnectionError("connection_not_verified", "verify the selected provider connection before reading it")
+    verified_at = row.last_verified_at
+    if verified_at is None:
+        raise ConnectionError("connection_not_verified", "the selected provider connection has no verification time")
+    if verified_at.tzinfo is None:
+        verified_at = verified_at.replace(tzinfo=UTC)
+    age = datetime.now(UTC) - verified_at
+    if age < -timedelta(seconds=60) or age > FRESHNESS:
+        raise ConnectionError("connection_stale", "the selected provider connection verification is stale")
+    try:
+        credentials = json.loads(decrypt_token(row.encrypted_credentials))
+    except Exception as exc:  # noqa: BLE001 - never expose ciphertext or credential material
+        raise ConnectionError("credential_unreadable", "the selected provider credential cannot be decrypted") from exc
+    if not isinstance(credentials, dict):
+        raise ConnectionError("credential_unreadable", "the selected provider credential is not a mapping")
+    try:
+        client = venues.client_for(venue, environment=environment)
+    except venues.VenueError as exc:
+        raise ConnectionError("provider_unavailable", exc.message) from exc
+    reader = getattr(client, reader_name, None)
+    if not callable(reader):
+        raise ConnectionError(
+            "capability_not_implemented",
+            f"{venue} does not currently expose {result_key} through an implemented account reader",
+        )
+    try:
+        values = reader({str(key): str(value) for key, value in credentials.items()})
+    except venues.VenueError as exc:
+        raise ConnectionError("provider_unavailable", exc.message) from exc
+    rows = [
+        {
+            str(key): str(value) if isinstance(value, Decimal) else value
+            for key, value in item.items()
+        }
+        for item in values
+        if isinstance(item, dict)
+    ]
+    return {
+        "venue": venue,
+        "environment": environment,
+        "connection_id": connection_id,
+        "observed_at": datetime.now(UTC).isoformat(),
+        result_key: rows,
+    }
+
+
+def read_positions(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int,
+) -> dict[str, object]:
+    return _read_provider_rows(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id,
+        reader_name="fetch_positions",
+        result_key="positions",
+    )
+
+
+def read_pending_orders(
+    session: Session,
+    *,
+    user_id: int,
+    venue: str,
+    environment: str,
+    connection_id: int,
+) -> dict[str, object]:
+    return _read_provider_rows(
+        session,
+        user_id=user_id,
+        venue=venue,
+        environment=environment,
+        connection_id=connection_id,
+        reader_name="fetch_orders",
+        result_key="pending_orders",
+    )
+
+
 def disconnect(
     session: Session,
     *,
