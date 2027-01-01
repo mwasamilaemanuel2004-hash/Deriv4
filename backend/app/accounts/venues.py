@@ -866,6 +866,12 @@ class Mt5Client:
 
         from app.mt5_bridge import Mt5BridgeError, positions
 
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("MT5 position reads require a synchronous worker, not a running event loop")
         mode = "demo" if self.environment == "demo" else "live"
         try:
             return tuple(asyncio.run(positions(credentials, mode)))
@@ -877,6 +883,12 @@ class Mt5Client:
 
         from app.mt5_bridge import Mt5BridgeError, orders
 
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            raise VenueUnavailable("MT5 pending-order reads require a synchronous worker, not a running event loop")
         mode = "demo" if self.environment == "demo" else "live"
         try:
             return tuple(asyncio.run(orders(credentials, mode)))
