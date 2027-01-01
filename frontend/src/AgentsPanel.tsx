@@ -220,7 +220,7 @@ export function AgentsPanel() {
       <div className="stack" data-testid="coordinated-review">
         <h3>Mother Brain coordinated review</h3>
         <p className="muted">
-          Route one objective through the existing market, quant, risk and backtesting teams.
+          Select the relevant existing market, quant, risk and backtesting teams for one objective.
           Agents return audited proposals only; Hard Risk and execution remain separate gates.
         </p>
         <form className="stack" onSubmit={runCoordinated}>
