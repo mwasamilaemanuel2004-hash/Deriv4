@@ -200,6 +200,7 @@ class EvaluationRequest(BaseModel):
 
 
 class EvaluationOut(BaseModel):
+    correlation_id: str
     symbol: str
     division: str
     command: str
@@ -672,6 +673,7 @@ def evaluate(
 ) -> EvaluationOut:
     """Read-only Mother Brain evaluation. It cannot place an order."""
 
+    correlation_id = uuid4().hex
     # One process-wide Mother Brain and Risk Guardian. Request policy fields are
     # retained for schema compatibility but never instantiate or weaken authority.
     brain = mother_brain
@@ -752,6 +754,7 @@ def evaluate(
                 "command": decision.command.value,
                 "proposed_size": str(body.risk.proposed_size),
                 "environment": body.policy.environment,
+                "correlation_id": correlation_id,
             },
         )
     )
@@ -768,11 +771,13 @@ def evaluate(
             "context_source": "caller_supplied_advisory",
             "risk_authority": "mother_brain_process_singleton",
             "advisory_only": True,
+            "correlation_id": correlation_id,
         },
     )
 
     payload = decision.as_dict()
     return EvaluationOut(
+        correlation_id=correlation_id,
         symbol=body.symbol,
         division=body.division.value,
         command=str(payload["command"]),
@@ -783,6 +788,45 @@ def evaluate(
         stages=cast(list[dict[str, object]], payload["stages"]),
         breaches=cast(list[dict[str, object]], payload["breaches"]),
     )
+
+
+@router.get("/mother-brain/traces/{correlation_id}")
+def mother_brain_trace(
+    correlation_id: str,
+    user: Annotated[User, Depends(require_permission("trade.read"))],
+    db: DbSession,
+) -> dict[str, object]:
+    """Return a user's own durable Mother Brain evaluation audit record."""
+    if len(correlation_id) != 32 or any(
+        character not in "0123456789abcdef" for character in correlation_id.lower()
+    ):
+        raise HTTPException(status_code=422, detail="invalid correlation ID")
+    candidates = db.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.actor_user_id == user.id,
+            AuditEvent.action == "system.mother_brain.evaluate",
+        )
+        .order_by(AuditEvent.id.desc())
+        .limit(200)
+    )
+    event = next(
+        (
+            item for item in candidates
+            if item.detail.get("correlation_id") == correlation_id.lower()
+        ),
+        None,
+    )
+    if event is None:
+        raise HTTPException(status_code=404, detail="trace not found")
+    return {
+        "correlation_id": correlation_id.lower(),
+        "actor_user_id": user.id,
+        "symbol": event.resource_id,
+        "outcome": event.outcome,
+        "decision": event.detail,
+        "created_at": event.created_at.isoformat(),
+    }
 
 
 @router.get("/audit-events", response_model=list[AuditEventOut])
