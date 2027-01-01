@@ -180,6 +180,22 @@ class PipelineTests(unittest.TestCase):
         self.assertFalse(assessment.hold)
         self.assertEqual(assessment.dampener, 0.0)
 
+    def test_a_correction_supersedes_the_original_event(self) -> None:
+        original = self.engine.ingest(item(), now=NOW).record
+        corrected = self.engine.ingest(
+            item(
+                headline="Federal Reserve clarifies its previous interest rate statement",
+                published_at=None,
+                event_at=None,
+                correction_of=original.event_id,
+            ),
+            now=NOW + timedelta(minutes=1),
+        )
+        self.assertEqual(corrected.record.correction_of, original.event_id)
+        assessment = self.engine.assess(divisions=("forex",), now=NOW + timedelta(minutes=5))
+        self.assertFalse(assessment.hold)
+        self.assertNotIn(original.event_id, {event.event_id for event in assessment.events})
+
     def test_a_retracted_story_does_not_affect_a_decision(self) -> None:
         self.engine.ingest(item(confirmation=ConfirmationStatus.RETRACTED), now=NOW)
         assessment = self.engine.assess(divisions=("forex",), now=NOW)
