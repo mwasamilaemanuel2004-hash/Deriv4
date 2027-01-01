@@ -302,7 +302,7 @@ class LiveActivation(Base):
     venue: Mapped[str] = mapped_column(String(32), index=True)
     environment: Mapped[str] = mapped_column(String(8), default="live")
     connection_id: Mapped[int | None] = mapped_column(
-        ForeignKey("broker_connections.id", ondelete="SET NULL"), nullable=True, index=True
+        ForeignKey("broker_connections.id", ondelete="CASCADE"), nullable=True, index=True
     )
     active: Mapped[bool] = mapped_column(Boolean, default=False)
     activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
