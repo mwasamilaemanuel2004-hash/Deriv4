@@ -9,7 +9,6 @@ own encrypted credential.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from dataclasses import dataclass as _dc
 
 from sqlalchemy.orm import Session
 
@@ -60,7 +59,7 @@ class AccountContext:
         }
 
 
-@_dc(frozen=True)
+@dataclass(frozen=True)
 class ScopedAccount:
     """The resolved context and the one adapter allowed to serve it."""
 
