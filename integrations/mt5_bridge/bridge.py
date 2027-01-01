@@ -20,7 +20,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -234,8 +234,41 @@ def orders() -> dict:
     } for row in rows]}
 
 
-def order(symbol: str, side: str, volume: str) -> dict:
-    """Pre-check and submit one market order without rounding the requested lots."""
+
+def _client_order_identity(client_order_id: str) -> tuple[int, str]:
+    value = str(client_order_id).strip()
+    if not value or len(value) > 128:
+        raise ValueError("a bounded client_order_id is required for MT5 idempotency")
+    digest = hashlib.sha256(value.encode()).digest()
+    magic = int.from_bytes(digest[:8], "big") & ((1 << 63) - 1)
+    return magic or 1, f"mwasa:{value[:20]}"
+
+
+def _existing_order(terminal: Any, magic: int, comment: str) -> dict | None:
+    """Find a prior submission by deterministic MT5 magic/comment before retrying a request."""
+    now = datetime.now(UTC)
+    start = now - timedelta(days=365)
+    current = terminal.orders_get()
+    historical = terminal.history_orders_get(start, now)
+    if current is None or historical is None:
+        error = terminal.last_error()
+        code = int(error[0]) if isinstance(error, tuple) and error else -1
+        if code not in {0, 1}:
+            raise RuntimeError(f"cannot prove MT5 idempotency state: {error}")
+    for row in tuple(current or ()) + tuple(historical or ()):
+        if int(getattr(row, "magic", 0)) == magic and str(getattr(row, "comment", "")) == comment:
+            return {
+                "ok": True,
+                "ticket": str(row.ticket),
+                "price": str(getattr(row, "price_open", "0")),
+                "volume": str(getattr(row, "volume_initial", getattr(row, "volume_current", "0"))),
+                "duplicate": True,
+            }
+    return None
+
+
+def order(symbol: str, side: str, volume: str, client_order_id: str) -> dict:
+    """Idempotently pre-check and submit one market order without rounding lots."""
     terminal = _require_terminal()
     side = side.upper()
     if side not in {"BUY", "SELL"}:
@@ -258,10 +291,16 @@ def order(symbol: str, side: str, volume: str) -> dict:
             "ok": False,
             "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}",
         }
+    magic, comment = _client_order_identity(client_order_id)
+    existing = _existing_order(terminal, magic, comment)
+    if existing is not None:
+        return existing
     order_type = terminal.ORDER_TYPE_BUY if side == "BUY" else terminal.ORDER_TYPE_SELL
     price = tick.ask if side == "BUY" else tick.bid
     request = {
         "action": terminal.TRADE_ACTION_DEAL,
+        "magic": magic,
+        "comment": comment,
         "symbol": symbol,
         "volume": float(lots),
         "type": order_type,
@@ -290,7 +329,9 @@ def order(symbol: str, side: str, volume: str) -> dict:
     }
 
 
-def pending_order(symbol: str, side: str, order_kind: str, volume: str, price: str) -> dict:
+def pending_order(
+    symbol: str, side: str, order_kind: str, volume: str, price: str, client_order_id: str
+) -> dict:
     """Place one supported pending order after broker volume and order pre-checks."""
     terminal = _require_terminal()
     side, order_kind = side.upper(), order_kind.upper()
@@ -318,8 +359,14 @@ def pending_order(symbol: str, side: str, order_kind: str, volume: str, price: s
         return {"ok": False, "error": f"volume violates broker constraints min={minimum} max={maximum} step={step}"}
     if tick_size <= 0 or limit_price % tick_size != 0:
         return {"ok": False, "error": f"price violates broker tick size {tick_size}"}
+    magic, comment = _client_order_identity(client_order_id)
+    existing = _existing_order(terminal, magic, comment)
+    if existing is not None:
+        return existing
     request = {
         "action": terminal.TRADE_ACTION_PENDING,
+        "magic": magic,
+        "comment": comment,
         "symbol": symbol,
         "volume": float(lots),
         "type": order_types[order_kind],
@@ -498,7 +545,10 @@ def dispatch(action: str, payload: dict) -> dict:
                 result = handler(str(payload.get("symbol", "")))
             elif action == "order":
                 result = handler(
-                    str(payload.get("symbol", "")), str(payload.get("side", "")), str(payload.get("volume", ""))
+                    str(payload.get("symbol", "")),
+                    str(payload.get("side", "")),
+                    str(payload.get("volume", "")),
+                    str(payload.get("client_order_id", "")),
                 )
             elif action == "pending-order":
                 result = handler(
@@ -507,6 +557,7 @@ def dispatch(action: str, payload: dict) -> dict:
                     str(payload.get("order_kind", "")),
                     str(payload.get("volume", "")),
                     str(payload.get("price", "")),
+                    str(payload.get("client_order_id", "")),
                 )
             elif action in {"cancel-order", "close-position"}:
                 result = handler(str(payload.get("ticket", "")))
