@@ -133,7 +133,7 @@ describe("ConnectionsPanel", () => {
     expect(await screen.findByLabelText("MT5 login")).toBeTruthy();
     expect(screen.getByLabelText("Trading password")).toBeTruthy();
     expect(screen.getByLabelText("Broker server")).toBeTruthy();
-    expect(screen.getByText(/verified order submission still required/i)).toBeTruthy();
+    expect(screen.getByText(/A Windows terminal host and broker demo verification are still required/i)).toBeTruthy();
   });
 
   it("builds the form from the provider's own credential fields", async () => {
