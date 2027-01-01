@@ -31,6 +31,7 @@ from app.execution.contracts import (
     VenueHealth,
     VenueFill,
     VenueOrderStatus,
+    VenuePosition,
 )
 from app.execution.gateway import ExecutionGateway, GatewayError
 from app.models import (
@@ -593,6 +594,28 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             self.assertEqual(captured, ())
             self.assertIn("fill_capture_unavailable", order.last_error)  # type: ignore[union-attr]
 
+    def test_non_finite_provider_fill_is_not_persisted(self) -> None:
+        outcome = self._acknowledged_order()
+        invalid_fill = VenueFill(
+            provider_execution_id="non-finite-fill",
+            quantity=Decimal("NaN"),
+            price=Decimal("1"),
+            executed_at=NOW,
+        )
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            fills_lookup=lambda *_: (invalid_fill,),
+        )
+        with SessionLocal() as db:
+            order = db.get(Order, outcome.order.id)
+            captured = self.gateway._capture(db, order, adapter)  # type: ignore[arg-type]
+            self.assertEqual(captured, ())
+            self.assertIn("invalid_provider_fill", order.last_error)  # type: ignore[union-attr]
+            stored = list(db.scalars(select(Execution).where(Execution.order_id == outcome.order.id)))
+        self.assertEqual(stored, [])
+
     def test_invalid_provider_fill_is_not_persisted(self) -> None:
         outcome = self._acknowledged_order()
         invalid_fill = VenueFill(
@@ -614,6 +637,28 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             self.assertIn("invalid_provider_fill", order.last_error)  # type: ignore[union-attr]
             stored = list(db.scalars(select(Execution).where(Execution.order_id == outcome.order.id)))
         self.assertEqual(stored, [])
+
+    def test_non_finite_provider_status_preserves_last_known_state(self) -> None:
+        outcome = self._acknowledged_order()
+        adapter = LiveVenueAdapter(
+            "simulated",
+            divisions=(MarketDivision.CRYPTO,),
+            rules_lookup=lambda symbol: None,
+            status_lookup=lambda provider_order_id: VenueOrderStatus(
+                provider_order_id=provider_order_id,
+                state=OrderState.FILLED,
+                filled_quantity=Decimal("NaN"),
+                remaining_quantity=Decimal("0"),
+            ),
+            fills_lookup=lambda *_: (),
+        )
+        with patch.object(self.gateway, "_adapter_for_order", return_value=adapter):
+            with SessionLocal() as db:
+                refreshed = self.gateway.refresh(
+                    db, order_id=outcome.order.id, user_id=self.user_id, now=NOW
+                )
+        self.assertEqual(refreshed.state, OrderState.ACKNOWLEDGED)
+        self.assertIn("finite Decimal", refreshed.order.last_error)
 
     def test_status_read_failure_preserves_last_known_order_state(self) -> None:
         outcome = self._acknowledged_order()
@@ -696,6 +741,40 @@ class ProviderFailureSafetyTests(GatewayTestCase):
             self.gateway.cancel(db, order_id=outcome.order.id, user_id=self.user_id, now=NOW)
         self.assertEqual(caught.exception.code, "cancel_pending")
 
+
+    def test_non_finite_provider_position_is_a_critical_discrepancy(self) -> None:
+        self._acknowledged_order()
+        venue = self.gateway.router.adapters[0]
+        with (
+            patch.object(
+                venue,
+                "capability_names",
+                return_value=frozenset({ExecutionCapability.VERIFIED_POSITION_ACCESS}),
+            ),
+            patch.object(
+                venue,
+                "positions",
+                return_value=(
+                    VenuePosition(
+                        symbol="BTC-USD",
+                        quantity=Decimal("Infinity"),
+                        average_price=Decimal("64000"),
+                    ),
+                ),
+            ),
+        ):
+            with SessionLocal() as db:
+                report = self.gateway.reconcile(
+                    db,
+                    provider="simulated",
+                    account_id=self.account_id,
+                    now=NOW,
+                )
+        self.assertIn(
+            "invalid_provider_position",
+            {item.code for item in report.discrepancies},
+        )
+        self.assertEqual(report.status, "discrepancy")
 
     def test_position_read_failure_is_a_critical_reconciliation_discrepancy(self) -> None:
         outcome = self._acknowledged_order()
