@@ -359,7 +359,15 @@ class MotherBrain:
 
     def _operator_decision(self, context: BrainContext, stages: list[StageResult]) -> BrainDecision:
         assert context.operator_command is not None
-        risk = context.authoritative_risk or self.guardian.evaluate(context.risk)
+        if context.authoritative_risk is not None:
+            risk = context.authoritative_risk
+        elif context.risk is not None:
+            risk = self.guardian.evaluate(context.risk)
+        else:
+            risk = RiskDecision(
+                verdict=RiskVerdict.BLOCK,
+                reasons=("Operator decision has no authoritative risk context.",),
+            )
         stages.append(
             StageResult(
                 stage=PipelineStage.HARD_RISK,
