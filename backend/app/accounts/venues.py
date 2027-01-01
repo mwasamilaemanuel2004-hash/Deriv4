@@ -1157,7 +1157,6 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         category="forex",
         required_method="cTrader Open API (OAuth2) or broker-approved MT5 terminal bridge",
-        documentation="https://pepperstone.com/en/platforms/metatrader-5",
         documentation="https://cdn.icmarkets.com/uploads/SCB/Order_Execution_Policy.pdf",
         blocker=(
             "IC Markets is reached through cTrader or MT5, both of which need a terminal "
