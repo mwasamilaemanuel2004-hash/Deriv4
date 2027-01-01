@@ -496,6 +496,47 @@ class Mt5TerminalBridgeTests(unittest.TestCase):
             self.bridge.order("EURUSD", "BUY", "0.02", "same-idempotency-key")
         self.assertEqual(self.bridge.mt5.sent, [])
 
+    def test_market_order_reuses_existing_idempotency_key_without_resubmitting(self):
+        magic, comment = self.bridge._client_order_identity("stable-market-order")
+        from types import SimpleNamespace
+
+        existing = SimpleNamespace(
+            ticket=987,
+            magic=magic,
+            comment=comment,
+            symbol="EURUSD",
+            type=self.bridge.mt5.ORDER_TYPE_BUY,
+            volume_initial=0.02,
+            price_open=1.2,
+        )
+        self.bridge.mt5.orders_get = lambda: [existing]
+        self.bridge.mt5.history_orders_get = lambda start, end: []
+        result = self.bridge.order("EURUSD", "BUY", "0.02", "stable-market-order")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["duplicate"])
+        self.assertEqual(result["ticket"], "987")
+        self.assertEqual(self.bridge.mt5.sent, [])
+
+    def test_pending_order_idempotency_rejects_reuse_with_a_different_price(self):
+        magic, comment = self.bridge._client_order_identity("stable-pending-order")
+        from types import SimpleNamespace
+
+        existing = SimpleNamespace(
+            ticket=988,
+            magic=magic,
+            comment=comment,
+            symbol="EURUSD",
+            type=self.bridge.mt5.ORDER_TYPE_BUY_LIMIT,
+            volume_initial=0.02,
+            price_open=1.1,
+        )
+        self.bridge.mt5.orders_get = lambda: [existing]
+        self.bridge.mt5.history_orders_get = lambda start, end: []
+        with self.assertRaisesRegex(RuntimeError, "different MT5 order parameters"):
+            self.bridge.pending_order(
+                "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.2", "stable-pending-order"
+            )
+
     def test_market_order_refuses_invalid_side_and_off_step_volume(self):
         bad_side = self.bridge.order("EURUSD", "HOLD", "0.02", "bad-side-001")
         bad_step = self.bridge.order("EURUSD", "BUY", "0.015", "bad-volume-001")
