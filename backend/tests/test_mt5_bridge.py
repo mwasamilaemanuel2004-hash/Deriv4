@@ -77,6 +77,59 @@ class Mt5BridgeContractTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(Mt5DataError):
                 volume(value)
 
+    def test_mutating_bridge_calls_are_not_automatically_retried(self):
+        credentials = {"login": "123", "password": "secret", "server": "Broker-Demo"}
+        seen = []
+
+        def fake_request(method, url, *, headers, body_text, idempotent):
+            seen.append((url.rsplit("/", 1)[-1], idempotent))
+            return {"ok": True}
+
+        with patch("app.mt5_bridge.request_json", side_effect=fake_request):
+            for action in ("order", "pending-order", "cancel-order", "close-position"):
+                _post("demo", action, {}, credentials)
+
+        self.assertEqual(seen, [(action, False) for action in ("order", "pending-order", "cancel-order", "close-position")])
+
+    def test_pending_cancel_close_and_history_client_calls_are_account_scoped(self):
+        import asyncio
+
+        credentials = {"login": "123", "password": "secret", "server": "Broker-Demo"}
+        calls = []
+
+        def fake_post(mode, action, payload, selected):
+            calls.append((mode, action, payload, selected))
+            if action == "pending-order":
+                return {"ok": True, "ticket": "789", "price": "1.1", "volume": "0.02"}
+            if action == "cancel-order":
+                return {"ok": True, "ticket": payload["ticket"]}
+            if action == "close-position":
+                return {"ok": True, "position_ticket": payload["ticket"], "order_ticket": "790", "deal_ticket": "791"}
+            return {"ok": True, "orders": [{"ticket": "789"}], "deals": [{"ticket": "791"}]}
+
+        with patch("app.mt5_bridge._post", side_effect=fake_post):
+            pending = asyncio.run(
+                __import__("app.mt5_bridge", fromlist=["place_pending_order"]).place_pending_order(
+                    "EURUSD", "BUY", "BUY_LIMIT", "0.02", "1.10", credentials, "demo"
+                )
+            )
+            cancelled = asyncio.run(
+                __import__("app.mt5_bridge", fromlist=["cancel_order"]).cancel_order("789", credentials, "demo")
+            )
+            closed = asyncio.run(
+                __import__("app.mt5_bridge", fromlist=["close_position"]).close_position("456", credentials, "demo")
+            )
+            history_result = asyncio.run(
+                __import__("app.mt5_bridge", fromlist=["history"]).history(1, 100, credentials, "demo")
+            )
+
+        self.assertEqual(pending["ticket"], "789")
+        self.assertEqual(cancelled["ticket"], "789")
+        self.assertEqual(closed["position_ticket"], "456")
+        self.assertEqual(history_result["deals"][0]["ticket"], "791")
+        self.assertTrue(all(call[3] == credentials for call in calls))
+        self.assertTrue(all(call[0] == "demo" for call in calls))
+
     def test_mt5_client_uses_the_selected_demo_bridge_and_returns_real_account_fields(self):
         async def fake_account(credentials, mode):
             self.assertEqual(credentials["login"], "123456")
