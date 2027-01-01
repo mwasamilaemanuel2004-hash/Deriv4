@@ -63,6 +63,11 @@ around a gateway path that already persists the canonical run.
   provider adapter.
 - **TEST ADDED / COMMITTED:** a sandbox follow-up regression test fails if refresh
   attempts the process-global adapter path.
+- **FIXED / COMMITTED:** provider reconciliation now refuses calls that omit either
+  the requesting owner or the exact `connection_id`; the simulator remains the only
+  intentionally process-scoped exception.
+- **TESTS ADDED / COMMITTED:** provider reconciliation rejects missing owner scope
+  and missing connection selection before querying or calling a provider.
 - **CI:** UNVERIFIED on the current head. The workflow is active, but no Actions run
   or status check is currently attached to the new commits. Do not infer a pass.
 
@@ -71,6 +76,8 @@ Commits:
 - `b1a9829d20183ba95ef445a09f18cbceecd18b62` — reconciliation regression assertions.
 - `7894ab8b2b18085a55de155f7b6a489b3e11f40b` — account-scoped refresh adapter resolution.
 - `9a4dc5a2ab60a92bee168953b560c93d71105b89` — refresh isolation regression test.
+- `1f1ef0e1fe8b5cec5a7ee485406e5c2bef305375` — provider reconciliation requires owner + connection scope.
+- `2321129545e1c573267966f2a90be58c2989b006` — missing-scope regression tests.
 
 ### SA Grade acceptance gates for the remaining Stage 4 work
 
