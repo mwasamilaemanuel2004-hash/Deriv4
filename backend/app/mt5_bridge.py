@@ -12,6 +12,8 @@ import asyncio
 import hashlib
 import hmac
 import json
+import secrets
+import time
 from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
@@ -92,12 +94,19 @@ def _post(mode: str, action: str, payload: dict, credentials: Mapping[str, str] 
         raise Mt5BridgeError("Set MT5_BRIDGE_SECRET; the bridge must use the same value.")
     request_payload = {**payload, "credentials": _credentials(credentials), "environment": mode}
     body = json.dumps(request_payload, separators=(",", ":"), sort_keys=True)
-    signature = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
+    timestamp = str(int(time.time()))
+    nonce = secrets.token_urlsafe(24)
+    signed = f"{timestamp}.{nonce}.".encode() + body.encode()
+    signature = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
     try:
         response = request_json(
             "POST",
             f"{_url(mode)}/{action}",
-            headers={"X-Bridge-Signature": signature},
+            headers={
+                "X-Bridge-Timestamp": timestamp,
+                "X-Bridge-Nonce": nonce,
+                "X-Bridge-Signature": signature,
+            },
             body_text=body,
             idempotent=action not in {"order", "pending-order", "cancel-order", "close-position"},
         )
