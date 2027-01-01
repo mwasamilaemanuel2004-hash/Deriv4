@@ -684,6 +684,15 @@ class ExecutionGateway:
             discrepancies=tuple(discrepancies),
         )
         connection = session.get(BrokerConnection, connection_id) if connection_id is not None else None
+        if connection_id is not None and (
+            connection is None
+            or connection.user_id != user_id
+            or connection.provider != provider
+        ):
+            raise GatewayError(
+                "connection_scope_mismatch",
+                "reconciliation requires the exact owned connection for this provider",
+            )
         session.add(
             ExecutionReconciliation(
                 account_id=account_id,
