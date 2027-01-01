@@ -311,7 +311,7 @@ class LiveActivation(Base):
 
 
 class ConnectionHealth(Base):
-    """The latest probe result per connection. One row per user/venue/environment, updated in place."""
+    """The latest probe result per broker connection, updated in place."""
 
     __tablename__ = "connection_health"
     __table_args__ = (
