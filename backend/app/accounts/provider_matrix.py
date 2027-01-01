@@ -191,7 +191,11 @@ def _catalogued_connection_methods() -> dict[str, dict[str, object]]:
             "status": (
                 UNAVAILABLE
                 if method
-                in (scopes.ConnectionMethod.NO_API, scopes.ConnectionMethod.OAUTH2, scopes.ConnectionMethod.SDK)
+                in (
+                    scopes.ConnectionMethod.NO_API,
+                    scopes.ConnectionMethod.OAUTH2,
+                    scopes.ConnectionMethod.SDK,
+                )
                 else NOT_IMPLEMENTED
             ),
             "detail": "catalogued only; provider-specific connection method is not verified",
