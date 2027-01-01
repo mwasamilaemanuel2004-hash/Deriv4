@@ -985,11 +985,18 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=False,
         category="terminal",
-        required_method="MetaTrader5 Python package on a hardened terminal gateway host",
+        credential_fields=(
+            CredentialField("login", "MT5 account login", hint="numeric broker account login"),
+            CredentialField("password", "MT5 trading password"),
+            CredentialField("server", "Broker server", secret=False, hint="exact server name shown by the broker"),
+        ),
+        required_method=(
+            "Windows terminal host + official MetaTrader5 Python package + broker server, account login and password"
+        ),
         blocker=(
-            "The official MetaTrader5 package controls a running terminal on a Windows "
-            "host. This deployment has no such gateway, so the connection is reported "
-            "UNAVAILABLE rather than simulated."
+            "The official MetaTrader5 Python package controls a running MT5 terminal on a Windows host. "
+            "This deployment has no hardened Windows terminal gateway, so MT5 is UNAVAILABLE and no account "
+            "or order capability is simulated. MT4 is not an alternative."
         ),
     ),
     "ibkr": VenueSpec(
