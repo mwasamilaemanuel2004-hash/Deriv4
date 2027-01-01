@@ -245,7 +245,14 @@ export function AgentsPanel() {
               required
             />
           </label>
-          <button className="button primary" disabled={coordinationBusy || coordinationObjective.trim().length < 8 || !coordinationSymbol.trim()}>
+          <button
+            className="button primary"
+            disabled={
+              coordinationBusy ||
+              coordinationObjective.trim().length < 8 ||
+              !coordinationSymbol.trim()
+            }
+          >
             {coordinationBusy ? "Coordinating..." : "Run coordinated review"}
           </button>
         </form>
@@ -257,7 +264,11 @@ export function AgentsPanel() {
               <dt>Teams selected</dt>
               <dd>{coordinationReport.selected_supervisors.join(", ")}</dd>
               <dt>Execution</dt>
-              <dd>{coordinationReport.executed || coordinationReport.execution_permitted ? "not safe" : "not permitted"}</dd>
+              <dd>
+                {coordinationReport.executed || coordinationReport.execution_permitted
+                  ? "not safe"
+                  : "not permitted"}
+              </dd>
             </dl>
             <ul className="role-list">
               {coordinationReport.tasks.map((task) => (
@@ -280,7 +291,8 @@ export function AgentsPanel() {
         {coordinationTrace && (
           <div className="stack" data-testid="coordinated-trace">
             <p className="muted">
-              Persisted tasks: {coordinationTrace.task_count}{coordinationTrace.truncated ? " (first 100 shown)" : ""}
+              Persisted tasks: {coordinationTrace.task_count}
+              {coordinationTrace.truncated ? " (first 100 shown)" : ""}
             </p>
             {coordinationTrace.tasks.map((task) => (
               <p key={task.task_key}>
