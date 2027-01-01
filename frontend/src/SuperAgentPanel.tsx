@@ -147,6 +147,7 @@ export function SuperAgentPanel() {
                   <th>Domain</th>
                   <th>Implementation</th>
                   <th>Route</th>
+                  <th>Execution contract</th>
                   <th>Permission boundary</th>
                   <th>Details</th>
                 </tr>
@@ -161,7 +162,20 @@ export function SuperAgentPanel() {
                         {STATE_LABELS[skill.state] ?? skill.state}
                       </span>
                     </td>
-                    <td>{skill.requires_approval ? "explicit approval required" : "no external action granted"}</td>
+                    <td>
+                      <strong>{skill.execution_mode.replaceAll("_", " ")}</strong>
+                      <br />
+                      <small>Dependencies: {skill.dependencies.length ? skill.dependencies.join(", ") : "none registered"}</small>
+                      <br />
+                      <small>Data: {skill.data_scope.length ? skill.data_scope.join(", ") : "no external data scope"}</small>
+                      <br />
+                      <small>Failure: {skill.failure_policy}; audit: {skill.audit_required ? "required" : "not required"}</small>
+                    </td>
+                    <td>
+                      {skill.requires_approval ? "explicit approval required" : "no external action granted"}
+                      <br />
+                      <small>{skill.approval_policy}</small>
+                    </td>
                     <td>{skill.detail}</td>
                   </tr>
                 ))}
