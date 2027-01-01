@@ -104,11 +104,11 @@ def reconcile_account(
     )
     if matched_run is None:
         # A successful provider comparison without its durable audit row is not
-        # a success. Record a failed matched_run instead of returning an untraceable OK.
+        # a success. Record a failed run instead of returning an untraceable OK.
         failed = ExecutionReconciliation(
             account_id=account_id,
             provider=context.venue,
-            status="matched_running",
+            status="running",
             user_id=context.user_id,
             environment=context.environment,
             connection_id=context.connection_id,
@@ -139,7 +139,7 @@ def reconcile_account(
     matched_run.finished_at = datetime.now(UTC)
     session.commit()
     return ReconciliationOutcome(
-        matched_run_id=matched_run.id,
+        run_id=matched_run.id,
         status=matched_run.status,
         orders_checked=matched_run.orders_checked,
         fills_checked=matched_run.fills_checked,
@@ -198,7 +198,7 @@ def _fail(
     )
     session.commit()
     return ReconciliationOutcome(
-        matched_run_id=matched_run.id,
+        run_id=matched_run.id,
         status="failed",
         orders_checked=0,
         fills_checked=0,
