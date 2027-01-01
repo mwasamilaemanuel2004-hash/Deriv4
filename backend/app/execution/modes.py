@@ -7,10 +7,10 @@ further?", and records the answer.
 
 ``LIVE`` requires four independent agreements, so no single mistake is enough:
 
-1. ``LIVE_TRADING_ENABLED`` is true in configuration,
-2. an unexpired authorization exists for the scope,
-3. the caller states the Risk Guardian approved this specific intent,
-4. the emergency stop is not engaged.
+1. an unexpired authorization exists for the scope,
+2. the caller states the Risk Guardian approved this specific intent,
+3. the emergency stop is not engaged,
+4. LIVE additionally requires the deployment switch; SANDBOX requires an isolated provider sandbox connection.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from app.governance.incidents import EXECUTION_MODE_FLAG, emergency_stop_active,
 from app.models import ExecutionAuthorization, ExecutionModeEvent
 
 NON_EXECUTING_MODES = (ExecutionMode.RESEARCH, ExecutionMode.BACKTEST)
-SIMULATED_MODES = (ExecutionMode.PAPER, ExecutionMode.SANDBOX)
+SIMULATED_MODES = (ExecutionMode.PAPER,)
 
 
 class ExecutionError(ValueError):
@@ -165,6 +165,8 @@ def authorize(
     if mode is ExecutionMode.LIVE:
         checks["live_trading_enabled"] = bool(live_enabled)
         checks["size_positive"] = request.size > 0
+    elif mode is ExecutionMode.SANDBOX:
+        checks["size_positive"] = request.size > 0
     else:
         checks["simulated"] = True
 
@@ -212,13 +214,33 @@ def authorize(
             actor="execution.gate",
             now=now,
         )
+    if mode is ExecutionMode.SANDBOX and not checks["size_positive"]:
+        return _record(
+            session,
+            ExecutionDecision(False, mode, False, "sandbox execution requires a positive size", checks),
+            actor="execution.gate",
+            now=now,
+        )
+    if mode is ExecutionMode.SANDBOX:
+        return _record(
+            session,
+            ExecutionDecision(
+                True,
+                mode,
+                True,
+                "sandbox execution authorized; route only to the selected provider sandbox",
+                checks,
+            ),
+            actor="execution.gate",
+            now=now,
+        )
     return _record(
         session,
         ExecutionDecision(
             True,
             mode,
             False,
-            f"{mode.value} authorized; fills are simulated and never sent to a provider",
+            "paper authorized; fills are simulated and never sent to a provider",
             checks,
         ),
         actor="execution.gate",
