@@ -162,6 +162,7 @@ class ConnectionApiTests(unittest.TestCase):
         body = verified.json()
         self.assertEqual(body["status"], "connected")
         self.assertEqual(body["account_id"], "mt5:123456@Broker-Demo")
+        self.assertIsInstance(body["trading_account_id"], int)
         self.assertEqual(body["balances"][0]["free"], "500.25")
         self.assertTrue(body["is_virtual"])
         self.assertNotIn("mt5-private-password", verified.text)
