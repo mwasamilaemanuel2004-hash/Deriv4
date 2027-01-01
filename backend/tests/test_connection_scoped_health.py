@@ -76,9 +76,7 @@ class ConnectionScopedHealthTests(unittest.TestCase):
             self.assertIsNotNone(connection)
             db.delete(connection)
             db.commit()
-            self.assertIsNone(
-                db.query(LiveActivation).filter_by(connection_id=self.second_id).first()
-            )
+            self.assertIsNone(db.query(LiveActivation).filter_by(connection_id=self.second_id).first())
 
     def test_another_users_connection_cannot_be_selected(self) -> None:
         with SessionLocal() as db, self.assertRaises(health.ConnectionSelectionRequired):
