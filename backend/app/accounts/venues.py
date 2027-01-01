@@ -1105,7 +1105,7 @@ VENUES: dict[str, VenueSpec] = {
         base_url="",
         implemented=False,
         category="forex",
-        required_method="cTrader Open API (OAuth2) or MT4/MT5 bridge",
+        required_method="cTrader Open API (OAuth2) or broker-approved MT5 terminal bridge",
         blocker=(
             "Pepperstone is reached through cTrader or MT5. Both need a terminal gateway, "
             "which this repository does not host."
@@ -1370,7 +1370,7 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         supports_orders=True,
         category="broker",
-        required_method="MT5 terminal and cTrader platform; confirm the account platform for the selected entity",
+        required_method="cTrader Open API (OAuth2) or MT5 terminal; confirm the account platform for the selected entity",
         documentation="https://www.fpmarkets.com/platforms/mt5/",
         blocker="Provider-specific terminal/API authentication and account/order lifecycle tests are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
@@ -1425,7 +1425,7 @@ VENUES: dict[str, VenueSpec] = {
         implemented=False,
         supports_orders=True,
         category="broker",
-        required_method="provider-specific connection method must be confirmed for the selected AvaTrade entity",
+        required_method="provider-specific API or terminal route must be confirmed for the selected AvaTrade entity",
         blocker="Provider-specific authentication, account scope, order lifecycle and sandbox evidence are not implemented.",
         notes="Connection method depends on the exact account platform and regional entity.",
     ),
