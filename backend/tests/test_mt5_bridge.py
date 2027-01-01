@@ -1,6 +1,7 @@
 """MT5 bridge request contracts: credentials are per-account and money stays Decimal."""
 
 import hashlib
+from dataclasses import replace
 import hmac
 import json
 import unittest
@@ -13,6 +14,7 @@ from app.accounts.venues import Mt5Client, VenueUnavailable
 from app.config import settings
 from app.enums import ExecutionMode, MarketDivision, OrderSide, OrderType
 from app.execution.contracts import ExecutionCapability, NoEligibleVenue, OrderIntent
+from app.execution.orders import OrderBuilder, OrderValidationError
 from app.execution.providers import Mt5AccountAdapter
 from app.execution.router import ExecutionRouter
 from app.mt5_bridge import (
@@ -249,6 +251,12 @@ class Mt5BridgeContractTests(unittest.TestCase):
             ExecutionRouter((adapter,)).route(intent)
         self.assertIn("verified_order_submission", caught.exception.rejected["mt5"])
         self.assertFalse(adapter.health().connected)
+
+        long_only_rules = replace(rules, allowed_sides=frozenset({OrderSide.BUY}))
+        sell_intent = replace(intent, side=OrderSide.SELL)
+        with self.assertRaises(OrderValidationError) as side_error:
+            OrderBuilder().build(sell_intent, long_only_rules, provider="mt5")
+        self.assertEqual(side_error.exception.code, "side_unsupported")
 
     def test_mt5_active_pending_order_reports_partial_fill_from_remaining_lots(self):
         adapter = Mt5AccountAdapter(
