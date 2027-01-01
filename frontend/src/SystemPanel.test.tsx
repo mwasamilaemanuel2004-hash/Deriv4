@@ -106,6 +106,7 @@ const architecture = {
 const getSystemHealth = vi.fn();
 const getIntegrations = vi.fn();
 const getArchitecture = vi.fn();
+const getMotherBrainTrace = vi.fn();
 
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
@@ -114,6 +115,7 @@ vi.mock("./api", async () => {
     getSystemHealth: () => getSystemHealth(),
     getIntegrations: () => getIntegrations(),
     getArchitecture: () => getArchitecture(),
+    getMotherBrainTrace: (correlationId: string) => getMotherBrainTrace(correlationId),
   };
 });
 
@@ -122,6 +124,7 @@ describe("SystemPanel", () => {
     getSystemHealth.mockReset();
     getIntegrations.mockReset();
     getArchitecture.mockReset();
+    getMotherBrainTrace.mockReset();
   });
 
   it("shows a loading state before data arrives", () => {
@@ -156,6 +159,57 @@ describe("SystemPanel", () => {
     expect(screen.getByText("adapter present")).toBeInTheDocument();
     expect(screen.getByText("no adapter")).toBeInTheDocument();
     expect(screen.getByText("Forex divisions have no provider adapters yet.")).toBeInTheDocument();
+  });
+
+  it("loads an owner-scoped Mother Brain trace and displays its advisory authority", async () => {
+    getSystemHealth.mockResolvedValue(health);
+    getIntegrations.mockResolvedValue(integrations);
+    getArchitecture.mockResolvedValue(architecture);
+    getMotherBrainTrace.mockResolvedValue({
+      correlation_id: "b".repeat(32),
+      actor_user_id: 7,
+      symbol: "R_100",
+      outcome: "success",
+      decision: {
+        command: "WAIT",
+        verdict: "allow",
+        context_source: "caller_supplied_advisory",
+        risk_authority: "mother_brain_process_singleton",
+        advisory_only: true,
+      },
+      created_at: "2027-01-01T00:00:00Z",
+    });
+
+    render(<SystemPanel />);
+    await screen.findByText("System status");
+    fireEvent.change(screen.getByLabelText("Correlation ID"), {
+      target: { value: "b".repeat(32) },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load decision trace" }));
+
+    const trace = await screen.findByTestId("mother-brain-trace");
+    expect(trace).toHaveTextContent("R_100");
+    expect(trace).toHaveTextContent("WAIT");
+    expect(trace).toHaveTextContent("caller_supplied_advisory");
+    expect(trace).toHaveTextContent("yes");
+    expect(getMotherBrainTrace).toHaveBeenCalledWith("b".repeat(32));
+  });
+
+  it("rejects malformed Mother Brain trace IDs before making a request", async () => {
+    getSystemHealth.mockResolvedValue(health);
+    getIntegrations.mockResolvedValue(integrations);
+    getArchitecture.mockResolvedValue(architecture);
+
+    render(<SystemPanel />);
+    await screen.findByText("System status");
+    fireEvent.change(screen.getByLabelText("Correlation ID"), {
+      target: { value: "not-a-trace" },
+    });
+    // Submit the form directly to exercise validation even if the button is disabled.
+    fireEvent.submit(screen.getByLabelText("Correlation ID").closest("form")!);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("32-character correlation ID");
+    expect(getMotherBrainTrace).not.toHaveBeenCalled();
   });
 
   it("explains when the role cannot read system status", async () => {
